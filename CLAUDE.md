@@ -1191,6 +1191,9 @@ math and the shopping. He asked for a portfolio view later (see Open items).
 2026-11-26 (short session): /bsf favorites rows now show the product's AH listing price (per unit, before the cut)
   with the best-exit profit in brackets (f5b6fbe, pushed; FavPanel.lua copied to the WoW folder; Josh: "this is good").
   First try put it on the breakdown's exits line: "summary line" meant the unopened row. Restate such requests first.
+  Later (same day): /bsf rows now show and switch the exit each recipe is judged on, shared with the shopping list
+  (4e825b2, pushed; FavCore.lua + FavPanel.lua copied to the WoW folder; Josh: "looks good"). He kept the short exit
+  words (DE / AH / Vendor) rather than full names; the best exit, when different, is in the exit word's hover.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
