@@ -137,6 +137,93 @@ export function lineChart(wrap, { series, times, format, axisFormat = format, he
   });
 }
 
+/**
+ * Stacked area chart over time (Net worth tab): bands drawn bottom to top, each band's top edge as a 2px line, the
+ * top band's edge = the total. points: [{ t, values: [v | null per band], rough }]; a null band adds nothing there.
+ * bands: [{ label, color }]. Where `rough` is set the bands above the first are drawn faint with a dashed edge.
+ * marks: [{ t, label }] vertical guide lines. format(v) -> readout text.
+ */
+export function stackChart(wrap, { points, bands, format, axisFormat = format, height = 320, marks = [], totalLabel = 'Total' }) {
+  wrap.replaceChildren();
+  wrap.classList.add('cwrap');
+  if (!points.length) { const p = document.createElement('p'); p.className = 'mempty'; p.textContent = 'No data yet.'; wrap.appendChild(p); return; }
+  const W = Math.max(320, wrap.clientWidth), H = height;
+  const m = { l: 64, r: 92, t: 12, b: 26 };
+  const tops = points.map((p) => { let s = 0; return p.values.map((v) => (s += v ?? 0)); });
+  let hi = Math.max(...tops.map((x) => x.at(-1))) * 1.08 || 1;
+  const t0 = points[0].t, t1 = points.at(-1).t === t0 ? t0 + 3600 : points.at(-1).t;
+  const x = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
+  const y = (v) => m.t + (1 - v / hi) * (H - m.t - m.b);
+  const svg = el('svg', { width: W, height: H, class: 'cline', role: 'img' }, wrap);
+  for (const v of niceTicks(0, hi, 4, true)) {
+    el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: 'cgrid' }, svg);
+    text(svg, m.l - 8, y(v) + 4, axisFormat(v), { class: 'caxis', 'text-anchor': 'end' });
+  }
+  const tt = timeTicks(t0, t1);
+  for (const t of tt.ticks) text(svg, x(t), H - 8, tt.label(t), { class: 'caxis', 'text-anchor': 'middle' });
+
+  // runs of points where band k is present, split where `rough` changes (so rough parts get their own style)
+  bands.forEach((b, k) => {
+    const runs = [];
+    let cur = null;
+    points.forEach((p, i) => {
+      if (p.values[k] === null || p.values[k] === undefined) { cur = null; return; }
+      const rough = k > 0 && !!p.rough;
+      if (cur && cur.rough === rough) { cur.idx.push(i); return; }
+      // a style change starts the new run at the previous point, so the two runs meet without a gap
+      cur = { rough, idx: cur ? [i - 1, i] : [i] };
+      runs.push(cur);
+    });
+    for (const r of runs) {
+      const idx = r.idx;
+      const top = idx.map((i) => [x(points[i].t), y(tops[i][k])]);
+      const base = idx.map((i) => [x(points[i].t), y(k ? tops[i][k - 1] : 0)]).reverse();
+      const d = (pts) => pts.map((p, j) => `${j ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+      el('path', { d: `${d(top)}L${base.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L')}Z`, fill: b.color, 'fill-opacity': r.rough ? 0.12 : 0.28, stroke: 'none' }, svg);
+      el('path', { d: d(top), class: 'cpath', stroke: b.color, ...(r.rough ? { 'stroke-dasharray': '5 4' } : {}) }, svg);
+    }
+  });
+  el('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: 'cbase' }, svg);
+  for (const mk of marks) {
+    if (mk.t < t0 || mk.t > t1) continue;
+    el('line', { x1: x(mk.t), x2: x(mk.t), y1: m.t, y2: H - m.b, class: 'cmark' }, svg);
+    text(svg, x(mk.t) + 4, m.t + 10, mk.label, { class: 'caxis' });
+  }
+  // direct end labels at each band's middle at the last point
+  const last = tops.at(-1);
+  const ends = bands.map((b, k) => ({ b, ty: y(((k ? last[k - 1] : 0) + last[k]) / 2) })).sort((a, c) => a.ty - c.ty);
+  for (let i = 1; i < ends.length; i++) if (ends[i].ty - ends[i - 1].ty < 14) ends[i].ty = ends[i - 1].ty + 14;
+  for (const e of ends) {
+    el('line', { x1: W - m.r + 6, x2: W - m.r + 14, y1: e.ty, y2: e.ty, stroke: e.b.color, 'stroke-width': 2 }, svg);
+    text(svg, W - m.r + 18, e.ty + 4, e.b.label, { class: 'clabel' });
+  }
+
+  const hair = el('line', { y1: m.t, y2: H - m.b, class: 'chair', visibility: 'hidden' }, svg);
+  const dots = bands.map((b) => el('circle', { r: 4.5, fill: b.color, class: 'cdot', visibility: 'hidden' }, svg));
+  const tip = tooltip(wrap);
+  const times = points.map((p) => p.t);
+  const hit = el('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' }, svg);
+  hit.addEventListener('pointermove', (ev) => {
+    const box = svg.getBoundingClientRect();
+    const i = nearest(times, t0 + ((ev.clientX - box.left - m.l) / (W - m.l - m.r)) * (t1 - t0));
+    const p = points[i];
+    hair.setAttribute('x1', x(p.t)); hair.setAttribute('x2', x(p.t)); hair.setAttribute('visibility', 'visible');
+    const rows = [{ value: format(tops[i].at(-1)), label: totalLabel }];
+    bands.forEach((b, k) => {
+      const v = p.values[k];
+      if (v === null || v === undefined) { dots[k].setAttribute('visibility', 'hidden'); rows.push({ color: b.color, value: '—', label: `${b.label} (no data yet)` }); return; }
+      dots[k].setAttribute('cx', x(p.t)); dots[k].setAttribute('cy', y(tops[i][k])); dots[k].setAttribute('visibility', 'visible');
+      rows.push({ color: b.color, value: format(v), label: k && p.rough ? `${b.label} (rough)` : b.label });
+    });
+    tip.show(x(p.t), ev.clientY - box.top, new Date(p.t * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), rows);
+  });
+  hit.addEventListener('pointerleave', () => {
+    hair.setAttribute('visibility', 'hidden');
+    for (const d of dots) d.setAttribute('visibility', 'hidden');
+    tip.hide();
+  });
+}
+
 /** Colour step for a value among all values shown (quantile bins, so a few outliers don't wash out the rest). */
 function rampFor(values) {
   const sorted = values.filter((v) => v !== null).sort((a, b) => a - b);

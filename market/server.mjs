@@ -16,6 +16,7 @@ import { analyse, median, MIN_DAYS, MIN_DAY_HOURS as DEFAULT_MIN_DAY_HOURS } fro
 import { validPlan } from './public/planLib.js';
 import { scanReader } from './bscan.mjs';
 import { holdingsReader, writeAccepted } from './holdings.mjs';
+import { netWorthReader } from './networth.mjs';
 
 // TSM region sale data (TSM desktop app's file), re-read when TSM rewrites it. null when the file is missing.
 const tsmFile = process.env.FOREVER_TSM_FILE || 'F:\\World of Warcraft\\_forever_\\Interface\\AddOns\\TradeSkillMaster_AppHelper\\AppData.lua';
@@ -328,6 +329,15 @@ const readHoldings = holdingsReader({
   portfolioFile: acceptedFile,
 });
 
+// ---- Net worth tab: gold from TSM's gold log, goods from the holdings log (networth.mjs) ----
+const readNetWorth = netWorthReader({
+  wtfAccountDir: wtfAccounts,
+  logDir: process.env.FOREVER_HOLDINGS_DIR || path.join(dataRoot, 'holdings'),
+  ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
+  gameDataFile: path.join(here, '..', 'app', 'public', 'game-data.json'),
+  getDb,
+});
+
 // ---- API ----
 const api = {
   '/api/status': () => {
@@ -372,6 +382,7 @@ const api = {
   '/api/method-check': () => methodCheck(),
   '/api/plan': () => ({ plan: readPlan(), file: planFile }),
   '/api/holdings': () => readHoldings(),
+  '/api/networth': () => readNetWorth(),
   '/api/price-sources': () => priceSources(),
   '/api/prices': (params) => pricesByName((params.get('names') ?? '').split('|').filter(Boolean).slice(0, 500)),
   '/api/faction': (params) => faction(params.get('days')),

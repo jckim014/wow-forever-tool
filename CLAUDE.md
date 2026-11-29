@@ -269,7 +269,7 @@ on F: (see Collector). Plan steps: 1 houses (done), 2 names (done), 3 database (
 weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
 - **Tabs** (renamed by Josh 2026-11-13; on screen / code name): **Price history** / trends (step 5; older notes here say
   "Trends"), **Faction** / faction, **Cycles** / timing (step 7), **Method check** / check, **Plan** / plan (2026-11-20),
-  **Portfolio** / portfolio (2026-11-23).
+  **Portfolio** / portfolio (2026-11-23), **Net worth** / networth (2026-11-28).
   The code keeps the old names.
 - **No build step, no packages**: `market/server.mjs` (Node http + node:sqlite, read-only DB) serves
   `market/public/` (index.html, app.js, style.css, shared.js: plain ES modules) and a JSON API: `/api/status`,
@@ -464,6 +464,21 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   portfolio and what comes back counts again. **Refresh = manual sync**: each /api/holdings call first logs any changed
   TradeSkillMaster.lua (`updateHoldingsLog`, same as the hourly sync; readings deduped by account + file time), so
   every file version is in the log for the check. In game: log out or /reload (TSM writes then), then Refresh.
+- **Net worth tab** (Josh, 2026-11-28; `market/networth.mjs` pure + reader, tested in `networth.test.mjs`;
+  `/api/networth`; `public/networth.js`, `stackChart` in charts.js, classes `nw-*`): gold + goods over time as a
+  stacked area (gold below, goods on top, top edge = net worth), hourly grid, tiles (now, gold, goods, last 24 h / 7 d)
+  and a by-day table. Josh's choices: its own tab, no faction switch (both factions and accounts together), Simone
+  included, the rough stretch shown. **Gold** = TSM's per-character `goldLog` (`s@<char> - <faction> - Normal@internalData@goldLog`,
+  CSV minute,copper, whole gold; from 2026-11-04) plus the exact `money` at the file time; found 2026-11-28, nothing
+  else read it before. **Goods** = holdings log (every place, incl. Simone and guild banks) at the rolling 7-day price
+  (median hourly cheapest15 over the 7 days up to each hour, the item's faction house), before the AH cut; items
+  with no AH price count 0 (121 of 429 on 2026-11-28). **Rough** (dashed, faint) before each account's first holdings
+  reading (2026-11-23): walked back through the mail ledger (later ok buys off, later sales back) from the ledger's
+  first line (11-14); sales of crafted products (game-data.json recipe products) are not added back, since they were
+  made from materials the ledger can't see (first try without that rule showed ~41k g of sold Dawn Armor/Devilsaur
+  gear). Not seen: sale gold still in a mailbox, gold in mail between characters. One-off items (patterns, BoE gear)
+  are valued at whatever is listed (Pattern: Runed Stygian Belt 690g on 11-26): thin-market optimism, told to Josh.
+  ~1 s first read, cached until a TSM file, the holdings log, the ledger or the newest snapshot changes.
 - CSS classes for its own views start with `m` (as the shuffle app's prefixes).
 - **Look** (Josh, 2026-11-13, "fine for now"): light theme with WoW touches. Money in coin colours (`moneyHtml` in
   shared.js: gold/silver/copper parts, padded `5g 04s 00c`), faction names in Alliance blue / Horde red (`factionHtml`),
@@ -1194,6 +1209,10 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Later (same day): /bsf rows now show and switch the exit each recipe is judged on, shared with the shopping list
   (4e825b2, pushed; FavCore.lua + FavPanel.lua copied to the WoW folder; Josh: "looks good"). He kept the short exit
   words (DE / AH / Vendor) rather than full names; the best exit, when different, is in the exit word's hover.
+2026-11-28 (short session): Forever Market **Net worth** tab (see Forever Market), built on Josh's choices (own tab,
+  no faction switch, Simone included, rough stretch shown); Josh: "it looks good". First figures: 13,700g now (2,207g
+  gold, 11,493g goods), 8,611g on 11-23. The old Market server returned "not found" for the new API until it was
+  stopped (restart Market after server changes, as noted for Portfolio).
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
@@ -1277,6 +1296,9 @@ Open items to raise when relevant:
 - Scans on two accounts (2026-11-24): the app links one BavvbScan.lua; Josh scans on both accounts and will switch
   the link himself (declined linking both). Both files now save `realm = ""` (GetRealmName blank?), so imports show
   "(_Alliance)" and history names lost the realm; noted, not raised again unless it matters.
+- Net worth (2026-11-28): one-off items (patterns, BoE gear) are valued at whatever is listed (Runed Stygian Belt
+  pattern 690g). Offered: cap or leave out items with very thin listings (a calculation change, needs his yes).
+  Not taken yet; raise only if he finds the goods figure too optimistic.
 - **Stuck Chrome permission check** (2026-11-24, offered three times that day, Josh hasn't said yes; it hit a third
   time that evening: Favorites.lua and the save file stopped being written; it hit again in the
   afternoon and made the app silently use API prices only): a ~10 s timeout around
