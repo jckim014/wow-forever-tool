@@ -151,8 +151,10 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   groups of Alliance/Horde/Blackwater 110/113/116, 111/114/117, 112/115/118 (empty), 119/120/121, 123/124/125.
   **NA PvP = 110 Alliance, 113 Horde** (2026-11-13: TSM realm data "PvP-Alliance"/"PvP-Horde" in AppData.lua, lowest
   buyouts 64% identical with those houses vs <= 7% with any other; "Normal-Horde" matched 114 at 66%, re-confirming it);
-  116 is PvP Blackwater by the ID pattern only (TSM has no neutral data). 119-121 and 123-125 are unconfirmed (the
-  same TSM match works if Josh adds those realms in the TSM app). Josh wants all 15 collected, but only as background
+  116 is PvP Blackwater by the ID pattern only (TSM has no neutral data). **NA RP Alliance = 119** (2026-11-29: TSM
+  "Roleplay-Alliance" lowest buyouts 100.0% identical with 119 at the same hour, 5,842 items, vs <= 4% elsewhere);
+  120/121 = RP Horde/Blackwater by the pattern, unconfirmed (add Roleplay-Horde in the TSM app to check). 123-125 are
+  then most likely RP-PvP (unconfirmed). Josh wants all 15 collected, but only as background
   data for questions or later looks: his apps stay on his PvE realm (Alliance default, Horde for faction arbitrage);
   no PvP views or labels wanted (2026-11-13).
 - **Cloud side** (`collector/collect.mjs`, pure checks in `lib.mjs` with `node --test collector/*.test.mjs`):
@@ -322,6 +324,12 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   hours-of-data count was dropped (Josh knows when collection started). The ⓘ hover tip holds the explanation
   (estimated from hourly listings, includes some cancellations, misses items bought within the hour). In code and the Method check the rule names stay certain/probable. First data: ranks items like TSM's region sold/day (Spearman 0.82 over 4,631
   items) at ~11x TSM's level (TSM only sees TSM users' sales).
+  **Blind spot: 2-hour listings** (2026-11-29): sales on listings that vanish with SHORT/MEDIUM left are "unclear" and
+  not counted, so items mostly posted at 2 h (Josh's LW gear: ~65-70% of new listings) are undercounted: his own Dawn
+  Armor / Hide of the Wild sales were caught ~1 in 4 (Hide: estimate 5.2/day, Josh alone 6.9/day). Clean test: a
+  listing first seen as MEDIUM (new since the last snapshot, gaps <= 70 min) can't expire before the next snapshot,
+  so gone by then = bought or cancelled (minus cheaper reposts); it matched Josh's sales. Josh knows how to read the
+  figures and declined a method change (2026-11-29); don't offer it again.
 - **Method check** tab (`market/validate.mjs` pure + `methodCheck.mjs`, `/api/method-check`, `public/check.js`): Josh's
   TSM records (`TradeSkillMaster.lua`, account 1120039#2, env FOREVER_TSM_ACCOUNT_FILE) as ground truth, never as a data
   source; names dropped on parsing. Only the "r@Normal@..." section is read (TSM keeps records per realm, Alliance
@@ -1213,6 +1221,15 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   no faction switch, Simone included, rough stretch shown); Josh: "it looks good". First figures: 13,700g now (2,207g
   gold, 11,493g goods), 8,611g on 11-23. The old Market server returned "not found" for the new API until it was
   stopped (restart Market after server changes, as noted for Portfolio).
+2026-11-29 (analysis only, no code): house 119 = NA RP Alliance (see Collector > Houses; doc note from earlier that
+  day). Josh asked for a neutral check of sold/day for EZ-Thro Field Transporter: Gadgetzan (260819) and SAF-T
+  Emergency Ripper: Everlook (260820) before levelling an engineer for them. Found the 2-hour-listing blind spot (see
+  Our sale-rate estimate) using his LW sales as benchmark; the transporters are mostly posted 8/24 h, so their figures
+  hold: ~19-26/day Gadgetzan, ~16-19 Everlook (Alliance). Profit/craft at the day's prices: Gadgetzan ~7.5g if Gnomish
+  (crafting the Ultrasafe Transporter, Gnomish-only) or ~4.3g buying it (6-10 listed, ~3/day); Everlook ~0 buying the
+  Dimensional Ripper (Goblin-only), ~2.9g crafting it. Whole-market ceiling ~190g/day vs ~470g/day from his Dawn
+  Armor + Hide of the Wild over the same week; prices sliding (new recipes). Josh: "now I can rest easy" (not going
+  for it). Scripts were in the scratchpad only.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
@@ -1360,8 +1377,8 @@ Open items to raise when relevant:
 - Method check review (Josh, 2026-11-23: "worry about this later"): don't raise it until he does.
 - Forever Market: weekday patterns in Cycles (not built; need ~3 weeks of data, ~2026-12-03). Sale-rate method:
   re-run the Method check and consider tuning only once ~100+ more of Josh's TSM records exist; record any new method
-  version in `market/method-history.json`. 110/113 are PvP (2026-11-13); the realms behind 119/120/121 and
-  123/124/125 are unconfirmed (collected anyway). Josh doesn't need them now and will ask (method: add the realms in
+  version in `market/method-history.json`. 110/113 are PvP (2026-11-13), 119 is RP Alliance (2026-11-29); 120/121
+  and 123/124/125 are unconfirmed (collected anyway). Josh doesn't need them now and will ask (method: add the realms in
   the TSM app and match its AppData.lua against the houses, as for PvP). These need no input from Josh: raise them
   when due (Cycles review: Josh said later, 2026-11-22: wait for him; weekday patterns ~12-03; method review at ~100+ more records).
 - Parked 2026-11-11 (Josh: not now): in-game companion in BavvbScan. The app would write
