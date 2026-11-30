@@ -205,6 +205,41 @@ export function rebalanceAll(root) {
   return normalize(root);
 }
 
+/**
+ * Lines filled from a TSM group (Josh, 2026-11-30: resist gear, wallets "NR" and "SR" in Speculation). A node with
+ * `tsmGroup` (the group's path as TSM stores it, e.g. "Resist`NR") gets one line per item of the group: new items come
+ * in as Small, lines whose item left the group go; lines added by hand stay. Line fields: tsmKey ("id:suffix"),
+ * name (full name, suffix included), item (the base item's name, for its icon and the price lookup), suffix (bonus
+ * ID) for random-suffix pieces. entriesOf(group) -> [{ key, name, item, suffix }] | null (null = group unreadable:
+ * nothing changes). Returns true if the tree changed.
+ */
+export function syncTsmLines(root, entriesOf) {
+  let changed = false;
+  const nodes = [];
+  walk(root, (n) => { if (n.tsmGroup) nodes.push(n); });
+  for (const n of nodes) {
+    const entries = entriesOf(n.tsmGroup);
+    if (!Array.isArray(entries)) continue;
+    const want = new Map(entries.map((e) => [e.key, e]));
+    const kids = n.children ?? [];
+    const keep = kids.filter((k) => !k.tsmKey || want.has(k.tsmKey));
+    let touched = keep.length !== kids.length;
+    const have = new Set(keep.map((k) => k.tsmKey).filter(Boolean));
+    for (const e of entries) {
+      if (have.has(e.key)) continue;
+      const line = { id: newId(), name: e.name, w: 0, band: 'S', tsmKey: e.key };
+      if (e.item && e.item !== e.name) line.item = e.item;
+      if (e.suffix) line.suffix = String(e.suffix);
+      keep.push(line);
+      touched = true;
+    }
+    if (!touched) continue;
+    if (keep.length) { n.children = keep; rebalance(n); } else delete n.children;
+    changed = true;
+  }
+  return changed;
+}
+
 /** Leaves (the lines you buy) with their whole share, in tree order. */
 export function leaves(root) {
   const shares = wholeShares(root);
@@ -262,6 +297,7 @@ export function shoppingList(root, id, budget, priceOf, listName) {
   const skipped = [];
   const rec = (n) => {
     if (n.children?.length) { n.children.forEach(rec); return; }
+    if (n.suffix) { skipped.push(n.name); return; } // a search by name finds every suffix of the item
     const name = n.item ?? n.name;
     if (!gold.has(name)) { gold.set(name, 0); order.push(name); }
     gold.set(name, gold.get(name) + ((Number(budget) || 0) * (shares.get(n.id) ?? 0)) / 100);

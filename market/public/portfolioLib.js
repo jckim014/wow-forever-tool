@@ -14,13 +14,28 @@ export const refPriceOf = (p, house) => p?.ref?.[house] ?? p?.latest?.[house]?.c
  * reference price on the plan's faction (7-day median of the hourly cheapest 15%; Josh, 2026-11-25), else the latest
  * cheapest 15% when the item had no hourly price in that week (before the AH cut). A group's value counts each item once, even when it sits on several of its lines.
  */
-export function portfolioRows(plan, holdings, prices) {
+export function portfolioRows(plan, holdings, prices, pieces = {}) {
   const house = plan.house === 114 ? 114 : 111;
   const faction = FACTION_OF[house];
   const rows = [];
   const leafOf = (n) => {
     const p = prices?.[lookupName(n)];
     const id = p?.id ?? null;
+    if (n.suffix) {
+      // A random-suffix piece (Josh, 2026-11-30): held from TSM's suffixed counts plus his records for unopened mail
+      // (market/holdings.mjs suffixHoldings), valued at what he paid for that exact piece, since the market for one
+      // item + suffix is too thin to price. No recorded cost = no value.
+      const lineId = id ?? (Number(String(n.tsmKey ?? '').split(':')[0]) || null);
+      const key = lineId ? `${faction}:${lineId}:${n.suffix}` : null;
+      const h = key ? pieces?.[key] : null;
+      const held = h?.held ?? 0;
+      const avgPaid = h?.bought > 0 ? h.paid / h.bought : null;
+      return {
+        key, held, tsm: held, bought: h?.bought ?? 0, flag: null, guess: !!h?.guess, atCost: true,
+        avgPaid, price: avgPaid, value: held > 0 ? (avgPaid !== null ? held * avgPaid : null) : 0,
+        noItem: !lineId,
+      };
+    }
     const key = id ? `${faction}:${id}` : null;
     const h = key ? holdings?.[key] : null;
     const held = h ? h.shown : 0;

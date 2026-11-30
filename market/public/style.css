@@ -330,6 +330,7 @@ tr.pl-drop-after > td { box-shadow: inset 0 -3px 0 0 var(--muted); }
 .pf-accept { margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--panel-2); color: var(--muted); cursor: pointer; font: inherit; font-size: 11px; }
 .pf-accept:hover { border-color: var(--focus); color: var(--strong); }
 .pf-noweight { color: var(--muted); opacity: 0.6; }
+.pf-atcost { color: var(--muted); font-size: 11px; margin-left: 4px; }
 
 /* Net worth tab (nw-*) */
 .nw { max-width: 1200px; }

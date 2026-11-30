@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readHoldingsLog, tsmFiles, readTsm, updateHoldingsLog } from '../collector/holdings.mjs';
+import { SUFFIX_NAMES, suffixCounts, pieceKey } from './tsmGroups.mjs';
 
 export const MIN_UNITS = 5;                         // a loss is flagged from this many units
 export const NOT_COUNTED = ['Simone Sharpe'];       // default; portfolio.json "notCounted" overrides
@@ -99,6 +100,100 @@ export function ledgerFacts(lines) {
   return out;
 }
 
+/** Adds hand-entered purchases (portfolio.json "manual": { key: { units, paid } }, for pieces the ledger never saw) to
+ *  ledger facts. Returns a new Map; keys may be "Faction:id" or "Faction:id:suffix". */
+export function withManual(facts, manual = {}) {
+  const out = new Map([...facts].map(([k, v]) => [k, { ...v }]));
+  for (const [k, m] of Object.entries(manual ?? {})) {
+    const n = Number(m?.units), paid = Number(m?.paid);
+    if (!(n > 0) || !(paid >= 0)) continue;
+    const x = out.get(k) ?? { bought: 0, paid: 0, sold: 0 };
+    x.bought += n;
+    x.paid += paid;
+    out.set(k, x);
+  }
+  return out;
+}
+
+/**
+ * Ledger lines -> Map("Faction:id:suffix" -> { bought, paid, sold }) for random-suffix pieces (Josh, 2026-11-30). The
+ * ledger names them in full ("Mercurial Pauldrons of Nature Protection"); the suffix comes from the name's ending
+ * (SUFFIX_NAMES), the ID from the record (purchases) or from the base name (sales: idByName, unique names only).
+ */
+export function suffixFacts(lines, idByName = () => null, names = SUFFIX_NAMES) {
+  const ends = Object.entries(names).map(([sfx, w]) => [sfx, ` of ${w}`]);
+  const out = new Map();
+  for (const e of lines) {
+    if (!e?.item || !e.faction || (e.kind !== 'buy' && e.kind !== 'sale')) continue;
+    if (e.kind === 'buy' && e.status !== 'ok') continue;
+    const hit = ends.find(([, end]) => e.item.endsWith(end));
+    if (!hit) continue;
+    const id = e.itemID ?? idByName(e.item.slice(0, -hit[1].length));
+    const n = Number(e.count);
+    if (!id || !(n > 0)) continue;
+    const k = pieceKey(e.faction, id, hit[0]);
+    const x = out.get(k) ?? { bought: 0, paid: 0, sold: 0 };
+    if (e.kind === 'buy') { x.bought += n; x.paid += Number(e.price) || 0; } else x.sold += n;
+    out.set(k, x);
+  }
+  return out;
+}
+
+/**
+ * Held per random-suffix piece (Josh, 2026-11-30). TSM's count of a base item covers every suffix, but only some of
+ * it carries the suffix: bags, bank, mailbox, auctions do (`known`), unopened mail between his characters doesn't. Per
+ * base item: the units without a suffix go to the suffixes his own records still account for (bought - sold, minus
+ * what TSM already shows with that suffix). If the records account for more than is unaccounted, it is split in
+ * proportion and those pieces are marked `guess`; units no record explains stay `unattributed` on the base item.
+ *   baseHeld: { "Faction:id": units held (any suffix) }; known: { "Faction:id:suffix": units }; facts: suffixFacts
+ *   (with manual purchases). -> { pieces: { "Faction:id:suffix": { held, known, bought, paid, guess } },
+ *   unattributed: { "Faction:id": units } }
+ */
+export function suffixHoldings(baseHeld, known, facts) {
+  const byBase = new Map(); // "Faction:id" -> Set(suffix)
+  const note = (k) => {
+    const p = k.split(':');
+    if (p.length !== 3) return;
+    const b = `${p[0]}:${p[1]}`;
+    if (!byBase.has(b)) byBase.set(b, new Set());
+    byBase.get(b).add(p[2]);
+  };
+  for (const k of Object.keys(known ?? {})) note(k);
+  for (const k of facts.keys()) note(k);
+  const pieces = {}, unattributed = {};
+  for (const [b, sfx] of byBase) {
+    const list = [...sfx].sort();
+    const kn = Object.fromEntries(list.map((s) => [s, known?.[`${b}:${s}`] ?? 0]));
+    const knownSum = list.reduce((a, s) => a + kn[s], 0);
+    const free = Math.max(0, (baseHeld?.[b] ?? 0) - knownSum);
+    const room = Object.fromEntries(list.map((s) => {
+      const f = facts.get(`${b}:${s}`);
+      return [s, Math.max(0, (f ? f.bought - (f.sold ?? 0) : 0) - kn[s])];
+    }));
+    const roomSum = list.reduce((a, s) => a + room[s], 0);
+    const give = {};
+    let guess = false;
+    if (roomSum <= free) {
+      for (const s of list) give[s] = room[s];
+      if (free - roomSum > 0) unattributed[b] = free - roomSum;
+    } else {
+      guess = true; // records account for more than is unaccounted (sold to a vendor, used, ...): split in proportion
+      const raw = list.map((s) => [s, (free * room[s]) / roomSum]);
+      for (const [s, v] of raw) give[s] = Math.floor(v);
+      let left = free - list.reduce((a, s) => a + give[s], 0);
+      for (const [s] of [...raw].sort((x, y) => (y[1] % 1) - (x[1] % 1))) { if (left <= 0) break; give[s]++; left--; }
+    }
+    for (const s of list) {
+      const f = facts.get(`${b}:${s}`);
+      pieces[`${b}:${s}`] = {
+        held: kn[s] + give[s], known: kn[s], bought: f?.bought ?? 0, paid: f?.paid ?? 0,
+        guess: guess && room[s] > 0,
+      };
+    }
+  }
+  return { pieces, unattributed };
+}
+
 /** Everything the Portfolio needs: { "Faction:itemID": { tsm, shown, bought, paid, flag } }. */
 export function holdingsFrom(readings, facts, accepted = {}, notCounted = NOT_COUNTED) {
   const steps = itemSteps(readings, notCounted);
@@ -134,7 +229,9 @@ const stamp = (dir) => {
 
 export const PORTFOLIO_FORMAT = 'forever-portfolio';
 
-/** portfolio.json -> { accepted: { key: { tsm, at } }, notCounted: [character names] }. */
+/** portfolio.json -> { accepted: { key: { tsm, at } }, notCounted: [character names], manual: { key: { units, paid,
+ *  note } } }. manual = purchases Josh gave by hand for pieces the ledger never saw (Josh, 2026-11-30: Ornate Circlet
+ *  of Nature Protection and 2 Venomshroud Leggings at 2g each); keys "Faction:id" or "Faction:id:suffix". */
 export function readPortfolio(file) {
   let d = null;
   try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet */ }
@@ -142,6 +239,7 @@ export function readPortfolio(file) {
   return {
     accepted: ok && d.accepted && typeof d.accepted === 'object' ? d.accepted : {},
     notCounted: ok && Array.isArray(d.notCounted) ? d.notCounted.map(String) : NOT_COUNTED,
+    manual: ok && d.manual && typeof d.manual === 'object' ? d.manual : {},
   };
 }
 
@@ -151,7 +249,7 @@ export function writeAccepted(file, key, tsm) {
   if (tsm === null) delete p.accepted[key];
   else p.accepted[key] = { tsm, at: new Date().toISOString() };
   const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ format: PORTFOLIO_FORMAT, version: 1, notCounted: p.notCounted, accepted: p.accepted }, null, 1));
+  fs.writeFileSync(tmp, JSON.stringify({ format: PORTFOLIO_FORMAT, version: 1, notCounted: p.notCounted, manual: p.manual, accepted: p.accepted }, null, 1));
   fs.renameSync(tmp, file);
 }
 
@@ -161,7 +259,7 @@ export function writeAccepted(file, key, tsm) {
  * reads the log and the ledger (again only when they changed). If the log can't be written, the new file is still
  * read for this answer.
  */
-export function holdingsReader({ wtfAccountDir, logDir, ledgerDir, portfolioFile }) {
+export function holdingsReader({ wtfAccountDir, logDir, ledgerDir, portfolioFile, readTsmDbs = () => [], idByName = () => null }) {
   let logCache = { key: null, readings: [] };
   let ledgerCache = { key: null, lines: [] };
   return function read() {
@@ -182,13 +280,20 @@ export function holdingsReader({ wtfAccountDir, logDir, ledgerDir, portfolioFile
       }
       readings.sort((x, y) => x.t - y.t);
     }
-    const { accepted, notCounted } = readPortfolio(portfolioFile);
+    const { accepted, notCounted, manual } = readPortfolio(portfolioFile);
+    const items = holdingsFrom(readings, withManual(ledgerFacts(ledgerCache.lines), manual), accepted, notCounted);
+    const baseHeld = Object.fromEntries(Object.entries(items).map(([k, v]) => [k, v.shown]));
+    let known = {}, tsmError = null;
+    try { known = suffixCounts(readTsmDbs(), notCounted); } catch (e) { tsmError = `TSM suffixes: ${e.message}`; }
+    const { pieces, unattributed } = suffixHoldings(baseHeld, known, withManual(suffixFacts(ledgerCache.lines, idByName), manual));
     return {
       files: files.map((f) => ({ account: f.account, t: f.t })),
       readings: readings.length,
       notCounted,
-      logError,
-      items: holdingsFrom(readings, ledgerFacts(ledgerCache.lines), accepted, notCounted),
+      logError: logError ?? tsmError,
+      items,
+      pieces,
+      unattributed,
     };
   };
 }

@@ -452,6 +452,21 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   character's counts are as of its last login). Fold state per browser (`forever-market:portfolio-closed`,
   `-sections-closed`). `GET /api/holdings` (per "Faction:itemID": tsm, shown, bought, paid, flag; plus the TSM files'
   times), `POST /api/portfolio/accept`.
+  **Random-suffix gear and TSM-group wallets** (Josh, 2026-11-30, for his resist gear): a plan node with `tsmGroup`
+  (TSM group path, e.g. "Resist`NR") gets one line per item of that group and its subgroups, over every TSM profile
+  and account (`syncTsmLines` in planLib.js, run by the server's readPlan, which saves plan.json when it changed; new
+  lines Small, lines whose item left the group go, hand-added lines stay). Speculation has wallets NR (Resist`NR) and
+  SR (Resist`SR), added at 0% for Josh to weight. Suffixed pieces share the item ID of every other suffix; TSM keeps
+  the suffix as a bonus ID (`i:10163::1:12743`; 12743 = Nature Protection, 12744 = Shadow Protection, `SUFFIX_NAMES`
+  in `market/tsmGroups.mjs`; the API has the same IDs in bonus_lists) everywhere but pendingMail. Such lines carry
+  `suffix` and `item` (base name). Held per piece (`suffixHoldings` in holdings.mjs): TSM's suffixed counts, plus the
+  unsuffixed rest of the base item given to the suffixes his ledger still accounts for (bought - sold, matched by full
+  name "... of Nature Protection"); more recorded than held = split in proportion, flagged guess; unexplained units =
+  `unattributed` (hover). **Value = held x his average paid for that exact piece, "at cost"** (Josh chose cost: on
+  2026-11-30, 36 of his 78 pieces had been listed < 24 h in 7 days, prices 1.75-15g for one piece). Non-suffixed items
+  in those wallets keep the 7-day price. The Plan shows no price for suffix lines and leaves them off lists.
+  `portfolio.json` `manual` = purchases typed by hand for pieces the ledger never saw (Ornate Circlet of Nature
+  Protection, 2 Venomshroud Leggings, 2g each); they count as bought. First check: 114 suffix pieces, all matched, 270g.
   **TSM holdings** (checked 2026-11-23): `TradeSkillMasterDB` in each account's TradeSkillMaster.lua holds per character
   `s@<char> - <faction> - Normal@internalData@{bag,bank,mail,auction}Quantity`, plus per faction
   `f@<faction> - Normal@internalData@pendingMail` (mail sent between own characters, not opened yet; recipient ->

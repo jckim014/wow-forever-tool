@@ -178,7 +178,7 @@ function planHtml(plan) {
     const gold = (budget * whole) / 100;
     const group = !!n.children?.length;
     const p = group ? null : prices[lookupName(n)];
-    const l = p?.latest?.[house];
+    const l = n.suffix ? null : p?.latest?.[house]; // a random-suffix piece has no price of its own (Portfolio: at cost)
     const each = l?.cheapest15 ?? null;
     const units = each ? (gold * 10000) / each : null;
     const totalGold = itemGold.get(lookupName(n)) ?? gold;
@@ -197,7 +197,7 @@ function planHtml(plan) {
       <td><span class="pl-click${n.band ? '' : ' pl-exact'}" data-bedit="${n.id}" title="Band: a size relative to the rest of this group. Exact = the % typed. Click to change">${n.band ? BANDS[n.band]?.label ?? n.band : 'Exact'}</span></td>
       <td><span class="pl-click" data-edit="${n.id}:local" data-v="${pct(n.w)}" title="% of its group. Click to type; Tab moves to the next line">${pct(n.w)} %</span></td>
       <td><span class="pl-click" data-edit="${n.id}:gold" data-v="${+gold.toFixed(2)}" title="Click to type this line's gold. Every other line keeps its gold: the budget grows or shrinks by the difference">${moneyHtml(Math.round(gold * 100) * 100)}</span></td>
-      <td${l?.src ? ` title="${l.src === 'scan' ? `Your scan, ${when(l.t)}` : `Hourly data, ${when(l.t)}`}"` : ''}>${group ? '' : each ? moneyHtml(each) : `<span class="blank" title="${p === null ? 'No AH item with this name' : 'Not listed in this faction right now'}">—</span>`}</td>
+      <td${l?.src ? ` title="${l.src === 'scan' ? `Your scan, ${when(l.t)}` : `Hourly data, ${when(l.t)}`}"` : ''}>${group ? '' : each ? moneyHtml(each) : `<span class="blank" title="${n.suffix ? 'Random-suffix piece: the AH price covers every suffix of this item, so none is shown (Portfolio values it at what you paid). Left off shopping lists.' : p === null ? 'No AH item with this name' : 'Not listed in this faction right now'}">—</span>`}</td>
       <td>${units === null ? '' : `~${units >= 100 ? Math.round(units).toLocaleString() : units.toFixed(1)}`}</td>
       <td>${group || !l ? '' : l.units.toLocaleString()}</td>
       <td class="mleft">${thin ? `<span class="mflag" title="${shared ? `All lines of this item in this plan together (~${Math.round(totalUnits).toLocaleString()} units) buy` : 'The gold buys'} more than is listed right now">more than listed${shared ? ' (all lines)' : ''}</span>` : ''}</td>

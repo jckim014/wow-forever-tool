@@ -13,7 +13,8 @@ import { runMethodCheck } from './methodCheck.mjs';
 import { spearman } from './validate.mjs';
 import { trade, steadiness } from './faction.mjs';
 import { analyse, median, MIN_DAYS, MIN_DAY_HOURS as DEFAULT_MIN_DAY_HOURS } from './timing.mjs';
-import { validPlan } from './public/planLib.js';
+import { validPlan, syncTsmLines } from './public/planLib.js';
+import { tsmDbReader, groupEntries, SUFFIX_NAMES } from './tsmGroups.mjs';
 import { scanReader } from './bscan.mjs';
 import { holdingsReader, writeAccepted } from './holdings.mjs';
 import { netWorthReader } from './networth.mjs';
@@ -262,8 +263,29 @@ function faction(daysParam) {
 
 // ---- Plan tab: Josh's budget weights, saved as one JSON file on F: (format forever-plan v1) ----
 const planFile = process.env.FOREVER_PLAN_FILE || path.join(dataRoot, 'plan.json');
+const readTsmDbs = tsmDbReader(process.env.FOREVER_WTF_ACCOUNTS || 'F:\\World of Warcraft\\_forever_\\WTF\\Account');
+/** A TSM group's items as plan lines (syncTsmLines): full name with the suffix, base name for the price lookup. */
+function tsmGroupLines(group) {
+  getItems();
+  let dbs;
+  try { dbs = readTsmDbs(); } catch { return null; }
+  if (!dbs.length) return null;
+  return groupEntries(dbs, group).map(({ id, suffix }) => {
+    const base = byId.get(id)?.name ?? `Item ${id}`;
+    const name = suffix ? `${base} of ${SUFFIX_NAMES[suffix] ?? `suffix ${suffix}`}` : base;
+    return { key: `${id}:${suffix ?? ''}`, name, item: base, suffix };
+  });
+}
+/** plan.json; wallets linked to a TSM group are brought up to date with it first (saved when that changed them). */
 function readPlan() {
-  try { return JSON.parse(fs.readFileSync(planFile, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(planFile, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  if (validPlan(doc) && doc.version === 2) {
+    let changed = false;
+    for (const p of doc.plans) if (syncTsmLines(p.tree, tsmGroupLines)) changed = true;
+    if (changed) writePlan(doc);
+  }
+  return doc;
 }
 function writePlan(doc) {
   if (!validPlan(doc)) throw new Error('not a forever-plan v1 document');
@@ -331,6 +353,12 @@ const readHoldings = holdingsReader({
   logDir: process.env.FOREVER_HOLDINGS_DIR || path.join(dataRoot, 'holdings'),
   ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
   portfolioFile: acceptedFile,
+  readTsmDbs,
+  idByName: (name) => {
+    getItems();
+    const hits = items.filter((it) => it.name === name);
+    return hits.length === 1 ? hits[0].id : null;
+  },
 });
 
 // ---- Net worth tab: gold from TSM's gold log, goods from the holdings log (networth.mjs) ----

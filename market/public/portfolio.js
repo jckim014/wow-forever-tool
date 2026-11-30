@@ -65,12 +65,21 @@ function render() {
     </div>
     <p class="mhint2">Your holdings, organised like your plans. Held: every character's bags, bank, mailbox and auctions, mail sent between your characters that isn't opened yet, and guild banks
       (from TSM, on the plan's faction). Crafting, sending things away and selling lower it, as they should; ${esc((holdings.notCounted ?? []).join(', ') || 'nobody')} isn't counted (what goes there leaves, what comes back counts again). Avg paid: what you paid per unit for your auction purchases (mail ledger, since 2026-11-16 on every character).
-      Value: held × the 7-day price (median of the hourly cheapest 15% over the last week; steadier than today's price, and your own buying or a /bscan doesn't move it), before the AH cut. Refresh reads TSM again: log out or /reload in game first (TSM saves its counts then). Amber = units TSM lost to the 100-mail mailbox limit, still counted (hover for details).</p>
+      Value: held × the 7-day price (median of the hourly cheapest 15% over the last week; steadier than today's price, and your own buying or a /bscan doesn't move it), before the AH cut. Random-suffix pieces ("... of Nature Protection") are valued at what you paid for that exact piece ("at cost"). Refresh reads TSM again: log out or /reload in game first (TSM saves its counts then). Amber = units TSM lost to the 100-mail mailbox limit, still counted (hover for details).</p>
     ${doc.plans.length ? doc.plans.map(planHtml).join('') : '<p class="mempty">No plans yet: make one in the Plan tab.</p>'}`;
 }
 
 function heldCell(r) {
   if (r.noItem) return '<span class="blank" title="No AH item with this name">—</span>';
+  if (r.atCost) {
+    const base = r.key ? r.key.split(':').slice(0, 2).join(':') : null;
+    const extra = base ? holdings.unattributed?.[base] ?? 0 : 0;
+    const tip = 'TSM counts this piece by its suffix in bags, bank, mailbox and auctions; in unopened mail between your characters it only has the item, so those units are matched to this suffix from your purchase records.'
+      + (r.guess ? ' Your records account for more of this item than TSM shows (some sold to a vendor, used or lost?), so the split between its suffixes is a guess.' : '')
+      + (extra ? ` ${units(extra)} more of this item, in unopened mail, match no purchase record of any suffix and aren't counted here.` : '');
+    const txt = r.held ? units(r.held) : '<span class="blank">0</span>';
+    return r.guess || extra ? `<span class="pf-flag" title="${esc(tip)}">${txt}</span>` : `<span title="${esc(tip)}">${txt}</span>`;
+  }
   if (!r.flag) return r.held ? units(r.held) : '<span class="blank">0</span>';
   const f = r.flag;
   const who = f.lost.map((x) => `${units(x.units)} on ${x.char}`).join(', ');
@@ -96,6 +105,11 @@ function valueCell(r) {
   if (r.noItem) return '';
   if (r.group) return r.missingPrice ? `<span title="${r.missingPrice} item${r.missingPrice === 1 ? '' : 's'} held with no price on this faction right now (not counted)">${moneyHtml(Math.round(r.value))}</span>` : moneyHtml(Math.round(r.value));
   if (!r.held) return '';
+  if (r.atCost) {
+    return r.value === null
+      ? '<span class="blank" title="No purchase of this piece recorded, so no cost to value it at">—</span>'
+      : `<span title="${r.held} × ${moneyText(r.price)}: what you paid on average for this exact piece. Random-suffix pieces are valued at cost; there are too few listings of one item with one suffix to price it.">${moneyHtml(Math.round(r.value))}<span class="pf-atcost">at cost</span></span>`;
+  }
   return r.value === null ? '<span class="blank" title="No price on this faction">—</span>' : `<span title="${r.held} × ${moneyText(r.price)} (7-day price)">${moneyHtml(Math.round(r.value))}</span>`;
 }
 
@@ -114,7 +128,7 @@ function shareCell(r) {
 }
 
 function planHtml(plan) {
-  const { rows, total, faction } = portfolioRows(plan, holdings.items, prices);
+  const { rows, total, faction } = portfolioRows(plan, holdings.items, prices, holdings.pieces);
   const open = !closedPlans.has(plan.id);
   const head = `<tr class="pf-phead">
       <td class="mleft"><button class="pl-ptog" data-act="toggle-plan" data-plan="${plan.id}" title="${open ? 'Fold away' : 'Open'}">${open ? '▾' : '▸'} <span class="pl-pname">${esc(plan.name)}</span></button>
