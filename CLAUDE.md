@@ -1235,6 +1235,9 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Max gold/day sums to ~1,300g but is a ceiling, realistic tens of g/day). Josh found Window / Hours buttons did nothing:
   each click took 40-60 s server-side with no feedback; fixed (f35d367, pushed; Josh: "seems to have worked").
   Faction tab still ~11 s after a new snapshot (not looked into; raise only if he notices).
+  Then explained the Price history heat maps (vertical bands = daily cycle; the hour map colours raw prices, unlike
+  Cycles' per-day ratios, so a trend over the range can fake or hide bands: check By day first, compare within a row,
+  use 7 d when trending). Josh: "understood". No code changes.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
