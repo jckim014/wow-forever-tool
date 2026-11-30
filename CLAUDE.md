@@ -388,7 +388,7 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   (median units <= 2). Results show from 2 qualifying days (Josh: rough early results with a warning, not a 7-day wait).
   A row opens the item in Trends with that faction's heat map. Speed (synthetic 30-day DB, ~6,000 items): 7 d 2.6 s,
   14 d 3.6 s, 30 d 6.5 s, cached per snapshot; prices are read one item at a time (PK range) because the time index
-  needs a table lookup per row (~7x slower). `FOREVER_TIMING_MIN_DAY_HOURS` lowers the 12-hour rule for trying it out.
+  needs a table lookup per row (~7x slower). Real data 2026-11-29 (14 days): 40-60 s, of which ~27 s was the sales lookup through departures_by_time; `salesPerDay` now reads per item by PK range too (same figures, ~5 s at 14 days, ~3 s at 7; Faction still ~11 s). Clicking Window / Hours lights the button at once and shows an amber "Working out ..." line; only the newest request draws. `FOREVER_TIMING_MIN_DAY_HOURS` lowers the 12-hour rule for trying it out.
   UI wording: "expensive", never "dear" (Josh didn't know the word; Faction tooltips and heat-map legends changed too).
 - **Plan tab** (Josh, 2026-11-20; `public/plan.js`, pure logic `public/planLib.js` tested in `planLib.test.mjs`, classes
   `pl-*`): **several plans on one page** (2026-11-21, Josh chose this over a plan picker): each a foldable section with

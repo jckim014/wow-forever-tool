@@ -20,6 +20,7 @@ const save = () => { try { const { search, ...rest } = f; localStorage.setItem(P
 let data = null;
 let openItem = () => {};
 let loadedFor = null;
+let loadSeq = 0; // only the newest request may draw
 
 /** Hour 0-23 -> "4 am"; a window -> "4–8 am" or "10 pm–2 am". */
 const ampm = (h) => (h < 12 ? 'am' : 'pm');
@@ -53,16 +54,19 @@ export function initTiming(open) { openItem = open; }
 export async function showTiming() {
   const box = $('#timing');
   if (!data) box.innerHTML = '<p class="mempty">Looking for daily price patterns…</p>';
+  const seq = ++loadSeq;
   try {
     const status = await (await fetch('/api/status')).json();
     const want = `${status.latest}:${f.days}:${f.width}`;
-    if (data && loadedFor === want) return;
-    data = await (await fetch(`/api/timing?days=${f.days}&width=${f.width}`)).json();
-    if (data.error) throw new Error(data.error);
+    if (data && loadedFor === want) { if (seq === loadSeq) render(); return; }
+    const next = await (await fetch(`/api/timing?days=${f.days}&width=${f.width}`)).json();
+    if (seq !== loadSeq) return; // a later click asked for something else
+    if (next.error) throw new Error(next.error);
+    data = next;
     loadedFor = want;
     render();
   } catch (e) {
-    box.innerHTML = `<p class="mempty">Couldn't look for patterns: ${esc(e.message)}</p>`;
+    if (seq === loadSeq) box.innerHTML = `<p class="mempty">Couldn't look for patterns: ${esc(e.message)}</p>`;
   }
 }
 
@@ -150,7 +154,15 @@ function render() {
   $('#t-held').addEventListener('change', (e) => { f.held = e.target.value; rerender(); });
   $('#t-thin').addEventListener('change', (e) => { f.hideThin = e.target.checked; rerender(); });
   $('#t-house').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { f.house = b.dataset.v; rerender(); } });
-  const reload = () => { save(); showTiming(); };
+  // A new window or stretch is worked out on the server (several seconds after a new snapshot): show it at once.
+  const reload = () => {
+    save();
+    for (const b of document.querySelectorAll('#t-window button')) b.classList.toggle('on', b.dataset.v === String(f.days) || (b.dataset.v === 'custom' && !WINDOWS.includes(f.days)));
+    for (const b of document.querySelectorAll('#t-width button')) b.classList.toggle('on', b.dataset.v === String(f.width));
+    $('#t-busy')?.remove();
+    $('#timing .mfilters')?.insertAdjacentHTML('afterend', `<p id="t-busy" class="mhint2 mwarn-text">Working out the last ${f.days} day${f.days === 1 ? '' : 's'} with ${f.width}-hour stretches… (the table below is still the previous one)</p>`);
+    showTiming();
+  };
   $('#t-window').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;

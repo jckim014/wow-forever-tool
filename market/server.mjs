@@ -142,8 +142,12 @@ function salesPerDay(from) {
     out[h] = new Map();
     const hours = hasDep ? d.prepare('SELECT count(*) n FROM departure_pairs WHERE house = ? AND t >= ? AND skipped = 0').get(h, from).n : 0;
     if (!hours) continue;
-    for (const r of d.prepare('SELECT item, sum(certain) + sum(probable) u FROM departures WHERE house = ? AND t >= ? GROUP BY item').all(h, from)) {
-      out[h].set(r.item, (r.u / hours) * 24);
+    // One item at a time by primary key range (item, house, t): going through departures_by_time needs a table lookup
+    // per row, ~13 s per house for 14 days (2026-11-29) vs ~2 s this way, same figures.
+    const q = d.prepare('SELECT sum(certain) + sum(probable) u FROM departures WHERE item = ? AND house = ? AND t >= ?');
+    for (const { item } of d.prepare('SELECT item FROM item_ids').all()) {
+      const u = q.get(item, h, from).u;
+      if (u !== null) out[h].set(item, (u / hours) * 24);
     }
   }
   return out;
