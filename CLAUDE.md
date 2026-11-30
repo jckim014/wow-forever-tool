@@ -1230,6 +1230,11 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Dimensional Ripper (Goblin-only), ~2.9g crafting it. Whole-market ceiling ~190g/day vs ~470g/day from his Dawn
   Armor + Hide of the Wild over the same week; prices sliding (new recipes). Josh: "now I can rest easy" (not going
   for it). Scripts were in the scratchpad only.
+2026-11-29 (evening, short session): Cycles review on 14 days of data (Alliance, Hide thin, Held on 75%+: 67 rows,
+  mostly evening buy -> morning sell: Vulture Gizzard, Waylaid Crates, Superior/Greater Mana Potion, Thick Leather;
+  Max gold/day sums to ~1,300g but is a ceiling, realistic tens of g/day). Josh found Window / Hours buttons did nothing:
+  each click took 40-60 s server-side with no feedback; fixed (f35d367, pushed; Josh: "seems to have worked").
+  Faction tab still ~11 s after a new snapshot (not looked into; raise only if he notices).
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
