@@ -1253,6 +1253,18 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Then explained the Price history heat maps (vertical bands = daily cycle; the hour map colours raw prices, unlike
   Cycles' per-day ratios, so a trend over the range can fake or hide bands: check By day first, compare within a row,
   use 7 d when trending). Josh: "understood". No code changes.
+2026-11-30 (long session): resist gear in the Plan/Portfolio (TSM-group wallets NR/SR in Speculation, random-suffix
+  pieces held per suffix and valued at cost; see Portfolio tab; 9f02e89, pushed; Josh: "this looks good"). Outside the
+  repo: plan.json got the NR/SR wallets (0%, lines Small; Josh to weight them), portfolio.json `manual` (2 items at 2g);
+  backups `plan.before-resist-2026-11-30.json`, `portfolio.before-manual-2026-11-30.json` on F:. Market server
+  restarted on the new code. Then talk (no code): Josh dropped cross-wallet target weights for an expected-value frame
+  (per bet: chance x win + downside; new gold to the best bets, holdings stay; cheap long shots every session; binaries
+  bought before the raids reveal needs; Hunter book sized by what he'd accept losing). His rules: market absorption is
+  never a constraint; raid consumables don't move in lockstep (supply side per item); protection potions are binary
+  (10x or flat). His dated calls (revisable with dated lines until each bet resolves, then scored) are in
+  `data/private/investment-calls.md`; the one-page shopping sheet is `data/private/shopping-plan.html` (keep its
+  order in step with the calls). Hunter-book loss limit is a blank for him to fill. **After 12-09: offer to score the
+  calls** (calibration of his 60-70% and long-shot calls; inflation ~2x check against items he holds no position in).
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
