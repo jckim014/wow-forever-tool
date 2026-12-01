@@ -1265,6 +1265,14 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   `data/private/investment-calls.md`; the one-page shopping sheet is `data/private/shopping-plan.html` (keep its
   order in step with the calls). Hunter-book loss limit is a blank for him to fill. **After 12-09: offer to score the
   calls** (calibration of his 60-70% and long-shot calls; inflation ~2x check against items he holds no position in).
+2026-11-30 (late session, talk + analysis, no code): Josh's Greater Mageblood thesis (recipe 3 Blindweed + 2 Arthas'
+  Tears + vial, vendor recipe; every mana user incl. physical DPS, no shared slot, stacks with Greater Cleric's = 3
+  Tears; buyers have paid up to 20g/elixir). New call recorded: Arthas' Tears 90% x 10x, floor 1-2x; Frenzy bear call
+  60-75%. Plan: bring Tears up to equal his Blindweed (2,662 vs 619 held), keep Dreamfoil but add no more; he adjusts
+  the Plan himself. He heard my concern (10x needs ~2g Tears; farm supply response) and disagreed: don't re-raise it.
+  **He is sleeping on it for final confirmation**: once he confirms, update `shopping-plan.html` (Tears/Blindweed out
+  of Hold, Dreamfoil stays in Hold). Undermine Satchel checked (weekly quest, 1,297 openings): < ~4% of Alliance
+  Tears supply, < ~2% Blindweed, worst case (crate README, `crate-analysis/satchel.mjs`).
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
