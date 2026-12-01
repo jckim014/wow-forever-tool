@@ -1275,6 +1275,14 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   book, Hold and sell-first steps moved to 3-6 (Tears put ahead of the split as his strongest call; offered to move it
   into the split instead). Undermine Satchel checked (weekly quest, 1,297 openings): < ~4% of Alliance
   Tears supply, < ~2% Blindweed, worst case (crate README, `crate-analysis/satchel.mjs`).
+2026-12-01 (talk only, no code): 8 days before launch Josh debriefed regret about not having done more (triggered by
+  Discord chatter and consumable prices rising a week early). Recorded in `investment-calls.md` under a new "Hindsight
+  check" section: his all-in pick (flasks), a category ranking with his reasons (1 flasks, 2 Greater Mageblood (he
+  noted the 5-herb recipe compresses how far Tears can rise), 3 mana consumables, 4 protection, 5 cheap misc as regret
+  insurance; Hunter book, E'kos, resist gear unplaced) and his holdings that day (flasks largest, ~1,715g). Prices at
+  the 20:04 UTC snapshot, vs 7 days: Elemental Earth / Fire / Dreamfoil ~+75%, Tears and Black Lotus +30%, flask herbs
+  flat. At the 12-09 scoring, read the ranking back against outcomes. Ad-hoc scripts (holdings by bet, price changes)
+  were in the scratchpad only.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
