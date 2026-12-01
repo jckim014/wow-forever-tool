@@ -1270,8 +1270,10 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Tears; buyers have paid up to 20g/elixir). New call recorded: Arthas' Tears 90% x 10x, floor 1-2x; Frenzy bear call
   60-75%. Plan: bring Tears up to equal his Blindweed (2,662 vs 619 held), keep Dreamfoil but add no more; he adjusts
   the Plan himself. He heard my concern (10x needs ~2g Tears; farm supply response) and disagreed: don't re-raise it.
-  **He is sleeping on it for final confirmation**: once he confirms, update `shopping-plan.html` (Tears/Blindweed out
-  of Hold, Dreamfoil stays in Hold). Undermine Satchel checked (weekly quest, 1,297 openings): < ~4% of Alliance
+  Confirmed (same day, short session): `shopping-plan.html` now has step 2 "Greater Mageblood" (buy Tears up to his
+  Blindweed count; Blindweed listed as the held other half), Dreamfoil stays in Hold with no new buys; the split, Hunter
+  book, Hold and sell-first steps moved to 3-6 (Tears put ahead of the split as his strongest call; offered to move it
+  into the split instead). Undermine Satchel checked (weekly quest, 1,297 openings): < ~4% of Alliance
   Tears supply, < ~2% Blindweed, worst case (crate README, `crate-analysis/satchel.mjs`).
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
