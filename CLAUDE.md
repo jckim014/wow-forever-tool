@@ -832,7 +832,8 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   the planned per-profession setting since the known filter narrows it). Window 640 wide, docks right of the profession
   window, `/bsf` alone (profession switch at the top), virtualised rows + own scroll bar (no templates beyond
   UIPanelButtonTemplate / InputBoxTemplate / UIPanelCloseButton). Tabs: **Crafts** (star, name, exit (click
-  switches; shared with the queue), cost, profit, /day ours, TSM; header click sorts, default profit high first,
+  switches; shared with the queue), cost, profit, /day ours, TSM; recipes named "Transmute..." left out (Josh,
+  2026-12-03; the "N known" count still includes them); header click sorts, default profit high first,
   blanks last; filters search / Profitable only / Known recipes; hover = breakdown tooltip with aligned columns and
   sold/day; click = open in Blizzard's window (known only); box + Add queues), **Queue** (`BavvbScanDB.shop.recipes`,
   can make from bags, profit each / total, count box, x; UNIT_SPELLCAST_SUCCEEDED for "player" with spellID = recipe

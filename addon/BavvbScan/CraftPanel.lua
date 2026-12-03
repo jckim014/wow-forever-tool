@@ -707,7 +707,8 @@ local function buildCrafts(fav, res)
   local useKnown = known and known.matched > 0 and not filter.unknown
   local items = {}
   for rid, r in pairs(fav.recipes) do
-    if r.profession == prof then
+    -- transmutes are left out of the list (Josh, 2026-12-03: cooldowns, not something to queue)
+    if r.profession == prof and not r.name:find("^Transmute") then
       local isKnown = known and known.ids[rid] or false
       local star = stars[rid] and true or false
       local nameOk = search == "" or string.find(r.name:lower(), search, 1, true)

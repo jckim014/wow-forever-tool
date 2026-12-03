@@ -582,6 +582,8 @@ describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
       end
       return res`)
     for (const r of out) expect(r.shopLines, r.prof).toBeGreaterThan(3)
+    const alchemy = out.find((r: { prof: string }) => r.prof === 'Alchemy')
+    for (const l of alchemy.top) expect(l).not.toMatch(/^Transmute/) // transmutes left out of the list
     if (process.env.BAVVB_PRINT) console.log(JSON.stringify(out, null, 1))
   }, 120000)
 })
