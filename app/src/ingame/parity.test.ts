@@ -515,6 +515,7 @@ describe('CraftPanel.lua runs', () => {
     expect(out.amount).toBe(3)
     expect(out.mail).toMatchObject({ items: { 3: 5, 8: 1 } })
     expect(out.shop[0]).toMatch(/mail as of/)
+    expect(out.shop.some((l: string) => /^Total expected cost {2}· {2}what you still buy.* \| \d/.test(l))).toBe(true)
     // Bag x3 + Robe x2 need Bolt 3x2 + 2x4 = 14 -> crafted from Cloth (14 x 3 = 42 Cloth), Thread 3, Herb 2
     const cloth = out.shop.find((l: string) => l.startsWith('Cloth'))
     expect(cloth.split(' | ').slice(1, 4)).toEqual(['42', '12', '30']) // need, held 7 bags + 5 mail, buy

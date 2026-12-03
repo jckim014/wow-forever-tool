@@ -143,7 +143,9 @@ local function make()
   if button or not MerchantFrame then return end
   button = CreateFrame("Button", nil, MerchantFrame, "UIPanelButtonTemplate")
   button:SetSize(180, 24)
-  button:SetPoint("TOPLEFT", MerchantFrame, "BOTTOMLEFT", 0, -4)
+  -- below the Merchant / Buyback tabs, which hang under the frame (Josh: they covered it)
+  if MerchantFrameTab1 then button:SetPoint("TOPLEFT", MerchantFrameTab1, "BOTTOMLEFT", 4, -2)
+  else button:SetPoint("TOPLEFT", MerchantFrame, "BOTTOMLEFT", 0, -36) end
   button:SetScript("OnClick", buy)
   button:SetScript("OnEnter", tip)
   button:SetScript("OnLeave", function() GameTooltip:Hide() end)

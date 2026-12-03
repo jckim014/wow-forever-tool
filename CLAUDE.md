@@ -862,7 +862,10 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   queue's "From a vendor" Buy amounts this merchant sells (`BavvbScanVendorNeeds` in CraftPanel.lua, plan in
   `BavvbScanVendorPlan`, tested). Bundled items: whole bundles, one `BuyMerchantItem(index)` per bundle (quantity
   semantics differ by client); single items in chunks of GetMerchantItemMaxStack; limited stock = what's there; not
-  enough gold = nothing bought; currency items skipped; hover lists items and prices. **Not yet tried in game.**
+  enough gold = nothing bought; currency items skipped; hover lists items and prices; the button sits below the
+  Merchant/Buyback tabs (MerchantFrameTab1). Josh checked it in game (22 Rune Thread, exact); bundled items not yet seen.
+  **Total expected cost** (Shopping tab, under Session; Josh, 2026-12-03, checked in game): Buy x today's reagent price
+  for the AH lines + Buy x vendor price; hover = AH / vendor split and the total at every max price.
 - **In-game favorites panel** (Josh, 2026-11-23; BavvbScan 1.3; replaced 2026-12-03 by the crafting window above): the Favorites tab's recipes in game, priced from the
   character's own /bscan the moment it finishes (no /reload), the hourly API prices filling gaps. Three parts:
   (1) the app writes `Interface\AddOns\BavvbScan\Favorites.lua` (`app/src/ingame/`: `buildExport` / `exportLua`,
@@ -1340,8 +1343,9 @@ math and the shopping. He asked for a portfolio view later (see Open items).
 2026-12-03 (day session; **where we left off**): BavvbScan 2.1 (456af5e, pushed): Craft next, Buy for queue
   (VendorBuy.lua), mailbox reminder on the Craft next button. Josh checked in game: docking, hover, click opens the
   recipe, queue, Craft next (count-down, interrupt), mailbox reminder, Shopping tab and Make list: all working.
-  **Not yet tried: Buy for queue** (watch the first bundled item: whole bundles, not 5x too many). Josh reports issues
-  as he finds them. WoW folder holds 2.1 (toc, CraftPanel.lua, VendorBuy.lua copied 2026-12-03); FavPanel.lua is still
+  Later the same day: Buy for queue checked (single items), button moved below the merchant tabs, Total expected cost
+  on Shopping (checked). Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports
+  issues as he finds them. WoW folder holds 2.1 (toc, CraftPanel.lua, VendorBuy.lua copied 2026-12-03); FavPanel.lua is still
   there but not in the toc (harmless; delete when convenient). He has no Alchemy character yet.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to

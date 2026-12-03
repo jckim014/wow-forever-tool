@@ -922,6 +922,25 @@ local function buildShop(fav, res)
     cells = { "", "", "", profitText(sess.expected), "" },
     tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit.", "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
   specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", profitText(sess.floor), "" } }
+  -- what buying the rest will cost (Josh, 2026-12-03): Buy x today's price on the AH lines, Buy x vendor price
+  local ah, vendor, capped, unpriced = 0, 0, 0, 0
+  for _, l in ipairs(need.buy) do
+    if l.buy > 0 then
+      local p = res.book.price(l.item).reagent
+      if p then
+        ah = ah + l.buy * p
+        capped = capped + l.buy * (check.caps[l.item] or p)
+      else unpriced = unpriced + 1 end
+    end
+  end
+  for _, l in ipairs(need.vendor) do
+    if l.buy > 0 then vendor = vendor + l.buy * ((fav.items[l.item] or {}).vendor or 0) end
+  end
+  specs[#specs + 1] = { left = color(GOLD, "Total expected cost") .. color(GREY, "  ·  what you still buy, at today's prices" .. (unpriced > 0 and (", " .. unpriced .. " unpriced left out") or "")),
+    cells = { "", "", "", money(ah + vendor), "" },
+    tip = { "Total expected cost", { "Auction house", money(ah) }, { "Vendor", money(vendor) },
+      { "At most, paying every max price", money(capped + vendor) },
+      color(GREY, "Buy column x today's price (custom, scan or hourly); vendor items at the vendor's price. Bags and mail already taken off.") } }
   specs[#specs + 1] = { left = "" }
   specs[#specs + 1] = { left = color(GOLD, "To buy") .. color(GREY, "  ·  goes on the list"),
     cells = { color(GREY, "Need"), color(GREY, "Held"), color(GREY, "Buy"), color(GREY, "Max price"), "" },
