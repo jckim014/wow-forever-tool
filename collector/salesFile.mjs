@@ -56,8 +56,7 @@ export function salesDoc(db, now = Date.now(), days = SALES_DAYS, tsm = undefine
 }
 
 /** Writes <root>/sales.json (atomically). Returns the number of items with sales per house. */
-export function writeSalesFile(db, root, now = Date.now()) {
-  const doc = salesDoc(db, now);
+export function writeSalesFile(db, root, now = Date.now(), doc = salesDoc(db, now)) {
   const file = path.join(root, 'sales.json');
   fs.writeFileSync(file + '.tmp', JSON.stringify(doc));
   fs.renameSync(file + '.tmp', file);

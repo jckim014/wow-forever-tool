@@ -23,7 +23,7 @@ import {
 } from './syncLib.mjs';
 import { openDb, insertSummary } from './marketDb.mjs';
 import { updateDepartures } from './departuresUpdate.mjs';
-import { writeSalesFile } from './salesFile.mjs';
+import { salesDoc, writeSalesFile } from './salesFile.mjs';
 import { writeAddonPrices } from './addonPrices.mjs';
 import { updateLedger } from './ledger.mjs';
 import { updateHoldingsLog } from './holdings.mjs';
@@ -351,9 +351,11 @@ if (!dryRun && stored > 0) {
     events.push({ title: 'Auction sync: sale estimate not updated', message: `${e.message}. Run node collector/build_departures.mjs to catch up.`, url: ACTIONS_URL });
     log(`departures: ${e.message}`);
   }
-  // sales.json for the shuffle app (salesFile.mjs)
+  // sales.json for the shuffle app (salesFile.mjs); the same figures go into ApiPrices.lua below
+  let sales = null;
   try {
-    const n = writeSalesFile(marketDb, dataRoot);
+    sales = salesDoc(marketDb);
+    const n = writeSalesFile(marketDb, dataRoot, Date.now(), sales);
     log(`sales.json: ${Object.entries(n).map(([h, c]) => `${h} ${c}`).join(', ')} items`);
   } catch (e) {
     events.push({ title: 'Auction sync: sales.json not written', message: `${e.message}. Run node collector/write_sales.mjs to catch up.`, url: ACTIONS_URL });
@@ -361,7 +363,7 @@ if (!dryRun && stored > 0) {
   }
   // ApiPrices.lua for BavvbScan's in-game favorites panel (addonPrices.mjs)
   try {
-    const n = writeAddonPrices(marketDb);
+    const n = writeAddonPrices(marketDb, undefined, Date.now(), sales);
     log(`ApiPrices.lua: ${Object.entries(n).map(([f, c]) => `${f} ${c}`).join(', ')} items`);
   } catch (e) {
     events.push({ title: 'Auction sync: ApiPrices.lua not written', message: `${e.message}. The in-game favorites panel keeps older hourly prices. Run node collector/write_addon_prices.mjs to catch up.`, url: ACTIONS_URL });

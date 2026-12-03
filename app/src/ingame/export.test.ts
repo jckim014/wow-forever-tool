@@ -33,13 +33,14 @@ const run = (e: Partial<Edits>) => {
 }
 
 describe('buildExport', () => {
-  it('takes the favorites and every reagent chain they reach, nothing else', () => {
+  it('takes the favorite groups and every recipe with its reagent chains', () => {
     const x = run({})
     expect(x.groups).toEqual([{ name: 'Bags', recipes: [10] }]) // 999 no longer exists
-    expect(Object.keys(x.recipes).sort()).toEqual(['10', '11'])
+    expect(Object.keys(x.recipes).sort()).toEqual(['10', '11', '12'])
+    expect(x.recipes[12]).toEqual({ name: 'Unrelated', profession: 'Tailoring', product: 5, made: 1, chains: true, reagents: [[3, 1]] })
     expect(x.recipes[10]).toEqual({ name: 'Bag', profession: 'Tailoring', product: 1, made: 1, chains: true, reagents: [[2, 2], [4, 1]] })
     expect(x.inter).toEqual({ 2: { recipe: 11, craft: true, breaks: [] } })
-    expect(Object.keys(x.items).map(Number)).toEqual([1, 2, 3, 4, 900])
+    expect(Object.keys(x.items).map(Number)).toEqual([1, 2, 3, 4, 5, 900])
     expect(x.items[1]).toEqual({ name: 'Bag "Big"', sell: 500, bind: 'equip', de: 1 })
     expect(x.bands).toEqual([{ band: 'Uncommon 21-25', results: [[900, 0.75, 2.5], [0, 0, 0]] }])
   })

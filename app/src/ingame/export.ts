@@ -1,7 +1,7 @@
 // Favorites.lua for BavvbScan's in-game favorites panel: everything the addon needs to work out each favorite's cost
 // and exits from live prices (the character's own /bscan, else the hourly API prices in ApiPrices.lua). Prices are
 // NOT in this file; settings and edits are applied here so the addon only does the price-dependent math:
-// - favorite groups and recipes, plus the maker recipe of every craftable reagent they reach (any depth)
+// - favorite groups, and every recipe in the game data (since 2026-12-03; ~550 KB), each with its Use chains switch
 // - per intermediate: Allow crafting x the profession's chain toggle, and the loop breaks the app found
 // - per item: name, vendor sell price, vendor buy price (priced only if Use vendor buy price is on: settings.useVendorBuy;
 //   the shopping list leaves vendor-sold items off either way, as the app's Shopping view), custom price
@@ -66,6 +66,12 @@ export function buildExport(game: GameData, result: ModelResult, edits: Edits, d
       products.add(r.product)
     }
     groups.push({ name: g.name, recipes: ids })
+  }
+  // Every other recipe too (2026-12-03, for the in-game crafting window, which lists the ones the character knows).
+  for (const r of game.recipes) {
+    if (recipes[r.id]) recipes[r.id].chains = !noChains.has(r.id)
+    else addRecipe(r, !noChains.has(r.id))
+    products.add(r.product)
   }
 
   const items: GameExport['items'] = {}
