@@ -1326,8 +1326,10 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   off on his "save this" **without his in-game check**. Copied to the WoW folder (toc 2.0, BavvbScan.lua, FavCore.lua,
   MailStock.lua, CraftPanel.lua); Favorites.lua there was written by hand from his save file with the new export
   (all recipes, 01:37). FavPanel.lua is still in that folder but no longer in the toc (harmless; delete when convenient).
-  **Not pushed** (asked; no answer): the live site still has the old export, so opening it rewrites Favorites.lua with
-  favorites only. Push (with his yes) before he tests, or he avoids the live site until then.
+  Pushed at Josh's word (6f052c5, deploy started 2026-12-03): the live site now writes the all-recipes Favorites.lua.
+  If the window lists only favorites' recipes, Favorites.lua was written by the old site before the deploy finished:
+  open the live site again (or check the file's size: ~710 KB = all recipes). Transmutes are left out of Crafts
+  (Josh's request, same evening).
   Next (12-04): Josh's in-game checks, the six steps given to him: dock + "N known" (or the red ID-mismatch note), hover
   breakdown, click opens the recipe, queue 2 then click on Queue fills 2, craft one -> 1, mailbox then Shopping (Held,
   Make list). Fix what he finds, then update this entry. He has no Alchemy character yet (any profession tests it).
