@@ -6,7 +6,10 @@
 --             a box + Add puts crafts on the queue.
 --   Queue     recipes and crafts queued (BavvbScanDB.shop.recipes, the old shopping list). A finished craft takes one
 --             off (UNIT_SPELLCAST_SUCCEEDED for the recipe's spell). Click = the recipe in Blizzard's window with the
---             queued amount filled in; Josh presses Create All. This addon never starts a craft itself.
+--             queued amount filled in. "Craft next" (Josh, 2026-12-03, reversing "never craft"): one press starts one
+--             order, the whole count of the first queued recipe of the open profession that the bags allow
+--             (C_TradeSkillUI.CraftRecipe, as Create All; TSM's Craft Next does the same). Nothing repeats or chains
+--             by itself: the next recipe waits for the next press.
 --   Shopping  reagents for the whole queue, less what this character holds (bags + mailbox at its last visit), with
 --             max prices, and Make list in Auctionator (Auctionator.API.v1.CreateShoppingList).
 -- Docks to the right of the profession window; /bsf opens it on its own (movable; a profession switch at the top).
@@ -30,6 +33,7 @@ local note              -- last message, shown under the title
 local search = ""
 local clearArmed, makeArmed
 local selected          -- recipe ID last sent to the profession window (highlighted)
+local busy              -- { rid, name, left, at } while an order started by Craft next is running
 local DEFAULT_LIST = "BavvbScan"
 local MAX_COUNT = 9999
 
@@ -202,6 +206,81 @@ local function openRecipe(rid, amount)
   if not ok then note = color(GREY, "This client won't let an addon pick the recipe: choose it in the profession window yourself.") end
   BavvbScanFavRefresh()
   return ok and true or false
+end
+
+-- ---------- Craft next ----------
+
+local function now() return GetTime and GetTime() or 0 end
+local function professionOpen()
+  local host = ProfessionsFrame or TradeSkillFrame
+  return host and host:IsShown() and profession
+end
+
+-- The first queued recipe of the open profession that this character knows and the bags allow now (as many as they
+-- allow, up to the queued count), else nil and why.
+local function nextCraft(fav)
+  local shop = BavvbScanShop()
+  if #shop.recipes == 0 then return nil, "the queue is empty" end
+  local prof = professionOpen()
+  if not prof then return nil, "open the profession window to craft" end
+  local known = knownFor(prof)
+  local useKnown = known and known.matched > 0
+  local here = 0
+  for _, e in ipairs(shop.recipes) do
+    local r = fav.recipes[e.id]
+    if r and r.profession == prof and (not useKnown or known.ids[e.id]) then
+      here = here + 1
+      local can = Core.canMake(fav, e.id, bagCount)
+      if can >= 1 then
+        return { rid = e.id, name = r.name, n = math.min(can, e.count), count = e.count, rest = #shop.recipes - 1 }
+      end
+    end
+  end
+  if here == 0 then return nil, "nothing queued for " .. prof end
+  -- bags short, but bags + mail would do (Josh, 2026-12-03: materials sat in the mail unnoticed): name what to pick up
+  -- for the first such recipe, as much as its queued count needs
+  for _, e in ipairs(shop.recipes) do
+    local r = fav.recipes[e.id]
+    if r and r.profession == prof and (not useKnown or known.ids[e.id]) and Core.canMake(fav, e.id, held) >= 1 then
+      local parts = {}
+      for _, g in ipairs(r.reagents) do
+        local short = g[2] * e.count - bagCount(g[1])
+        local inMail = math.min(short, mailCount(g[1]))
+        if inMail > 0 then parts[#parts + 1] = ((fav.items[g[1]] or {}).name or ("item " .. g[1])) .. " x" .. inMail end
+      end
+      if #parts > 0 then return nil, color(GOLD, "Reagents in your mailbox: " .. table.concat(parts, ", ")) end
+    end
+  end
+  return nil, "not enough reagents in your bags: see Shopping"
+end
+
+-- An order that stopped without a word from the game (no craft for 10 s and not casting) frees the button.
+local function staleCheck()
+  if busy and now() - busy.at >= 10 and not (UnitCastingInfo and UnitCastingInfo("player")) then
+    busy = nil
+    BavvbScanFavRefresh()
+  end
+end
+
+-- One press = one order. Must run straight from the click (the game wants a key or mouse press behind a craft).
+local function craftNext()
+  local fav = BavvbScanFavorites
+  if busy or not fav or fav.format ~= "bavvbfav" then return end
+  local nx, why = nextCraft(fav)
+  if not nx then note = why
+  elseif not (C_TradeSkillUI and C_TradeSkillUI.CraftRecipe) then note = color(RED, "This client has no craft call.")
+  else
+    local ok, err = pcall(C_TradeSkillUI.CraftRecipe, nx.rid, nx.n)
+    if ok then
+      busy = { rid = nx.rid, name = nx.name, left = nx.n, at = now() }
+      selected = nx.rid
+      note = "Crafting " .. nx.n .. " x " .. nx.name .. "."
+      C_Timer.After(11, staleCheck)
+    else
+      note = color(RED, "The game refused the craft: " .. tostring(err))
+    end
+  end
+  BavvbScanFavRefresh()
 end
 
 -- ---------- frame ----------
@@ -483,6 +562,15 @@ local function makePanel()
   p.fProfit:SetPoint("LEFT", p.searchLabel, "RIGHT", 12, 0)
   p.fUnknown = button(p, 150, "", function() local _, f = settings(); f.unknown = not f.unknown; offset = 0; BavvbScanFavRefresh() end)
   p.fUnknown:SetPoint("LEFT", p.fProfit, "RIGHT", 4, 0)
+  -- the Queue's Craft next button (the line where Crafts has its filters)
+  p.craft = button(p, 400, "", craftNext)
+  p.craft:SetHeight(26)
+  p.craft:SetPoint("TOPLEFT", PAD, -76)
+  p.craftInfo = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  p.craftInfo:SetPoint("LEFT", p.craft, "RIGHT", 10, 0)
+  p.craftInfo:SetPoint("RIGHT", p, "RIGHT", -PAD, 0)
+  p.craftInfo:SetJustifyH("LEFT")
+  p.craftInfo:SetWordWrap(false)
   -- column headers (drawn like a row), then the list
   p.header = makeRow(nil, p)
   p.header:SetPoint("TOPLEFT", PAD, -(LIST_TOP - ROW - 2))
@@ -857,6 +945,19 @@ local function buildShop(fav, res)
   return buying
 end
 
+-- What the queue still needs from a vendor (Shopping's "From a vendor" lines with Buy > 0), for VendorBuy.lua.
+function BavvbScanVendorNeeds()
+  local fav = BavvbScanFavorites
+  if not fav or fav.format ~= "bavvbfav" or #BavvbScanShop().recipes == 0 then return {} end
+  local res = prices(fav)
+  local need = Core.toBuy(Core.shopping(fav, res.inter, BavvbScanShop().recipes), held)
+  local out = {}
+  for _, l in ipairs(need.vendor) do
+    if l.buy > 0 then out[#out + 1] = { item = l.item, name = l.name, buy = l.buy } end
+  end
+  return out
+end
+
 -- Creates (or replaces) the list in Auctionator, through Auctionator's own API, with what is left to buy.
 local function makeList()
   local fav = BavvbScanFavorites
@@ -957,6 +1058,24 @@ function BavvbScanFavRefresh()
   end
   local crafts = t == "crafts"
   for _, w in ipairs({ panel.search, panel.searchLabel, panel.fProfit, panel.fUnknown }) do if crafts then w:Show() else w:Hide() end end
+  if t == "queue" and fav and fav.format == "bavvbfav" then
+    local nx, why = nextCraft(fav)
+    if busy then
+      panel.craft:SetText(color(GREY, "Crafting " .. busy.name .. "... " .. busy.left .. " left"))
+      panel.craft:Disable()
+      panel.craftInfo:SetText("")
+    elseif nx then
+      panel.craft:SetText("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or ""))
+      panel.craft:Enable()
+      panel.craftInfo:SetText(nx.rest > 0 and (nx.rest .. " more in queue") or "last in queue")
+    else
+      -- why there's nothing to craft, on the button itself (the space beside it is too narrow for a list of reagents)
+      panel.craft:SetText(why:find("|c") and why or color(GREY, (why:gsub("^%l", string.upper))))
+      panel.craft:Disable()
+      panel.craftInfo:SetText("")
+    end
+    panel.craft:Show(); panel.craftInfo:Show()
+  else panel.craft:Hide(); panel.craftInfo:Hide() end
   local _, filter = settings()
   panel.fProfit:SetText(filter.profitable and "Profitable only" or "All profits")
   panel.fUnknown:SetText(filter.unknown and "Known + unknown" or "Known recipes")
@@ -1040,6 +1159,10 @@ end
 
 -- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID).
 local function crafted(spellID)
+  if busy and busy.rid == spellID then
+    busy.left, busy.at = busy.left - 1, now()
+    if busy.left <= 0 then busy = nil else C_Timer.After(11, staleCheck) end
+  end
   local shop = BavvbScanDB and BavvbScanDB.shop
   if not shop or not shop.recipes then return end
   for i, e in ipairs(shop.recipes) do
@@ -1066,9 +1189,13 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
       ProfessionsFrame:HookScript("OnHide", undock)
     end
   elseif event == "TRADE_SKILL_CLOSE" then
+    busy = nil
     undock()
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     if a == "player" and type(c) == "number" then crafted(c) end
+  elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
+    -- the order stopped (moved, cancelled, no reagents): the button is free again
+    if a == "player" and busy and c == busy.rid then busy = nil; BavvbScanFavRefresh() end
   elseif event == "BAG_UPDATE_DELAYED" then
     -- held counts and "can make" follow the bags (at most twice a second)
     if panel and panel:IsShown() and tab() ~= "crafts" and not bagsPending then
@@ -1080,6 +1207,6 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
     C_Timer.After(0.1, function() pending = false; dock() end)
   end
 end)
-for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "ADDON_LOADED", "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED" }) do
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "ADDON_LOADED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "BAG_UPDATE_DELAYED" }) do
   pcall(f.RegisterEvent, f, e)
 end

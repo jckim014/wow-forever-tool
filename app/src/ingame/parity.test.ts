@@ -340,6 +340,7 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
 // ---------- the crafting window (CraftPanel.lua + MailStock.lua) with stand-ins for WoW's frame API ----------
 const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf8')
 const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
+const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
 export const WOW_STUBS = `
 local frames = {}
 BAVVB_FRAMES = frames
@@ -353,6 +354,8 @@ local function obj(kind)
     if k == "SetText" then return function(self, s) self.text = s end end
     if k == "GetText" then return function(self) return self.text end end
     if k == "GetParent" then return function(self) return self.parent end end
+    if k == "Disable" then return function(self) self.disabled = true end end
+    if k == "Enable" then return function(self) self.disabled = false end end
     if k == "SetParent" then return function(self, p) self.parent = p end end
     if k == "CreateFontString" or k == "CreateTexture" then return function(self) local r = obj("region"); r.parent = self; return r end end
     if k == "GetHeight" or k == "GetWidth" then return function() return 500 end end
@@ -385,7 +388,11 @@ C_TradeSkillUI = {
   GetAllRecipeIDs = function() local o = {} for id in pairs(BAVVB_LEARNED) do o[#o + 1] = id end o[#o + 1] = 424242 return o end,
   GetRecipeInfo = function(id) return { recipeID = id, learned = BAVVB_LEARNED[id] or false } end,
   OpenRecipe = function(id) BAVVB_OPENED[#BAVVB_OPENED + 1] = id end,
+  CraftRecipe = function(id, n) BAVVB_CRAFTS[#BAVVB_CRAFTS + 1] = { id, n } end,
 }
+BAVVB_CRAFTS = {}
+BAVVB_T = 1000
+function GetTime() return BAVVB_T end
 BAVVB_BAGS = {}
 C_Item = { GetItemCount = function(id) return BAVVB_BAGS[id] or 0 end }
 -- a mailbox: BAVVB_INBOX = { { {id, count}, ... }, ... } (one table per mail)
@@ -518,6 +525,135 @@ describe('CraftPanel.lua runs', () => {
     expect(out.recipes).toEqual([{ id: 10, count: 3 }])
     expect(out.printed.some((s: string) => s.includes('Robe: queue done'))).toBe(true)
     if (process.env.BAVVB_PRINT) console.log([...out.queue, '---', ...out.shop].join('\n'))
+  })
+
+  it('Craft next: one press = one order of the first craftable queued recipe; waits for it; moves on', () => {
+    const out = runLua(load, `
+      local timers = {}
+      C_Timer.After = function(d, fn) if d < 1 then fn() else timers[#timers + 1] = fn end end
+      local CAN = { [10] = 0, [12] = 1 }
+      local realCanMake = BavvbScanFavCore.canMake
+      BavvbScanFavCore.canMake = function(_, rid) return CAN[rid] or 0 end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanShop().recipes = { { id = 10, count = 4 }, { id = 12, count = 2 } }
+      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
+      local P = BavvbScanFavPanel
+      local function state() return { BAVVB_PLAIN(P.craft.text), BAVVB_PLAIN(P.craftInfo.text), P.craft.disabled and "off" or "on" } end
+      local s = {}
+      s.first = state()                                   -- Bag can't be made: Robe, 1 of 2
+      P.craft.onClick()
+      s.busy = state()
+      P.craft.onClick()                                    -- pressed again while crafting: nothing
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
+      CAN[12] = 0
+      BavvbScanFavRefresh()
+      s.none = state()
+      CAN[10] = 9
+      BavvbScanFavRefresh()
+      s.bag = state()
+      P.craft.onClick()
+      BAVVB_EVENT("UNIT_SPELLCAST_FAILED", "player", "c", 10) -- moved: the order stopped
+      s.failed = state()
+      P.craft.onClick()
+      BAVVB_T = BAVVB_T + 30
+      for _, fn in ipairs(timers) do fn() end             -- no word from the game for 30 s: free again
+      s.stale = state()
+      -- bags short, the rest in the mail: Robe x2 needs 8 Bolt + 2 Herb; bags 3 Bolt + 2 Herb, mail 10 Bolt
+      BavvbScanFavCore.canMake = realCanMake
+      BavvbScanDB.shop.recipes = { { id = 12, count = 2 } }
+      BAVVB_BAGS = { [2] = 3, [8] = 2 }
+      BAVVB_INBOX = { { {2, 10} } }
+      BAVVB_EVENT("MAIL_SHOW"); BAVVB_EVENT("MAIL_INBOX_UPDATE"); BAVVB_EVENT("MAIL_CLOSED")
+      BAVVB_BAGS = { [2] = 0, [8] = 2 }
+      BavvbScanFavRefresh()
+      s.mail = state()
+      BAVVB_PROF = "Alchemy"; BAVVB_EVENT("TRADE_SKILL_SHOW")
+      s.other = state()
+      s.crafts = BAVVB_CRAFTS
+      s.recipes = BavvbScanDB.shop.recipes
+      return s`)
+    expect(out.first).toEqual(['Craft next: Robe x1 of 2', '1 more in queue', 'on'])
+    expect(out.busy).toEqual(['Crafting Robe... 1 left', '', 'off'])
+    expect(out.none).toEqual(['Not enough reagents in your bags: see Shopping', '', 'off'])
+    expect(out.mail).toEqual(['Reagents in your mailbox: Bolt x8', '', 'off'])
+    expect(out.bag).toEqual(['Craft next: Bag x4', '1 more in queue', 'on'])
+    expect(out.failed[2]).toBe('on')
+    expect(out.stale[2]).toBe('on')
+    expect(out.other).toEqual(['Nothing queued for Alchemy', '', 'off'])
+    expect(out.crafts).toEqual([[12, 1], [10, 4], [10, 4]])
+    expect(out.recipes).toEqual([{ id: 12, count: 2 }])
+  })
+})
+
+describe('VendorBuy.lua: Buy for queue at a merchant', () => {
+  const merchant = `
+    MerchantFrame = CreateFrame("Frame", "MerchantFrame")
+    MerchantFrame.shown = true
+    BAVVB_STOCK = {
+      { id = 3, name = "Cloth", price = 10, stack = 1, avail = -1, max = 20 },
+      { id = 4, name = "Vial", price = 20, stack = 5, avail = -1, max = 1 },  -- 5 per purchase
+      { id = 5, name = "Rare Ink", price = 100, stack = 1, avail = 2, max = 20 }, -- only 2 left
+      { id = 6, name = "Token Thing", price = 50, stack = 1, avail = -1, max = 20, ext = true }, -- costs a currency
+    }
+    function GetMerchantNumItems() return #BAVVB_STOCK end
+    function GetMerchantItemID(i) return BAVVB_STOCK[i].id end
+    function GetMerchantItemInfo(i) local s = BAVVB_STOCK[i] return s.name, nil, s.price, s.stack, s.avail, true, true, s.ext end
+    function GetMerchantItemMaxStack(i) return BAVVB_STOCK[i].max end
+    BAVVB_BOUGHT = {}
+    function BuyMerchantItem(i, q) BAVVB_BOUGHT[#BAVVB_BOUGHT + 1] = { i, q or 0 } end
+    BAVVB_GOLD = 100000
+    function GetMoney() return BAVVB_GOLD end
+  `
+  it('buys exactly the need: chunks for single items, whole bundles one purchase at a time, limited stock, gold check', () => {
+    const out = runLua([WOW_STUBS, VENDOR], merchant + `
+      local printed = {}
+      print = function(s) printed[#printed + 1] = BAVVB_PLAIN(s) end
+      local timers = {}
+      C_Timer.After = function(d, fn) if d < 1 then fn() else timers[#timers + 1] = fn end end
+      BavvbScanVendorNeeds = function() return {
+        { item = 3, name = "Cloth", buy = 45 }, { item = 4, name = "Vial", buy = 12 },
+        { item = 5, name = "Rare Ink", buy = 3 }, { item = 6, name = "Token Thing", buy = 1 }, { item = 9, name = "Elsewhere", buy = 1 } } end
+      BAVVB_EVENT("MERCHANT_SHOW")
+      local P = nil
+      for _, f in ipairs(BAVVB_FRAMES) do if f.scripts.OnClick and f.parent == MerchantFrame then P = f end end
+      local shown = { BAVVB_PLAIN(P.text), P.shown, P.plan.elsewhere }
+      BAVVB_GOLD = 500
+      P.scripts.OnClick(P)                                   -- 1,310c needed, 500c held: nothing bought
+      local poor = #BAVVB_BOUGHT
+      BAVVB_GOLD = 100000
+      P.scripts.OnClick(P)
+      local busyText = BAVVB_PLAIN(P.text)
+      P.scripts.OnClick(P)                                   -- pressed again at once: nothing more
+      BavvbScanVendorNeeds = function() return {} end         -- the bags now hold it all
+      for _, fn in ipairs(timers) do fn() end
+      return { shown = shown, poor = poor, bought = BAVVB_BOUGHT, busyText = busyText, after = P.shown, printed = printed }`)
+    // Cloth 45 x 10 + Vial 3 bundles x 20 + Rare Ink 2 x 100 = 450 + 60 + 200 = 710c
+    expect(out.shown).toEqual(['Buy for queue: 7s 10c', true, 2])
+    expect(out.poor).toBe(0)
+    expect(out.bought).toEqual([[1, 20], [1, 20], [1, 5], [2, 0], [2, 0], [2, 0], [3, 2]])
+    expect(out.busyText).toBe('Buying...')
+    expect(out.after).toBe(false)
+    expect(out.printed[0]).toMatch(/not enough gold/)
+    expect(out.printed[1]).toBe('BavvbScan: bought 45 Cloth, 15 Vial, 2 Rare Ink (all there was; needed 3) for 7s 10c.')
+  })
+
+  it('the queue vendor lines from CraftPanel.lua: need less bags', () => {
+    const edits: Edits = { ...emptyEdits(), deTable: [band] }
+    const result = compute(game, config, edits, null)
+    const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL], `
+      BavvbScanDB = BavvbScanDB or {}
+      local empty = BavvbScanVendorNeeds()
+      BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
+      local full = BavvbScanVendorNeeds()
+      BavvbScanDB.shop.recipes = {}
+      return { empty = #empty, full = full }`)
+    expect(out.empty).toBe(0)
+    if (process.env.BAVVB_PRINT) console.log(JSON.stringify(out.full))
+    for (const l of out.full) expect(l.buy).toBeGreaterThan(0)
   })
 })
 
