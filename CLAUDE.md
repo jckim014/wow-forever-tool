@@ -848,7 +848,7 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   full recost). Saved: `stars`, `known`, `mailStock`, `craftSort`, `craftFilter`, `craftTab`, `craftProf`, `favPos`.
   FavCore gained `sold`, `canMake`, `toBuy`. Tests: parity.test.ts "CraftPanel.lua runs" (known filter, ID mismatch,
   stars, sort, tooltip, click, queue count-down, mail snapshot, held subtraction, Make list terms) and a real-data
-  smoke test over all nine professions. Josh checked docking, hover, click-to-open and the queue in game (2026-12-03;
+  smoke test over all nine professions. Josh checked docking, hover, click-to-open, the queue, Shopping and Make list in game (2026-12-03;
   the first Crafts click after opening didn't jump once, fine after reopening: watch).
   **Craft next** (BavvbScan 2.1, Josh, 2026-12-03, reversing "the addon never crafts" with his yes; TSM's Craft Next
   is the precedent): a wide button at the top of the Queue tab. One press = one `C_TradeSkillUI.CraftRecipe(rid, n)`
@@ -857,7 +857,7 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   by the last UNIT_SPELLCAST_SUCCEEDED, INTERRUPTED/FAILED, TRADE_SKILL_CLOSE, or 10 s with no craft and no cast).
   When nothing can be made, the button says why; if bags + mail would do, "Reagents in your mailbox: X xN" (Josh: mail
   he hadn't picked up stalled a session; he chose this over a Shopping "Pick up from mail" section and a mailbox
-  take-button, both offered).
+  take-button, both offered). Craft next and the reminder checked in game by Josh (2026-12-03).
   **Buy for queue** (`VendorBuy.lua`, 2.1, Josh's yes 2026-12-03): at a merchant, a button under MerchantFrame buys the
   queue's "From a vendor" Buy amounts this merchant sells (`BavvbScanVendorNeeds` in CraftPanel.lua, plan in
   `BavvbScanVendorPlan`, tested). Bundled items: whole bundles, one `BuyMerchantItem(index)` per bundle (quantity
@@ -1335,23 +1335,14 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Rune: may rank higher on its own (players run the weekly quest, not Scholomance; that quest should hit Scholomance
   ~1 week in 4 unless bugged: in game files, not yet seen in game); odds not set, sheet unchanged. When he re-calls
   flasks or Dark Rune, add dated lines and update the sheet.
-2026-12-03 (late session; **where we left off**): the /bsf revamp into a crafting window (see UI > In-game crafting
-  window). Step 1 committed (852ae9a: sold/day in ApiPrices.lua, all recipes in Favorites.lua). The window itself
-  (steps 2-4: Crafts, Queue, Shopping) was built in one go because Josh can't test until 12-04, and committed at sign
-  off on his "save this" **without his in-game check**. Copied to the WoW folder (toc 2.0, BavvbScan.lua, FavCore.lua,
-  MailStock.lua, CraftPanel.lua); Favorites.lua there was written by hand from his save file with the new export
-  (all recipes, 01:37). FavPanel.lua is still in that folder but no longer in the toc (harmless; delete when convenient).
-  Pushed at Josh's word (6f052c5, deploy started 2026-12-03): the live site now writes the all-recipes Favorites.lua.
-  If the window lists only favorites' recipes, Favorites.lua was written by the old site before the deploy finished:
-  open the live site again (or check the file's size: ~710 KB = all recipes). Transmutes are left out of Crafts
-  (Josh's request, same evening).
-  2026-12-03 (day session): Josh's first checks passed (dock, hover, click, queue); then Craft next, Buy for queue and
-  the mailbox reminder (2.1, see UI), committed and pushed on his word before his in-game test. Next: his report on
-  crafting with Craft next (count-down, interrupt), Buy for queue (watch bundle counts on the first purchase), the
-  mailbox reminder, and the Shopping tab / Make list (step 6 below, not yet reported).
-  Earlier list (12-04): Josh's in-game checks, the six steps given to him: dock + "N known" (or the red ID-mismatch note), hover
-  breakdown, click opens the recipe, queue 2 then click on Queue fills 2, craft one -> 1, mailbox then Shopping (Held,
-  Make list). Fix what he finds, then update this entry. He has no Alchemy character yet (any profession tests it).
+2026-12-03 (late session): the /bsf revamp into a crafting window (see UI > In-game crafting window): 852ae9a (sold/day
+  in ApiPrices.lua, all recipes in Favorites.lua), d90d73a + 6f052c5 (the window; transmutes left out of Crafts).
+2026-12-03 (day session; **where we left off**): BavvbScan 2.1 (456af5e, pushed): Craft next, Buy for queue
+  (VendorBuy.lua), mailbox reminder on the Craft next button. Josh checked in game: docking, hover, click opens the
+  recipe, queue, Craft next (count-down, interrupt), mailbox reminder, Shopping tab and Make list: all working.
+  **Not yet tried: Buy for queue** (watch the first bundled item: whole bundles, not 5x too many). Josh reports issues
+  as he finds them. WoW folder holds 2.1 (toc, CraftPanel.lua, VendorBuy.lua copied 2026-12-03); FavPanel.lua is still
+  there but not in the toc (harmless; delete when convenient). He has no Alchemy character yet.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
