@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: BavvbScan
-## Notes: Full auction house scans on request (/bscan) and a log of auction sales collected at the mailbox, for the shuffle app and trade tracker; an in-game favorites panel (/bsf).
+## Notes: Full auction house scans on request (/bscan), a log of auction sales collected at the mailbox, and a crafting window with live costs, a queue and an Auctionator shopping list (/bsf).
 ## Author: Bavvb
-## Version: 1.5
+## Version: 2.0
 ## SavedVariables: BavvbScanDB
 
 FavCore.lua
@@ -10,4 +10,5 @@ Favorites.lua
 ApiPrices.lua
 BavvbScan.lua
 Sales.lua
-FavPanel.lua
+MailStock.lua
+CraftPanel.lua

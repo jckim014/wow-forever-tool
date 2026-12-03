@@ -278,6 +278,45 @@ function C.compute(fav, scan, api, faction, profession)
   return { groups = groups, book = book, inter = inter }
 end
 
+-- Units sold per day of an item on a faction, from ApiPrices.lua's `sold` table ("ours:tsm"): ours = our 7-day
+-- estimate on that faction's house, tsm = TSM's region figure. Either can be nil.
+function C.sold(api, faction, id)
+  local f = api and api[faction]
+  local s = f and f.sold and f.sold[id]
+  if not s then return nil, nil end
+  local a, b = string.match(s, "^([%d%.]*):([%d%.]*)")
+  return tonumber(a), tonumber(b)
+end
+
+-- How many crafts of a recipe the reagents in hand allow: `have(item)` -> units held. Crafted reagents count only as
+-- themselves (what's in the bags), as the game's own count does.
+function C.canMake(fav, rid, have)
+  local r = fav.recipes[rid]
+  if not r then return 0 end
+  local n
+  for _, g in ipairs(r.reagents) do
+    local k = math.floor((have(g[1]) or 0) / g[2])
+    if n == nil or k < n then n = k end
+  end
+  return n or 0
+end
+
+-- The list (C.shopping's buy / vendor lines) less what is already held: need = units for the queue (rounded up),
+-- held = units in hand (`have(item)`, capped at need), buy = need - held. Lines left with nothing to buy stay, so the
+-- window can show them as covered.
+function C.toBuy(list, have)
+  local function lines(src)
+    local out = {}
+    for _, l in ipairs(src) do
+      local need = math.ceil(l.qty - 1e-9)
+      local held = math.min(need, math.max(0, have(l.item) or 0))
+      out[#out + 1] = { item = l.item, name = l.name, need = need, held = held, buy = need - held }
+    end
+    return out
+  end
+  return { buy = lines(list.buy), vendor = lines(list.vendor) }
+end
+
 -- ---------- shopping list ----------
 
 -- Auctionator's own separators; a name containing them would break the list.

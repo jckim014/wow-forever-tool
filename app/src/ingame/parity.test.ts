@@ -224,157 +224,6 @@ describe.skipIf(!haveReal)('FavCore.lua on Josh\'s favorites, scan and API price
   }, 30000)
 })
 
-// ---------- the panel (FavPanel.lua) with stand-ins for WoW's frame API: catches errors, shows its text ----------
-const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/FavPanel.lua'), 'utf8')
-export const WOW_STUBS = `
-local frames = {}
-BAVVB_FRAMES = frames
-local function obj(kind)
-  local o = { kind = kind, scripts = {}, shown = true, text = "" }
-  return setmetatable(o, { __index = function(t, k)
-    if k == "Show" then return function(self) self.shown = true end end
-    if k == "Hide" then return function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
-    if k == "IsShown" then return function(self) return self.shown end end
-    if k == "SetScript" or k == "HookScript" then return function(self, name, fn) self.scripts[name] = fn end end
-    if k == "SetText" then return function(self, s) self.text = s end end
-    if k == "GetText" then return function(self) return self.text end end
-    if k == "GetParent" then return function(self) return self.parent end end
-    if k == "CreateFontString" or k == "CreateTexture" then return function(self) return obj("region") end end
-    if k == "GetHeight" or k == "GetWidth" then return function() return 500 end end
-    if k == "GetLeft" or k == "GetTop" then return function() return 100 end end
-    if k:sub(1, 1):match("%l") then return nil end -- a field, not a method
-    return function() end
-  end })
-end
-function CreateFrame(kind, name, parent, template)
-  local f = obj(kind)
-  f.parent = parent
-  f.shown = kind ~= "Frame" or name == nil
-  frames[#frames + 1] = f
-  if name then _G[name] = f end
-  return f
-end
-UIParent = obj("UIParent")
-GameTooltip = obj("GameTooltip")
-ProfessionsFrame = obj("ProfessionsFrame")
-function UnitFactionGroup() return BAVVB_FACTION or "Alliance" end
-C_Timer = { After = function(_, fn) fn() end }
-C_TradeSkillUI = { GetBaseProfessionInfo = function() return { professionName = BAVVB_PROF } end }
-date = os.date
-function BAVVB_EVENT(event, ...) for _, f in ipairs(frames) do if f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end end end
-function BAVVB_TEXT()
-  local out = {}
-  local function plain(s) return ((s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-  out[1] = plain(BavvbScanFavPanel.title.text) .. "  |  " .. plain(BavvbScanFavPanel.sub.text)
-  for _, f in ipairs(frames) do
-    if f.spec and f.shown then out[#out + 1] = plain(f.left.text) .. "  [" .. plain(f.mid.text) .. "]  " .. (f.each.text ~= "" and plain(f.each.text) .. " | " or "") .. plain(f.right.text) end
-  end
-  return out
-end
-function BAVVB_CLICK_ALL()
-  local list = {}
-  for _, f in ipairs(frames) do if f.spec and f.shown and f.spec.onClick and not f.spec.group then list[#list + 1] = f.spec.onClick end end
-  for _, fn in ipairs(list) do fn() end
-end
-`
-
-describe('FavPanel.lua runs', () => {
-  const edits: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12] }, { id: 'h', name: 'B', recipes: [13] }] } }
-  const result = compute(game, config, edits, null)
-  const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
-
-  it('docks beside the profession window with that profession only, breakdowns open, /bscan fav shows all', () => {
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, 'BavvbScanDB.favFolded = nil', PANEL], `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local docked = BAVVB_TEXT()
-      -- the exit word on a row switches its exit, and the shopping list's choice is the same one
-      local function row(name) for _, f in ipairs(BAVVB_FRAMES) do if f.spec and f.shown and f.spec.left == name then return f end end end
-      row("Bag").spec.exitClick() -- Disenchant -> AH
-      local switched = BAVVB_TEXT()
-      local picked = BavvbScanDB.shop.exits[10]
-      row("Robe").spec.exitClick() -- Vendor, Disenchant: -> Vendor
-      local robe = BAVVB_TEXT()
-      BavvbScanDB.shop.exits = {}
-      BavvbScanFavRefresh()
-      BAVVB_CLICK_ALL()
-      local open = BAVVB_TEXT()
-      BavvbScanFavToggle()
-      local alone = BAVVB_TEXT()
-      BAVVB_EVENT("TRADE_SKILL_CLOSE")
-      BAVVB_PROF = "Cooking"
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      return { docked = docked, switched = switched, picked = picked, robe = robe, open = open, alone = alone, cookingShown = BavvbScanFavPanel:IsShown() }`)
-    expect(out.docked[0]).toMatch(/^Favorites · Tailoring {2}\| {2}scan \d{1,2}:\d\d [AP]M {2}· {2}hourly \d{1,2}:\d\d [AP]M {2}· {2}favorites sent \w+ \d+ \d{1,2}:\d\d [AP]M$/)
-    // rows show the exit they are judged on: Disenchant when the product can be disenchanted (unpriced here), as the
-    // shopping list; the exit word switches it
-    expect(out.docked.slice(1)).toEqual(['- A  []  ', 'Bag  [DE]  2g 00s | (-)', 'Robe  [DE]  (-)'])
-    expect(out.switched.slice(1)).toEqual(['- A  []  ', 'Bag  [AH]  2g 00s | (+1g 83s)', 'Robe  [DE]  (-)'])
-    expect(out.picked).toBe('AH')
-    expect(out.robe.slice(1)).toEqual(['- A  []  ', 'Bag  [AH]  2g 00s | (+1g 83s)', 'Robe  [Vendor]  (-4s 85c)'])
-    expect(out.open.length).toBeGreaterThan(10)
-    expect(out.open.join('\n')).not.toContain('buy instead')
-    expect(out.open.some((l: string) => / \| /.test(l))).toBe(true) // price each
-    expect(out.alone.some((l: string) => l.startsWith('Potion'))).toBe(true)
-    expect(out.cookingShown).toBe(true) // /bscan fav stays open on its own; a profession without favorites doesn't dock
-    if (process.env.BAVVB_PRINT) console.log(out.open.join('\n'))
-  })
-
-  it('shopping list: Add with a typed count, Show, change a count, Make list in Auctionator, Clear', () => {
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, 'BavvbScanDB.favFolded = nil', PANEL], `
-      local made = {}
-      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = { caller = caller, name = name, terms = terms } end } } }
-      local printed = {}
-      print = function(s) printed[#printed + 1] = s end
-      C_Timer.After = function(d, fn) if d == 0 then fn() end end -- the 3 s / 5 s "again" resets must not fire at once
-      BavvbScanFavToggle()
-      BAVVB_CLICK_ALL()
-      local function line(key) for _, f in ipairs(BAVVB_FRAMES) do if f.spec and f.shown and f.spec.key == key then return f end end end
-      local bag = line("add:10")
-      bag.box.text = "3"; bag.box.HasFocus = function() return true end -- typed, not yet left the box
-      bag.spec.btn.onClick(bag)
-      bag.box.HasFocus = function() return false end
-      line("add:13").spec.btn.onClick(line("add:13"))
-      line("add:10").spec.btn.onClick(line("add:10")) -- again: adds 1 more
-      local barFav = BavvbScanFavPanel.bar.text.text
-      BavvbScanFavPanel.bar.b2.onClick() -- Show
-      local shown = BAVVB_TEXT()
-      line("count:10").spec.onClick() -- the Bag: Disenchant -> AH
-      local afterClick = BAVVB_TEXT()
-      line("count:13").spec.box.set(2)
-      BavvbScanFavRefresh()
-      BavvbScanFavPanel.bar.b1.onClick() -- Make list: held back while a recipe is under the margin
-      local held = { count = #made, text = BAVVB_TEXT()[1] }
-      BavvbScanFavPanel.bar.b1.onClick() -- again: goes ahead
-      local after = BAVVB_TEXT()
-      BavvbScanFavPanel.bar.b2.onClick(); BavvbScanFavPanel.bar.b2.onClick() -- Clear, Sure?
-      return { afterClick = afterClick, held = held, saved = BavvbScanDB.shop, made = made, printed = printed, barFav = barFav, shown = shown, after = after, cleared = #BavvbScanDB.shop.recipes }`)
-    expect(out.barFav).toContain('2 recipes')
-    expect(out.printed[0]).toContain('added 3 x Bag')
-    expect(out.printed[2]).toContain('(now 4)')
-    expect(out.made).toHaveLength(1)
-    expect(out.made[0]).toMatchObject({ caller: 'BavvbScan', name: 'BavvbScan' })
-    // the app priced as the panel is (the scan is newer than the API here)
-    const scan = readBavvbScan(new TextEncoder().encode(scanLua))
-    const priced = compute(game, config, { ...edits, imports: scan.result.rows, importsInfo: { source: 'BavvbScan', at: new Date().toISOString(), count: 1, dataAt: new Date(scan.scanTime * 1000).toISOString() } },
-      apiFromLua(apiLua, 'Alliance'))
-    const appLines = shopLines(game, priced, { recipes: [{ id: 10, count: 4 }, { id: 13, count: 2 }], ticks: {}, listName: null })
-    // the same items and quantities as the app's list; max prices (field 10) are checked in the checkList tests
-    const noCap = (t: string) => t.split(';').map((x, i) => (i === 9 ? '' : x)).join(';')
-    expect(['BavvbScan', ...out.made[0].terms.map(noCap)].join('^')).toBe(auctionatorImport('BavvbScan', appLines))
-    expect(out.held.count).toBe(0)
-    expect(out.shown.some((l: string) => l.startsWith('Session'))).toBe(true)
-    expect(out.saved.exits['10']).toBe('AH')
-    expect(out.afterClick.some((l: string) => l.startsWith('Bag  AH'))).toBe(true)
-    expect(out.held.text).toContain('under the margin')
-    expect(out.after[0]).toContain('Made "BavvbScan" in Auctionator')
-    expect(out.shown.join('\n')).toContain('From a vendor')
-    expect(out.cleared).toBe(0)
-    if (process.env.BAVVB_PRINT) console.log(out.shown.join('\n'), '\n---\n', out.after.join('\n'), out.made[0].terms)
-  })
-})
-
 // ---------- the shopping list's profit check and price caps (FavCore.checkList) ----------
 describe('FavCore.checkList: margin per craft and max prices', () => {
   const base: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12, 13] }] }, settings: { importColumn: 2 } }
@@ -486,4 +335,253 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
     expect(got.plain['10'].exit).toBe('Disenchant')
     expect(got.plain['13'].exit).toBe(row(13).bestExitName)
   })
+})
+
+// ---------- the crafting window (CraftPanel.lua + MailStock.lua) with stand-ins for WoW's frame API ----------
+const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf8')
+const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
+export const WOW_STUBS = `
+local frames = {}
+BAVVB_FRAMES = frames
+local function obj(kind)
+  local o = { kind = kind, scripts = {}, shown = true, text = "" }
+  return setmetatable(o, { __index = function(t, k)
+    if k == "Show" then return function(self) self.shown = true end end
+    if k == "Hide" then return function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
+    if k == "IsShown" then return function(self) return self.shown end end
+    if k == "SetScript" or k == "HookScript" then return function(self, name, fn) self.scripts[name] = fn end end
+    if k == "SetText" then return function(self, s) self.text = s end end
+    if k == "GetText" then return function(self) return self.text end end
+    if k == "GetParent" then return function(self) return self.parent end end
+    if k == "SetParent" then return function(self, p) self.parent = p end end
+    if k == "CreateFontString" or k == "CreateTexture" then return function(self) local r = obj("region"); r.parent = self; return r end end
+    if k == "GetHeight" or k == "GetWidth" then return function() return 500 end end
+    if k == "GetLeft" or k == "GetTop" then return function() return 100 end end
+    if k:sub(1, 1):match("%l") then return nil end -- a field, not a method
+    return function() end
+  end })
+end
+function CreateFrame(kind, name, parent, template)
+  local f = obj(kind)
+  f.parent = parent
+  f.shown = kind ~= "Frame" or name == nil
+  frames[#frames + 1] = f
+  if name then _G[name] = f end
+  return f
+end
+UIParent = obj("UIParent")
+GameTooltip = obj("GameTooltip")
+ProfessionsFrame = obj("ProfessionsFrame")
+ProfessionsFrame.CraftingPage = { CreateMultipleInputBox = { SetValue = function(_, v) BAVVB_AMOUNT = v end } }
+function UnitFactionGroup() return BAVVB_FACTION or "Alliance" end
+function UnitGUID() return "Player-1-ABC" end
+time = function() return 1795480000 end
+date = os.date
+C_Timer = { After = function(_, fn) fn() end }
+BAVVB_OPENED = {}
+BAVVB_LEARNED = {}
+C_TradeSkillUI = {
+  GetBaseProfessionInfo = function() return { professionName = BAVVB_PROF } end,
+  GetAllRecipeIDs = function() local o = {} for id in pairs(BAVVB_LEARNED) do o[#o + 1] = id end o[#o + 1] = 424242 return o end,
+  GetRecipeInfo = function(id) return { recipeID = id, learned = BAVVB_LEARNED[id] or false } end,
+  OpenRecipe = function(id) BAVVB_OPENED[#BAVVB_OPENED + 1] = id end,
+}
+BAVVB_BAGS = {}
+C_Item = { GetItemCount = function(id) return BAVVB_BAGS[id] or 0 end }
+-- a mailbox: BAVVB_INBOX = { { {id, count}, ... }, ... } (one table per mail)
+BAVVB_INBOX = {}
+function GetInboxNumItems() return #BAVVB_INBOX, #BAVVB_INBOX end
+function GetInboxHeaderInfo(i) return nil, nil, nil, "s", 0, 0, 30, #BAVVB_INBOX[i] end
+function GetInboxItem(i, a) local x = BAVVB_INBOX[i][a] if not x then return nil end return "n", x[1], nil, x[2] end
+function BAVVB_EVENT(event, ...) for _, f in ipairs(frames) do if f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end end end
+local function plain(s) return ((s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+-- the window's lines as text: name, then the cells shown, " | " between
+function BAVVB_TEXT()
+  local out = { plain(BavvbScanFavPanel.title.text) .. "  |  " .. plain(BavvbScanFavPanel.sub.text) }
+  for _, f in ipairs(frames) do
+    if f.spec and f.shown and f.name then
+      local parts = { plain(f.name.text) }
+      for c = 1, 6 do if f.cells[c].shown and f.cells[c].text ~= "" then parts[#parts + 1] = plain(f.cells[c].text) end end
+      out[#out + 1] = table.concat(parts, " | ")
+    end
+  end
+  return out
+end
+function BAVVB_ROW(match) for _, f in ipairs(frames) do if f.spec and f.shown and f.name and plain(f.name.text):find(match, 1, true) == 1 then return f end end end
+function BAVVB_PLAIN(s) return plain(s) end
+`
+
+describe('CraftPanel.lua runs', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  const result = compute(game, config, edits, null)
+  const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
+  const load = [WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL]
+
+  it('Crafts: known recipes of the window\'s profession, stars on top, sort, filters, hover, click opens the recipe', () => {
+    const out = runLua(load, `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local known = BAVVB_TEXT()
+      BavvbScanDB.craftFilter.unknown = true; BavvbScanFavRefresh()
+      local all = BAVVB_TEXT()
+      BavvbScanDB.craftFilter.unknown = false
+      BAVVB_ROW("Bolt").spec.starClick()
+      local starred = BAVVB_TEXT()
+      BavvbScanFavPanel.header.spec.onClick() -- sort by name
+      local byName = BAVVB_TEXT()
+      local tip = BAVVB_ROW("Bag").spec.tip()
+      local tipText = {}
+      for _, l in ipairs(tip) do tipText[#tipText + 1] = type(l) == "table" and (BAVVB_PLAIN(l[1]) .. " = " .. BAVVB_PLAIN(l[2])) or BAVVB_PLAIN(l) end
+      BAVVB_ROW("Bag").spec.onClick()
+      return { known = known, all = all, starred = starred, byName = byName, tip = tipText, opened = BAVVB_OPENED, saved = BavvbScanDB.known["Player-1-ABC"].Tailoring }`)
+    expect(out.known[0]).toMatch(/^Crafting · Tailoring {2}\| {2}2 known {2}· {2}scan \d{1,2}:\d\d [AP]M {2}· {2}hourly \d{1,2}:\d\d [AP]M$/)
+    // header, then Bolt and Bag (Robe unknown); default sort = profit, high first, blanks last (Bag is judged on
+    // Disenchant, unpriced here)
+    expect(out.known.slice(1).map((l: string) => l.split(' | ')[0])).toEqual(['Recipe', 'Bolt', 'Bag'])
+    expect(out.known[1]).toMatch(/^Recipe \| Exit \| Cost \| Profit v \| \/day \| TSM$/)
+    expect(out.all.slice(2).map((l: string) => l.split(' | ')[0])).toContain('Robe')
+    expect(out.starred.slice(2, 4).map((l: string) => l.split(' | ')[0])).toEqual(['Bolt', '']) // starred first, then a gap
+    expect(out.byName[1]).toMatch(/^Recipe \^/)
+    expect(out.saved).toMatchObject({ learned: 2, matched: 2 })
+    expect(out.tip.some((l: string) => l.startsWith('Cost = '))).toBe(true)
+    expect(out.tip.some((l: string) => l.startsWith('Sold / day:'))).toBe(true)
+    expect(out.opened).toEqual([10])
+    if (process.env.BAVVB_PRINT) console.log([...out.known, '---', ...out.tip].join('\n'))
+  })
+
+  it('recipe IDs that don\'t match: every recipe shown, with a note', () => {
+    const out = runLua(load, `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [99901] = true, [99902] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      return BAVVB_TEXT()`)
+    expect(out[0]).toContain("recipe IDs didn't match (2 learned)")
+    expect(out.slice(2).map((l: string) => l.split(' | ')[0]).sort()).toEqual(['Bag', 'Bolt', 'Robe'])
+  })
+
+  it('Queue: Add, a finished craft counts down, click fills the amount; Shopping less bags + mail; Make list', () => {
+    const out = runLua(load, `
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = { caller = caller, name = name, terms = terms } end } } }
+      local printed = {}
+      print = function(s) printed[#printed + 1] = s end
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- the 3 s / 5 s "again" resets must not fire at once
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local bag = BAVVB_ROW("Bag")
+      bag.box.text = "4"; bag.box.HasFocus = function() return true end -- typed, not yet left the box
+      bag.spec.btn.onClick(bag)
+      bag.box.HasFocus = function() return false end
+      local robe = BAVVB_ROW("Robe")
+      addQty = nil
+      robe.spec.box.set(2); robe.spec.btn.onClick(robe)
+      local afterAdd = BAVVB_TEXT()
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 10)
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "target", "cast-2", 10) -- someone else: ignored
+      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
+      local queue = BAVVB_TEXT()
+      BAVVB_ROW("Bag").spec.onClick()
+      -- 7 Cloth in the bags, a mail with 5 Cloth + 1 Herb
+      BAVVB_BAGS = { [3] = 7 }
+      BAVVB_INBOX = { { {3, 5}, {8, 1} } }
+      BAVVB_EVENT("MAIL_SHOW"); BAVVB_EVENT("MAIL_INBOX_UPDATE"); BAVVB_EVENT("MAIL_CLOSED")
+      BAVVB_INBOX = {}
+      BAVVB_EVENT("MAIL_INBOX_UPDATE") -- after closing: not read (the client may report an empty inbox)
+      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+      local shop = BAVVB_TEXT()
+      BavvbScanFavPanel.bar.b1.onClick() -- Make list (held back if under the margin)
+      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
+      -- two crafts of the Robe finish: it leaves the queue
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12); BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
+      return { afterAdd = afterAdd, queue = queue, opened = BAVVB_OPENED, amount = BAVVB_AMOUNT, shop = shop, made = made, printed = printed,
+        recipes = BavvbScanDB.shop.recipes, mail = BavvbScanDB.mailStock["Player-1-ABC"] }`)
+    expect(out.afterAdd.some((l: string) => l.startsWith('Bag  (4 queued)'))).toBe(true)
+    expect(out.afterAdd.some((l: string) => l.startsWith('Robe  (2 queued)'))).toBe(true)
+    expect(out.queue.some((l: string) => /^Bag/.test(l))).toBe(true)
+    expect(out.queue.some((l: string) => /^Queued {2}· {2}5 crafts/.test(l))).toBe(true) // 4 - 1 + 2
+    expect(out.opened).toEqual([10])
+    expect(out.amount).toBe(3)
+    expect(out.mail).toMatchObject({ items: { 3: 5, 8: 1 } })
+    expect(out.shop[0]).toMatch(/mail as of/)
+    // Bag x3 + Robe x2 need Bolt 3x2 + 2x4 = 14 -> crafted from Cloth (14 x 3 = 42 Cloth), Thread 3, Herb 2
+    const cloth = out.shop.find((l: string) => l.startsWith('Cloth'))
+    expect(cloth.split(' | ').slice(1, 4)).toEqual(['42', '12', '30']) // need, held 7 bags + 5 mail, buy
+    expect(out.shop.find((l: string) => l.startsWith('Herb')).split(' | ').slice(1, 4)).toEqual(['2', '1', '1'])
+    expect(out.made).toHaveLength(1)
+    const terms = out.made[0].terms.map((t: string) => t.split(';'))
+    expect(terms.map((t: string[]) => [t[0], t[13]])).toEqual([['"Cloth"', '30'], ['"Herb"', '1']])
+    expect(out.recipes).toEqual([{ id: 10, count: 3 }])
+    expect(out.printed.some((s: string) => s.includes('Robe: queue done'))).toBe(true)
+    if (process.env.BAVVB_PRINT) console.log([...out.queue, '---', ...out.shop].join('\n'))
+  })
+})
+
+describe('FavCore: sold/day, can make, to buy', () => {
+  it('reads sold/day, counts crafts in hand, takes what is held off the list', () => {
+    const got = runLua([CORE, favLua0()], `
+      local C = BavvbScanFavCore
+      local api = { Alliance = { house = 111, t = 1, items = {}, sold = { [7] = "12.5:4.2", [1] = ":0.5" } } }
+      local a1, b1 = C.sold(api, "Alliance", 7)
+      local a2, b2 = C.sold(api, "Alliance", 1)
+      local a3 = C.sold(api, "Horde", 7)
+      local have = { [8] = 5 }
+      local can = C.canMake(BavvbScanFavorites, 13, function(id) return have[id] end)
+      local tb = C.toBuy({ buy = { { item = 8, name = "Herb", qty = 6.5 }, { item = 3, name = "Cloth", qty = 2 } }, vendor = {} }, function(id) return have[id] end)
+      return { a1 = a1, b1 = b1, a2 = a2, b2 = b2, a3 = a3, can = can, tb = tb.buy }`)
+    expect(got).toMatchObject({ a1: 12.5, b1: 4.2, b2: 0.5, can: 2 })
+    expect(got.a2 ?? null).toBeNull()
+    expect(got.a3 ?? null).toBeNull()
+    expect(got.tb).toEqual([{ item: 8, name: 'Herb', need: 7, held: 5, buy: 2 }, { item: 3, name: 'Cloth', need: 2, held: 0, buy: 2 }])
+  })
+})
+
+function favLua0() {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  return exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 0)
+}
+
+describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
+  if (!haveReal) return
+  it('every profession opens, sorts and builds a shopping list without errors', () => {
+    const realGame: GameData = JSON.parse(readFileSync(resolve(ROOT, 'app/public/game-data.json'), 'utf8'))
+    const edits = normalizeEdits(JSON.parse(readFileSync(realFiles.save, 'utf8'))).edits
+    const favLua = exportLua(buildExport(realGame, compute(realGame, config, edits), edits, edits.deTable ?? config.deTable), 1795480000)
+    const scanText = readFileSync(realFiles.scan).toString('latin1')
+    const api = readFileSync(realFiles.api, 'utf8')
+    const profs = [...new Set(realGame.recipes.map((r) => r.profession))]
+    const out = runLua([WOW_STUBS, CORE, favLua, scanText, api, MAIL, PANEL], `
+      local res = {}
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      for _, prof in ipairs({ ${profs.map((p) => `"${p}"`).join(', ')} }) do
+        BAVVB_PROF = prof
+        BAVVB_LEARNED = {}
+        for id, r in pairs(BavvbScanFavorites.recipes) do if r.profession == prof then BAVVB_LEARNED[id] = true end end
+        local t0 = os.clock()
+        BAVVB_EVENT("TRADE_SKILL_SHOW")
+        local first = BAVVB_TEXT()
+        local secs = os.clock() - t0
+        t0 = os.clock()
+        BavvbScanFavPanel.header.spec.cellClick[2]() -- sort by cost: rows come from the cache
+        local resort = os.clock() - t0
+        -- queue the top three and look at the shopping list
+        BavvbScanDB.shop = nil
+        local n = 0
+        for _, f in ipairs(BAVVB_FRAMES) do
+          if n < 3 and f.spec and f.shown and f.spec.btn and f.spec.btn.text == "Add" then f.spec.box.set(20); f.spec.btn.onClick(f); n = n + 1 end
+        end
+        BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+        local shop = BAVVB_TEXT()
+        BavvbScanDB.craftTab = "crafts"
+        BAVVB_EVENT("TRADE_SKILL_CLOSE")
+        res[#res + 1] = { prof = prof, secs = secs, resort = resort, title = first[1], top = { first[3], first[4], first[5] }, shopLines = #shop }
+      end
+      return res`)
+    for (const r of out) expect(r.shopLines, r.prof).toBeGreaterThan(3)
+    if (process.env.BAVVB_PRINT) console.log(JSON.stringify(out, null, 1))
+  }, 120000)
 })

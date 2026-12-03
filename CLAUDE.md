@@ -30,7 +30,8 @@ tools/export_workbook_edits.py  one-time: workbook edits -> data/private/edits-v
 tools/export_parity.py          calculated workbook -> data/private/parity-v2.5.json (test reference)
 tools/auctionator_to_imports.py reference implementation of the Auctionator reader, to port to TypeScript
 tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until the app reaches parity
-addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source)
+addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
+                                mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)
@@ -232,7 +233,9 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   `F:\World of Warcraft\_forever_\Interface\AddOns\BavvbScan\ApiPrices.lua` (env FOREVER_ADDON_DIR): `BavvbScanApi =
   { Alliance = { house = 111, t, items = { [id] = "lowest:median:cheapest15" } }, Horde = { house = 114, ... } }`, the
   newest snapshot's prices (~14k items, ~440 KB). Failure (e.g. BavvbScan.toc missing there) = toast. WoW reads it at
-  login or /reload.
+  login or /reload. Since 2026-12-03 (852ae9a) each faction also has `sold = { [id] = "ours:tsm" }` (units/day: our
+  7-day estimate on that house, TSM region; the same salesDoc the sync writes to sales.json, built once per run) for the
+  crafting window; a separate table so older addon copies, which read items as exactly "a:b:c", keep working. ~885 KB.
 - **sales.json** (2026-11-15, for the shuffle app's Leveling view): `F:\ForeverAuctionData\sales.json`, format
   `forever-sales` v1 `{at, days: 7, houses: {111|114: {hours, items: {id: units/day}}}}` = Forever Market's estimate
   (certain + probable over the last 7 days, scaled by the snapshot-pair hours). Written by the sync after each
@@ -817,7 +820,34 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   deliberately do not write back to Allow crafting (that switch only permits crafting; it can't force it, so a
   two-way link would disagree with the model). An item on several ticked lines is listed once with the total. Stored in `edits.shopping` (recipes + counts,
   ticks that differ from the default, list name); no effect on any calculation.
-- **In-game favorites panel** (Josh, 2026-11-23; BavvbScan 1.3): the Favorites tab's recipes in game, priced from the
+- **In-game crafting window** (Josh, 2026-12-03; BavvbScan 2.0, `addon/BavvbScan/CraftPanel.lua` + `MailStock.lua`;
+  replaced FavPanel.lua, whose notes below stay for FavCore, the export and the shopping-list rules, all reused).
+  Why: Josh is starting an Alchemy crafter and wanted TSM's crafting flow (most profitable crafts, large queues,
+  buying) with BavvbScan prices; the old panel's inline breakdown rows were hard for him to read. Plan approved
+  2026-12-03 (`~/.claude/plans/proud-shimmying-sphinx-of-8acd91c6-c084-4811-9153-505c116b93bb.md`). His decisions:
+  crafting = Blizzard's Create (the addon never crafts: a click selects the recipe via `C_TradeSkillUI.OpenRecipe`
+  and fills `ProfessionsFrame.CraftingPage.CreateMultipleInputBox`; ToS-clean); held stock = the crafter's bags +
+  mailbox only (no bank, no alts); recipes = the ones the character knows, plus in-game stars (start empty; web-app
+  favorites no longer feed the game). Favorites.lua now carries **all 2,029 recipes** (~710 KB; Josh agreed to drop
+  the planned per-profession setting since the known filter narrows it). Window 640 wide, docks right of the profession
+  window, `/bsf` alone (profession switch at the top), virtualised rows + own scroll bar (no templates beyond
+  UIPanelButtonTemplate / InputBoxTemplate / UIPanelCloseButton). Tabs: **Crafts** (star, name, exit (click
+  switches; shared with the queue), cost, profit, /day ours, TSM; header click sorts, default profit high first,
+  blanks last; filters search / Profitable only / Known recipes; hover = breakdown tooltip with aligned columns and
+  sold/day; click = open in Blizzard's window (known only); box + Add queues), **Queue** (`BavvbScanDB.shop.recipes`,
+  can make from bags, profit each / total, count box, x; UNIT_SPELLCAST_SUCCEEDED for "player" with spellID = recipe
+  ID takes one off, "queue done" at 0; click = open with the amount), **Shopping** (margin, Session, To buy with
+  Need / Held / Buy / Max price via `Core.toBuy`; vendor items apart; Make list sends only Buy > 0, with caps).
+  Known recipes: `C_TradeSkillUI.GetAllRecipeIDs` + `GetRecipeInfo(id).learned` on each window open, saved in
+  `BavvbScanDB.known[GUID][profession] = { at, learned, matched, ids }`; if none match our IDs (recipe ID = Wowhead
+  spell ID, unverified on Forever) every recipe is shown with a red note. Mail: `MailStock.lua` snapshots the inbox
+  per GUID at each visit (`BavvbScanDB.mailStock`; not after closing), "mail as of" under the title. Rows are cached
+  until the scan, hourly file, recipe file or faction changes (fengari on Josh's data: re-sort 5-10x faster than a
+  full recost). Saved: `stars`, `known`, `mailStock`, `craftSort`, `craftFilter`, `craftTab`, `craftProf`, `favPos`.
+  FavCore gained `sold`, `canMake`, `toBuy`. Tests: parity.test.ts "CraftPanel.lua runs" (known filter, ID mismatch,
+  stars, sort, tooltip, click, queue count-down, mail snapshot, held subtraction, Make list terms) and a real-data
+  smoke test over all nine professions. **Not yet tried in game** (see Where we left off).
+- **In-game favorites panel** (Josh, 2026-11-23; BavvbScan 1.3; replaced 2026-12-03 by the crafting window above): the Favorites tab's recipes in game, priced from the
   character's own /bscan the moment it finishes (no /reload), the hourly API prices filling gaps. Three parts:
   (1) the app writes `Interface\AddOns\BavvbScan\Favorites.lua` (`app/src/ingame/`: `buildExport` / `exportLua`,
   File > Link game addon folder, handle in IndexedDB `addonDir`, rewritten by itself whenever favorites, custom or
@@ -1289,6 +1319,17 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   Rune: may rank higher on its own (players run the weekly quest, not Scholomance; that quest should hit Scholomance
   ~1 week in 4 unless bugged: in game files, not yet seen in game); odds not set, sheet unchanged. When he re-calls
   flasks or Dark Rune, add dated lines and update the sheet.
+2026-12-03 (late session; **where we left off**): the /bsf revamp into a crafting window (see UI > In-game crafting
+  window). Step 1 committed (852ae9a: sold/day in ApiPrices.lua, all recipes in Favorites.lua). The window itself
+  (steps 2-4: Crafts, Queue, Shopping) was built in one go because Josh can't test until 12-04, and committed at sign
+  off on his "save this" **without his in-game check**. Copied to the WoW folder (toc 2.0, BavvbScan.lua, FavCore.lua,
+  MailStock.lua, CraftPanel.lua); Favorites.lua there was written by hand from his save file with the new export
+  (all recipes, 01:37). FavPanel.lua is still in that folder but no longer in the toc (harmless; delete when convenient).
+  **Not pushed** (asked; no answer): the live site still has the old export, so opening it rewrites Favorites.lua with
+  favorites only. Push (with his yes) before he tests, or he avoids the live site until then.
+  Next (12-04): Josh's in-game checks, the six steps given to him: dock + "N known" (or the red ID-mismatch note), hover
+  breakdown, click opens the recipe, queue 2 then click on Queue fills 2, craft one -> 1, mailbox then Shopping (Held,
+  Make list). Fix what he finds, then update this entry. He has no Alchemy character yet (any profession tests it).
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
@@ -1332,7 +1373,7 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
 - Addon upkeep: the copy in `F:\World of Warcraft\_forever_\Interface\AddOns\BavvbScan\` is refreshed by hand after
   any change to `addon/BavvbScan/` (a `/reload` loads it, even new files and .toc changes:
   Josh, 2026-11-14; no restart needed).
-  Copied 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
+  Copied 2026-12-03 with 2.0 (crafting window: toc, BavvbScan.lua, FavCore.lua, MailStock.lua, CraftPanel.lua; Favorites.lua written by hand); 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
   as 10 matching scenarios / 31 checks on BavvbScanSalesCore with a CreateFrame stub) lived in the scratchpad and is
   gone; rebuild it the same way before changing Sales.lua. To check the page on Josh's real files without a browser:
   a throwaway script in app/src/trades running readMailLog + mergeLogs + plan via `npx vite-node` (delete after). `.gitignore` ignores `*.lua` (SavedVariables copies) with an

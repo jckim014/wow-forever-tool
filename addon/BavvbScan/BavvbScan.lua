@@ -381,7 +381,7 @@ frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 
 SLASH_BAVVBSCAN1 = "/bscan"
 SLASH_BAVVBSCAN2 = "/bavvbscan"
--- /bsf: the favorites panel (/bscan fav still works)
+-- /bsf: the crafting window, CraftPanel.lua (/bscan fav still works)
 SLASH_BAVVBSCANFAV1 = "/bsf"
 SlashCmdList.BAVVBSCANFAV = function() if BavvbScanFavToggle then BavvbScanFavToggle() end end
 
@@ -400,6 +400,6 @@ SlashCmdList.BAVVBSCAN = function(msg)
   elseif (msg == "mail" or msg == "mail on" or msg == "mail off") and BavvbScanMailSwitch then
     BavvbScanMailSwitch(msg:match("^mail (%a+)$"))
   else
-    say("/bscan scans the auction house (keep it open); /bscan status shows the last scan and when the next is allowed; /bscan demo shows the scan panel; /bsf shows your shuffle app favorites with live costs and profits; /bscan sales shows the latest recorded sales; /bscan mail shows whether this character records its mail (on / off to change).")
+    say("/bscan scans the auction house (keep it open); /bscan status shows the last scan and when the next is allowed; /bscan demo shows the scan panel; /bsf opens the crafting window (live costs and profits, a queue and a shopping list); /bscan sales shows the latest recorded sales; /bscan mail shows whether this character records its mail (on / off to change).")
   end
 end

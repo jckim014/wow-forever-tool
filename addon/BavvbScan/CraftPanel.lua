@@ -1,0 +1,1084 @@
+-- BavvbScan crafting window (/bsf; replaced the favorites panel 2026-12-03): every recipe this character knows, costed
+-- from its own /bscan with the hourly API prices filling gaps (FavCore.lua), a crafting queue and a shopping list.
+-- Three tabs:
+--   Crafts    the open profession's recipes this character knows (starred ones pinned on top), sortable by cost,
+--             profit, sold/day; hover = cost breakdown and exits; click = that recipe in Blizzard's profession window;
+--             a box + Add puts crafts on the queue.
+--   Queue     recipes and crafts queued (BavvbScanDB.shop.recipes, the old shopping list). A finished craft takes one
+--             off (UNIT_SPELLCAST_SUCCEEDED for the recipe's spell). Click = the recipe in Blizzard's window with the
+--             queued amount filled in; Josh presses Create All. This addon never starts a craft itself.
+--   Shopping  reagents for the whole queue, less what this character holds (bags + mailbox at its last visit), with
+--             max prices, and Make list in Auctionator (Auctionator.API.v1.CreateShoppingList).
+-- Docks to the right of the profession window; /bsf opens it on its own (movable; a profession switch at the top).
+-- Saved: BavvbScanDB.stars[rid], known[GUID][profession], shop (queue, list name, margin, exits), craftSort,
+-- craftFilter, craftTab, craftProf, favPos. Anything the Forever client may not offer is called through pcall and
+-- falls back (recipe IDs that don't match: all recipes shown, with a note; no recipe selection: rows only highlight).
+
+local Core = BavvbScanFavCore
+local W, H, ROW, PAD, SIZE = 640, 560, 19, 10, 13
+local LIST_TOP = 122 -- the list starts this far below the window's top
+local panel, list, slider
+local rows = {}         -- the visible row buttons
+local specs = {}        -- every line of the current tab
+local header            -- the column-header line's spec (Crafts / Queue / Shopping)
+local offset = 0        -- first spec shown
+local mode              -- "profession" (docked) or "alone" (/bsf)
+local profession        -- the profession window's profession, when docked
+local closedFor         -- the profession the close button hid it for (until that window opens again)
+local addQty = {}       -- recipe ID -> crafts typed in its Add box (this session)
+local note              -- last message, shown under the title
+local search = ""
+local clearArmed, makeArmed
+local selected          -- recipe ID last sent to the profession window (highlighted)
+local DEFAULT_LIST = "BavvbScan"
+local MAX_COUNT = 9999
+
+local GOLD, GREY, GREEN, RED = "ffd100", "8c8c8c", "40ff40", "ff5050"
+local function color(hex, s) return "|cff" .. hex .. s .. "|r" end
+local function say(msg) print("|cffffd100BavvbScan|r: " .. msg) end
+
+-- 123456 -> "12g 34s" (copper dropped once there is gold), 3456 -> "34s 56c", nil -> grey dash
+local function money(c)
+  if c == nil then return color(GREY, "-") end
+  local neg = c < 0
+  c = math.floor(math.abs(c) + 0.5)
+  local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+  local out
+  if g > 0 then out = g .. color("ffd700", "g") .. " " .. string.format("%02d", s) .. color("c7c7cf", "s")
+  elseif s > 0 then out = s .. color("c7c7cf", "s") .. " " .. string.format("%02d", k) .. color("eda55f", "c")
+  else out = k .. color("eda55f", "c") end
+  return (neg and "-" or "") .. out
+end
+local function profitText(c)
+  if c == nil then return color(GREY, "-") end
+  return color(c >= 0 and GREEN or RED, (c >= 0 and "+" or "")) .. money(c)
+end
+local function qtyText(q)
+  if q == math.floor(q) then return string.format("%d", q) end
+  return string.format("%.1f", q)
+end
+local function perDay(v)
+  if v == nil then return color(GREY, "-") end
+  if v < 10 then return string.format("%.1f", v) end
+  return string.format("%d", math.floor(v + 0.5))
+end
+local function clock(t)
+  if not t then return nil end
+  return (date("%I:%M %p", t):gsub("^0", ""))
+end
+local function exitShort(name) return name == "Disenchant" and "DE" or name end
+local function priced(c, source) return money(c) .. (source == "api" and color(GREY, "°") or "") end
+local SOURCE = { custom = "custom", vendor = "vendor", craft = "craft", scan = "", api = "" }
+
+-- ---------- saved state ----------
+
+function BavvbScanShop()
+  BavvbScanDB.shop = BavvbScanDB.shop or {}
+  local shop = BavvbScanDB.shop
+  shop.recipes = shop.recipes or {}
+  shop.name = shop.name or DEFAULT_LIST
+  shop.margin = shop.margin or Core.DEFAULT_MARGIN
+  shop.exits = shop.exits or {} -- recipe ID -> the exit it is judged on
+  return shop
+end
+
+local function settings()
+  BavvbScanDB.craftSort = BavvbScanDB.craftSort or { key = "profit", desc = true }
+  BavvbScanDB.craftFilter = BavvbScanDB.craftFilter or { profitable = false, unknown = false }
+  BavvbScanDB.stars = BavvbScanDB.stars or {}
+  return BavvbScanDB.craftSort, BavvbScanDB.craftFilter, BavvbScanDB.stars
+end
+
+local function tab() return BavvbScanDB.craftTab or "crafts" end
+
+local function guid() return UnitGUID and UnitGUID("player") or "?" end
+
+local function countOf(rid)
+  for _, e in ipairs(BavvbScanShop().recipes) do if e.id == rid then return e.count end end
+  return nil
+end
+local function clampCount(n)
+  n = math.floor(tonumber(n) or 1)
+  if n < 1 then n = 1 end
+  if n > MAX_COUNT then n = MAX_COUNT end
+  return n
+end
+local function queueAdd(rid, n, name)
+  n = clampCount(n)
+  local shop = BavvbScanShop()
+  for _, e in ipairs(shop.recipes) do
+    if e.id == rid then
+      e.count = clampCount(e.count + n)
+      note = "Queued " .. n .. " more " .. name .. " (now " .. e.count .. ")."
+      return
+    end
+  end
+  shop.recipes[#shop.recipes + 1] = { id = rid, count = n }
+  note = "Queued " .. n .. " x " .. name .. "."
+end
+local function queueSet(rid, n)
+  for _, e in ipairs(BavvbScanShop().recipes) do if e.id == rid then e.count = clampCount(n or e.count) end end
+end
+local function queueRemove(rid)
+  local shop = BavvbScanShop()
+  for i, e in ipairs(shop.recipes) do if e.id == rid then table.remove(shop.recipes, i); return end end
+end
+
+local function cycleExit(rid, names, current)
+  if #names < 2 then return end
+  local nextName = names[1]
+  for i, name in ipairs(names) do if name == current then nextName = names[i % #names + 1] end end
+  BavvbScanShop().exits[rid] = nextName
+  BavvbScanFavRefresh()
+end
+
+-- held = bags + this character's mailbox at its last visit (MailStock.lua)
+local function bagCount(id)
+  local n
+  if C_Item and C_Item.GetItemCount then n = C_Item.GetItemCount(id) elseif GetItemCount then n = GetItemCount(id) end
+  return n or 0
+end
+local function mailCount(id)
+  if BavvbScanMailHeld then return (BavvbScanMailHeld(id)) end
+  return 0
+end
+local function held(id) return bagCount(id) + mailCount(id) end
+
+-- ---------- the profession window ----------
+
+local function professionName()
+  local ok, info = pcall(function() return C_TradeSkillUI.GetBaseProfessionInfo() end)
+  if ok and type(info) == "table" and info.professionName and info.professionName ~= "" then return info.professionName end
+  ok, info = pcall(function() return C_TradeSkillUI.GetChildProfessionInfo() end)
+  if ok and type(info) == "table" and info.parentProfessionName and info.parentProfessionName ~= "" then return info.parentProfessionName end
+  if GetTradeSkillLine then
+    local name = GetTradeSkillLine()
+    if name and name ~= "" and name ~= "UNKNOWN" then return name end
+  end
+  return nil
+end
+
+-- Which recipes this character has learned, read from the open profession window and kept per character:
+-- known[GUID][profession] = { at, learned = count the game reports, matched = how many are in Favorites.lua, ids }.
+local function readKnown()
+  local fav = BavvbScanFavorites
+  local prof = professionName()
+  if not prof or not fav or not fav.recipes then return end
+  local ok, ids = pcall(function() return C_TradeSkillUI.GetAllRecipeIDs() end)
+  if not ok or type(ids) ~= "table" then return end
+  local learned, matched, set = 0, 0, {}
+  for _, id in ipairs(ids) do
+    local ok2, info = pcall(C_TradeSkillUI.GetRecipeInfo, id)
+    if ok2 and type(info) == "table" and info.learned then
+      learned = learned + 1
+      local r = fav.recipes[id]
+      if r and r.profession == prof then matched = matched + 1; set[id] = true end
+    end
+  end
+  if learned == 0 then return end -- the list can be empty while the window loads
+  BavvbScanDB.known = BavvbScanDB.known or {}
+  BavvbScanDB.known[guid()] = BavvbScanDB.known[guid()] or {}
+  BavvbScanDB.known[guid()][prof] = { at = time(), learned = learned, matched = matched, ids = set }
+end
+
+local function knownFor(prof)
+  local k = BavvbScanDB.known and BavvbScanDB.known[guid()]
+  return k and k[prof] or nil
+end
+
+-- Shows a recipe in Blizzard's profession window, with `amount` in its quantity box when given. Returns false when
+-- this client doesn't let an addon do that (the row is then only highlighted).
+local function openRecipe(rid, amount)
+  selected = rid
+  local ok = C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and pcall(C_TradeSkillUI.OpenRecipe, rid)
+  if ok and amount then
+    C_Timer.After(0.2, function()
+      pcall(function()
+        local box = ProfessionsFrame.CraftingPage.CreateMultipleInputBox
+        if box.SetValue then box:SetValue(amount) else box:SetText(tostring(amount)) end
+      end)
+    end)
+  end
+  if not ok then note = color(GREY, "This client won't let an addon pick the recipe: choose it in the profession window yourself.") end
+  BavvbScanFavRefresh()
+  return ok and true or false
+end
+
+-- ---------- frame ----------
+
+-- Column layouts per tab: name stretches, the rest are fixed widths from the right. `click` cells get a button.
+local COLUMNS = {
+  crafts = { { w = 44, j = "LEFT" }, { w = 74 }, { w = 74 }, { w = 40 }, { w = 40 } },
+  queue = { { w = 64 }, { w = 74 }, { w = 80 } },
+  shop = { { w = 48 }, { w = 48 }, { w = 48 }, { w = 74 } },
+}
+-- room on the right for a box + button (crafts: queue box + Add; queue: count box + x)
+local CONTROLS = { crafts = 92, queue = 80, shop = 0 }
+
+local function setTip(owner, tip)
+  if not tip then return end
+  if type(tip) == "function" then tip = tip() end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  for n, line in ipairs(tip) do
+    if n == 1 then GameTooltip:SetText(type(line) == "table" and line[1] or line)
+    elseif type(line) == "table" then GameTooltip:AddDoubleLine(line[1], line[2], 0.9, 0.9, 0.9, 1, 1, 1)
+    else GameTooltip:AddLine(line, 0.9, 0.9, 0.9, true) end
+  end
+  GameTooltip:Show()
+end
+
+local function makeRow(i, parent)
+  local b = CreateFrame("Button", nil, parent or list)
+  b:SetHeight(ROW)
+  local function fs(justify)
+    local f = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f:SetFont(STANDARD_TEXT_FONT, SIZE, "")
+    f:SetJustifyH(justify)
+    f:SetWordWrap(false)
+    return f
+  end
+  b.star = CreateFrame("Button", nil, b)
+  b.star:SetSize(16, ROW)
+  b.star:SetPoint("LEFT", b, "LEFT", 0, 0)
+  b.star.text = b.star:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  b.star.text:SetFont(STANDARD_TEXT_FONT, SIZE, "")
+  b.star.text:SetAllPoints()
+  b.star:SetScript("OnClick", function(self) local s = self:GetParent().spec; if s and s.starClick then s.starClick() end end)
+  b.star:SetScript("OnEnter", function(self)
+    self:GetParent().hl:Show()
+    setTip(self, { "Star", "Starred recipes stay at the top of Crafts whatever the sort and filters." })
+  end)
+  b.star:SetScript("OnLeave", function(self) self:GetParent().hl:Hide(); GameTooltip:Hide() end)
+  b.name = fs("LEFT")
+  b.cells = {}
+  for c = 1, 6 do
+    b.cells[c] = fs("RIGHT")
+    local cb = CreateFrame("Button", nil, b)
+    cb:SetAllPoints(b.cells[c])
+    cb:SetScript("OnClick", function(self) local s = self:GetParent().spec; if s and s.cellClick and s.cellClick[c] then s.cellClick[c]() end end)
+    cb:SetScript("OnEnter", function(self)
+      local s = self:GetParent().spec
+      self:GetParent().hl:Show()
+      if s and s.cellTip and s.cellTip[c] then setTip(self, s.cellTip[c]) end
+    end)
+    cb:SetScript("OnLeave", function(self) self:GetParent().hl:Hide(); GameTooltip:Hide() end)
+    cb:Hide()
+    b.cells[c].btn = cb
+  end
+  b.hl = b:CreateTexture(nil, "BACKGROUND")
+  b.hl:SetAllPoints()
+  b.hl:SetColorTexture(1, 1, 1, 0.08)
+  b.hl:Hide()
+  b.sel = b:CreateTexture(nil, "BACKGROUND")
+  b.sel:SetAllPoints()
+  b.sel:SetColorTexture(1, 0.82, 0, 0.12)
+  b.sel:Hide()
+  b:SetScript("OnEnter", function(self)
+    local s = self.spec
+    if s and (s.onClick or s.tip) then self.hl:Show() end
+    if s then setTip(self, s.tip) end
+  end)
+  b:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
+  b:SetScript("OnClick", function(self) if self.spec and self.spec.onClick then self.spec.onClick() end end)
+  b:EnableMouseWheel(true)
+  b:SetScript("OnMouseWheel", function(_, d) BavvbScanCraftScroll(-d * 3) end)
+  if i then rows[i] = b end
+  return b
+end
+
+local function visibleRows()
+  local h = (panel and panel:GetHeight() or H) - LIST_TOP - PAD - 34
+  return math.max(5, math.floor(h / ROW))
+end
+
+-- One line on a row button. A box being typed in keeps its text only while the same line (key) stays on it.
+local function drawRow(b, s, cols, controls)
+  if b.box and b.box:HasFocus() and (not s.box or b.box.editKey ~= s.key) then b.box:ClearFocus() end
+  b.spec = s
+  -- the fixed columns, laid out from the right (the last column is rightmost); the name takes what is left
+  local right = -(controls > 0 and controls or 4)
+  for c = 6, 1, -1 do
+    local col, cell = cols[c], b.cells[c]
+    cell:ClearAllPoints()
+    if col and s.cells and s.cells[c] ~= nil then
+      cell:SetPoint("RIGHT", b, "RIGHT", right, 0)
+      cell:SetWidth(col.w)
+      cell:SetJustifyH(col.j or "RIGHT")
+      cell:SetText(s.cells[c])
+      cell:Show()
+      if (s.cellClick and s.cellClick[c]) or (s.cellTip and s.cellTip[c]) then cell.btn:Show() else cell.btn:Hide() end
+    else
+      cell:SetText("")
+      cell:Hide()
+      cell.btn:Hide()
+    end
+    if col then right = right - col.w - 6 end
+  end
+  if not s.cells and not s.box and not s.btn then right = -4 end -- a plain line (message, heading) uses the full width
+  local left = s.indent or 0
+  if s.star ~= nil then
+    b.star.text:SetText(s.star and color(GOLD, "*") or color(GREY, "·"))
+    b.star:Show()
+    left = left + 18
+  else b.star:Hide() end
+  b.name:ClearAllPoints()
+  b.name:SetPoint("LEFT", b, "LEFT", left, 0)
+  b.name:SetPoint("RIGHT", b, "RIGHT", right, 0)
+  b.name:SetText(s.left or "")
+  if s.rid and s.rid == selected then b.sel:Show() else b.sel:Hide() end
+  -- a number box and/or a button on the right
+  if s.box then
+    if not b.box then
+      b.box = CreateFrame("EditBox", nil, b, "InputBoxTemplate")
+      b.box:SetSize(44, ROW - 2)
+      b.box:SetAutoFocus(false)
+      b.box:SetNumeric(true)
+      b.box:SetMaxLetters(4)
+      b.box:SetJustifyH("RIGHT")
+      b.box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+      b.box:SetScript("OnEscapePressed", function(self) self.cancel = true; self:ClearFocus() end)
+      b.box:SetScript("OnEditFocusGained", function(self)
+        local spec = self:GetParent().spec
+        self.editing, self.editKey = spec and spec.box, spec and spec.key
+      end)
+      b.box:SetScript("OnEditFocusLost", function(self)
+        local editing, cancel = self.editing, self.cancel
+        self.editing, self.editKey, self.cancel = nil, nil, nil
+        if editing and not cancel then editing.set(tonumber(self:GetText() or "")) end
+        C_Timer.After(0, BavvbScanFavRefresh) -- not now: this can run in the middle of a layout
+      end)
+    end
+    b.box:ClearAllPoints()
+    b.box:SetPoint("RIGHT", b, "RIGHT", -(s.btn and (s.btn.width or 40) + 6 or 4), 0)
+    if not b.box:HasFocus() then b.box:SetText(tostring(s.box.get())) end
+    b.box:Show()
+  elseif b.box then b.box:ClearFocus(); b.box:Hide() end
+  if s.btn then
+    if not b.btn then
+      b.btn = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+      b.btn:SetHeight(ROW)
+      b.btn:SetScript("OnClick", function(self)
+        local spec = self:GetParent().spec
+        if spec and spec.btn then spec.btn.onClick(self:GetParent()) end
+      end)
+    end
+    b.btn:ClearAllPoints()
+    b.btn:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+    b.btn:SetWidth(s.btn.width or 40)
+    b.btn:SetText(s.btn.text)
+    b.btn:Show()
+  elseif b.btn then b.btn:Hide() end
+  b:Show()
+end
+
+local function layout()
+  local cols, controls = COLUMNS[tab()], CONTROLS[tab()]
+  if header then drawRow(panel.header, header, cols, controls) else panel.header:Hide() end
+  local n = visibleRows()
+  local maxOff = math.max(0, #specs - n)
+  if offset > maxOff then offset = maxOff end
+  if offset < 0 then offset = 0 end
+  for i = 1, n do
+    local s = specs[offset + i]
+    local b = rows[i] or makeRow(i)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(i - 1) * ROW)
+    b:SetPoint("RIGHT", list, "RIGHT", 0, 0)
+    if s then drawRow(b, s, cols, controls)
+    else
+      if b.box then b.box:ClearFocus(); b.box:Hide() end
+      b:Hide(); b.spec = nil
+    end
+  end
+  for i = n + 1, #rows do rows[i]:Hide(); rows[i].spec = nil end
+  if maxOff > 0 then
+    slider:SetMinMaxValues(0, maxOff)
+    slider.updating = true
+    slider:SetValue(offset)
+    slider.updating = nil
+    slider:Show()
+  else slider:Hide() end
+end
+
+function BavvbScanCraftScroll(delta)
+  offset = offset + delta
+  if panel and panel:IsShown() then layout() end
+end
+
+local function button(parent, w, text, fn)
+  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  b:SetSize(w, 22)
+  b:SetText(text)
+  b:SetScript("OnClick", function(self) if self.onClick then self.onClick() end end)
+  b.onClick = fn
+  return b
+end
+
+local function makePanel()
+  if panel then return panel end
+  local p = CreateFrame("Frame", "BavvbScanFavPanel", UIParent)
+  p:SetSize(W, H)
+  p:SetFrameStrata("HIGH")
+  p:SetClampedToScreen(true)
+  p:EnableMouse(true)
+  p:SetMovable(true)
+  p:RegisterForDrag("LeftButton")
+  p:SetScript("OnDragStart", function(self) if mode == "alone" then self:StartMoving() end end)
+  p:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local x, y = self:GetLeft(), self:GetTop()
+    if x and y then BavvbScanDB.favPos = { x, y } end
+  end)
+  p.bg = p:CreateTexture(nil, "BACKGROUND")
+  p.bg:SetAllPoints()
+  p.bg:SetColorTexture(0.05, 0.05, 0.06, 0.95)
+  for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" }, { "TOPLEFT", "BOTTOMLEFT", "v" }, { "TOPRIGHT", "BOTTOMRIGHT", "v" } }) do
+    local e = p:CreateTexture(nil, "BORDER")
+    e:SetPoint(side[1])
+    e:SetPoint(side[2])
+    if side[3] == "h" then e:SetHeight(1) else e:SetWidth(1) end
+    e:SetColorTexture(0.45, 0.38, 0.2, 1)
+  end
+  p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  p.title:SetPoint("TOPLEFT", PAD, -PAD)
+  p.title:SetJustifyH("LEFT")
+  p.sub = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  p.sub:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -3)
+  p.sub:SetPoint("RIGHT", p, "RIGHT", -PAD, 0)
+  p.sub:SetJustifyH("LEFT")
+  p.sub:SetWordWrap(false)
+  p.close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
+  p.close:SetPoint("TOPRIGHT", 2, 2)
+  p.close:SetScript("OnClick", function()
+    if mode == "profession" then closedFor = profession end
+    p:Hide()
+  end)
+  -- tabs
+  p.tabs = {}
+  local prev
+  for _, t in ipairs({ { "crafts", "Crafts" }, { "queue", "Queue" }, { "shop", "Shopping" } }) do
+    local b = button(p, 90, t[2], function() BavvbScanDB.craftTab = t[1]; offset = 0; note = nil; BavvbScanFavRefresh() end)
+    if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", PAD, -50) end
+    b.key, b.label = t[1], t[2]
+    p.tabs[#p.tabs + 1] = b
+    prev = b
+  end
+  p.prof = button(p, 150, "", nil) -- the profession shown, when on its own: click for the next
+  p.prof:SetPoint("TOPRIGHT", -PAD, -50)
+  -- the Crafts filters
+  p.search = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+  p.search:SetSize(160, 20)
+  p.search:SetAutoFocus(false)
+  p.search:SetPoint("TOPLEFT", PAD + 6, -78)
+  p.search:SetScript("OnTextChanged", function(self)
+    local t = (self:GetText() or ""):lower()
+    if t ~= search then search = t; offset = 0; BavvbScanFavRefresh() end
+  end)
+  p.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  p.search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+  p.searchLabel = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  p.searchLabel:SetPoint("LEFT", p.search, "RIGHT", 6, 0)
+  p.searchLabel:SetText("search")
+  p.fProfit = button(p, 130, "", function() local _, f = settings(); f.profitable = not f.profitable; offset = 0; BavvbScanFavRefresh() end)
+  p.fProfit:SetPoint("LEFT", p.searchLabel, "RIGHT", 12, 0)
+  p.fUnknown = button(p, 150, "", function() local _, f = settings(); f.unknown = not f.unknown; offset = 0; BavvbScanFavRefresh() end)
+  p.fUnknown:SetPoint("LEFT", p.fProfit, "RIGHT", 4, 0)
+  -- column headers (drawn like a row), then the list
+  p.header = makeRow(nil, p)
+  p.header:SetPoint("TOPLEFT", PAD, -(LIST_TOP - ROW - 2))
+  p.header:SetPoint("RIGHT", p, "RIGHT", -PAD - 18, 0)
+  list = CreateFrame("Frame", nil, p)
+  list:SetPoint("TOPLEFT", PAD, -LIST_TOP)
+  list:SetPoint("BOTTOMRIGHT", -PAD - 18, PAD + 34)
+  list:EnableMouseWheel(true)
+  list:SetScript("OnMouseWheel", function(_, d) BavvbScanCraftScroll(-d * 3) end)
+  -- a plain scroll bar (no template: the Forever client's UI may lack the old ones)
+  slider = CreateFrame("Slider", nil, p)
+  slider:SetOrientation("VERTICAL")
+  slider:SetPoint("TOPRIGHT", -PAD, -LIST_TOP)
+  slider:SetPoint("BOTTOMRIGHT", -PAD, PAD + 34)
+  slider:SetWidth(12)
+  slider.track = slider:CreateTexture(nil, "BACKGROUND")
+  slider.track:SetAllPoints()
+  slider.track:SetColorTexture(1, 1, 1, 0.06)
+  slider.thumb = slider:CreateTexture(nil, "OVERLAY")
+  slider.thumb:SetColorTexture(0.45, 0.38, 0.2, 1)
+  slider.thumb:SetSize(12, 30)
+  slider:SetThumbTexture(slider.thumb)
+  slider:SetValueStep(1)
+  slider:SetScript("OnValueChanged", function(self, v)
+    if self.updating then return end
+    offset = math.floor(v + 0.5)
+    layout()
+  end)
+  -- the bar along the bottom
+  local bar = CreateFrame("Frame", nil, p)
+  bar:SetPoint("BOTTOMLEFT", PAD, PAD)
+  bar:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+  bar:SetHeight(24)
+  local rule = bar:CreateTexture(nil, "BORDER")
+  rule:SetPoint("TOPLEFT", 0, 4)
+  rule:SetPoint("TOPRIGHT", 0, 4)
+  rule:SetHeight(1)
+  rule:SetColorTexture(0.45, 0.38, 0.2, 0.6)
+  bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  bar.text:SetFont(STANDARD_TEXT_FONT, SIZE, "")
+  bar.text:SetPoint("LEFT", 0, 0)
+  bar.text:SetJustifyH("LEFT")
+  bar.b2 = button(bar, 70, "", nil)
+  bar.b2:SetPoint("RIGHT", 0, 0)
+  bar.b1 = button(bar, 86, "", nil)
+  bar.b1:SetPoint("RIGHT", bar.b2, "LEFT", -4, 0)
+  bar.name = CreateFrame("EditBox", nil, bar, "InputBoxTemplate")
+  bar.name:SetSize(130, 20)
+  bar.name:SetAutoFocus(false)
+  bar.name:SetMaxLetters(40)
+  bar.name:SetPoint("RIGHT", bar.b1, "LEFT", -10, 0)
+  bar.name:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  bar.name:SetScript("OnEscapePressed", function(self) self.cancel = true; self:ClearFocus() end)
+  bar.name:SetScript("OnEditFocusLost", function(self)
+    local cancel = self.cancel
+    self.cancel = nil
+    if not cancel then
+      local t = ((self:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+      BavvbScanShop().name = t ~= "" and t or DEFAULT_LIST
+    end
+    C_Timer.After(0, BavvbScanFavRefresh)
+  end)
+  p.bar = bar
+  p:Hide()
+  panel = p
+  return p
+end
+
+-- ---------- prices and the queue's sums ----------
+
+-- The price book, intermediates and each recipe's row, kept until the prices can have changed (a new /bscan, a new
+-- hourly file or recipe file after /reload, another faction), so clicks, sorting and bag changes don't recost
+-- hundreds of recipes. res.row(rid) gives a recipe's row.
+local cache = {}
+local function prices(fav)
+  local faction = UnitFactionGroup("player")
+  local scan = BavvbScanDB.scan
+  local api = BavvbScanApi and BavvbScanApi[faction]
+  local key = table.concat({ tostring(fav), tostring(fav.at), faction or "", tostring(scan), tostring(scan and scan.time),
+    tostring(BavvbScanApi), tostring(api and api.t) }, "|")
+  if cache.key == key then return cache.res end
+  local res = { faction = faction, rows = {} }
+  res.book = Core.priceBook(fav, scan, BavvbScanApi, faction)
+  res.inter = Core.intermediates(fav, res.book.price)
+  res.row = function(rid)
+    local r = res.rows[rid]
+    if not r then r = Core.recipe(fav, res.book.price, res.inter, rid); res.rows[rid] = r end
+    return r
+  end
+  cache.key, cache.res = key, res
+  return res
+end
+
+local function apiTip(book)
+  local t = clock(book.apiTime)
+  if book.scanTime and book.apiTime and book.apiTime > book.scanTime then
+    return "° Hourly API price (" .. (t or "?") .. "): newer than your /bscan (" .. clock(book.scanTime) .. ")."
+  end
+  return "° Hourly API price (" .. (t or "?") .. "): not in your /bscan" .. (book.scanTime and "" or " (no scan on this faction yet)") .. "."
+end
+
+-- The hover on a recipe: each reagent (each and total), the cost, every exit (the one used marked), sold/day.
+local function recipeTip(r, used, book, knownNow)
+  local t = { r.name .. (r.made ~= 1 and color(GREY, "  (makes " .. qtyText(r.made) .. ")") or "") }
+  local anyApi = false
+  for _, l in ipairs(r.lines) do
+    if l.source == "api" then anyApi = true end
+    local src = SOURCE[l.source or ""] or ""
+    t[#t + 1] = { qtyText(l.qty) .. " " .. (l.name or "?") .. color(GREY, (src ~= "" and ("  " .. src) or "") .. (l.unit and ("  " .. money(l.unit) .. " each") or "")),
+      l.unit and priced(l.total, l.source) or color(RED, "unpriced") }
+    if l.craft and l.craft.used then
+      for _, s in ipairs(l.craft.lines) do
+        if s.source == "api" then anyApi = true end
+        t[#t + 1] = { color(GREY, "    " .. qtyText(s.qty) .. " " .. (s.name or "?")), color(GREY, s.unit and money(s.total) or "unpriced") }
+      end
+    end
+  end
+  t[#t + 1] = { color(GOLD, "Cost"), money(r.cheapest) }
+  for _, e in ipairs(r.exits) do
+    local label = exitShort(e.name)
+    if e.name == "AH" and r.ahPrice then label = label .. color(GREY, "  (sells " .. money(r.ahPrice) .. " each)") end
+    t[#t + 1] = { (e == used and color(GOLD, "> ") or "   ") .. label .. (e.isBest and color(GOLD, " *") or ""), money(e.value) .. "  " .. profitText(e.profit) }
+  end
+  if #r.unpriced > 0 then t[#t + 1] = color(GREY, table.concat(r.unpriced, ", ") .. " unpriced") end
+  local ours, tsm = Core.sold(BavvbScanApi, book.faction, r.product)
+  t[#t + 1] = color(GREY, "Sold / day: " .. perDay(ours) .. " here (our estimate, 7 days), " .. perDay(tsm) .. " TSM region")
+  if anyApi then t[#t + 1] = color(GREY, apiTip(book)) end
+  t[#t + 1] = color(GREY, knownNow and "Click: open it in the profession window." or "Not known by this character.")
+  return t
+end
+
+-- The queue's shopping list and profit check (FavCore: shopping, checkList).
+local function shopping(fav, res)
+  local shop = BavvbScanShop()
+  return Core.shopping(fav, res.inter, shop.recipes), Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
+end
+
+local function underMargin(check)
+  local names = {}
+  for _, e in ipairs(BavvbScanShop().recipes) do
+    local c = check.recipes[e.id]
+    if c and c.flagged then names[#names + 1] = c.name end
+  end
+  return names
+end
+
+-- After each /bscan (BavvbScan.lua): name the queued recipes that no longer make the margin.
+function BavvbScanShopCheck()
+  local fav = BavvbScanFavorites
+  if not fav or fav.format ~= "bavvbfav" or not BavvbScanDB.shop or #BavvbScanShop().recipes == 0 then return end
+  local shop = BavvbScanShop()
+  local _, check = shopping(fav, prices(fav))
+  for _, e in ipairs(shop.recipes) do
+    local c = check.recipes[e.id]
+    if c and c.flagged then
+      say("queue: " .. color(RED, c.name) .. (c.profit and (" makes " .. money(c.profit) .. " per craft on " .. (c.exit or "?")) or " can't be priced")
+        .. ", under your " .. money(shop.margin) .. " margin.")
+    end
+  end
+end
+
+-- ---------- Crafts ----------
+
+-- The profession shown: the window's when docked, else the one picked at the top (or the first this character knows).
+local function shownProfession(fav)
+  if mode == "profession" and profession then return profession end
+  local list = {}
+  local k = BavvbScanDB.known and BavvbScanDB.known[guid()] or {}
+  for p in pairs(k) do list[#list + 1] = p end
+  if #list == 0 then
+    local seen = {}
+    for _, r in pairs(fav.recipes) do if not seen[r.profession] then seen[r.profession] = true; list[#list + 1] = r.profession end end
+  end
+  table.sort(list)
+  local want = BavvbScanDB.craftProf
+  for _, p in ipairs(list) do if p == want then return p, list end end
+  return list[1], list
+end
+
+local SORTS = {
+  name = function(x) return x.r.name end,
+  exit = function(x) return x.used and x.used.name end,
+  cost = function(x) return x.r.cheapest end,
+  profit = function(x) return x.used and x.used.profit end,
+  ours = function(x) return x.ours end,
+  tsm = function(x) return x.tsm end,
+}
+
+local function sortRows(items)
+  local sort = settings()
+  local get = SORTS[sort.key] or SORTS.profit
+  table.sort(items, function(a, b)
+    local x, y = get(a), get(b)
+    if x == nil and y == nil then return a.r.name < b.r.name end
+    if x == nil then return false end -- blanks last either way
+    if y == nil then return true end
+    if x == y then return a.r.name < b.r.name end
+    if sort.desc then return x > y end
+    return x < y
+  end)
+end
+
+local function headerCell(key, label)
+  local sort = settings()
+  if sort.key == key then return color(GOLD, label .. (sort.desc and " v" or " ^")) end
+  return color(GREY, label)
+end
+local function sortBy(key)
+  return function()
+    local sort = settings()
+    if sort.key == key then sort.desc = not sort.desc else sort.key = key; sort.desc = key ~= "name" end
+    offset = 0
+    BavvbScanFavRefresh()
+  end
+end
+
+local function buildCrafts(fav, res)
+  local sort, filter, stars = settings()
+  local prof, profs = shownProfession(fav)
+  panel.profs = profs
+  local known = prof and knownFor(prof)
+  local useKnown = known and known.matched > 0 and not filter.unknown
+  local items = {}
+  for rid, r in pairs(fav.recipes) do
+    if r.profession == prof then
+      local isKnown = known and known.ids[rid] or false
+      local star = stars[rid] and true or false
+      local nameOk = search == "" or string.find(r.name:lower(), search, 1, true)
+      if nameOk and (star or not useKnown or isKnown) then
+        local row = res.row(rid)
+        local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
+        if star or not filter.profitable or (used and used.profit and used.profit > 0) then
+          local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
+          items[#items + 1] = { r = row, used = used, names = names, ours = ours, tsm = tsm, star = star, known = isKnown }
+        end
+      end
+    end
+  end
+  sortRows(items)
+  header = { left = headerCell("name", "Recipe"), star = nil, indent = 18,
+    cells = { headerCell("exit", "Exit"), headerCell("cost", "Cost"), headerCell("profit", "Profit"), headerCell("ours", "/day"), headerCell("tsm", "TSM"), "" },
+    onClick = sortBy("name"),
+    cellClick = { sortBy("exit"), sortBy("cost"), sortBy("profit"), sortBy("ours"), sortBy("tsm") },
+    cellTip = { nil, nil, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
+  specs = {}
+  local function add(x)
+    local rid, r, used = x.r.id, x.r, x.used
+    local q = countOf(rid)
+    local exitTip = { "Exit: " .. (used and used.name or "none") }
+    for _, e in ipairs(r.exits) do
+      if e.isBest and e ~= used then exitTip[#exitTip + 1] = "Best: " .. e.name .. ", profit " .. profitText(e.profit) end
+    end
+    if #x.names > 1 then exitTip[#exitTip + 1] = color(GREY, "Click to switch (" .. table.concat(x.names, ", ") .. "). The queue uses the same exit.") end
+    local name = r.name
+    if known and not x.known then name = color(GREY, name) end
+    if q then name = name .. color(GREY, "  (" .. q .. " queued)") end
+    specs[#specs + 1] = { key = "c:" .. rid, rid = rid, left = name, star = x.star,
+      starClick = function() stars[rid] = not stars[rid] or nil; BavvbScanFavRefresh() end,
+      cells = { color(GREY, used and exitShort(used.name) or "-"), money(r.cheapest), profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
+      cellClick = { #x.names > 1 and function() cycleExit(rid, x.names, used and used.name) end or nil },
+      cellTip = { exitTip },
+      tip = function() return recipeTip(r, used, res.book, x.known or not known) end,
+      onClick = function() if x.known or not known then openRecipe(rid) end end,
+      box = { get = function() return addQty[rid] or 1 end, set = function(n) addQty[rid] = clampCount(n) end },
+      btn = { text = "Add", width = 40, onClick = function(line)
+        if line.box and line.box:HasFocus() then -- a number still being typed counts
+          addQty[rid] = clampCount(line.box:GetText())
+          line.box.editing = nil
+          line.box:ClearFocus()
+        end
+        queueAdd(rid, addQty[rid] or 1, r.name)
+        addQty[rid] = nil
+        BavvbScanFavRefresh()
+      end } }
+  end
+  local starred, rest = 0, 0
+  for _, x in ipairs(items) do if x.star then add(x); starred = starred + 1 end end
+  if starred > 0 then specs[#specs + 1] = { left = "" } end
+  for _, x in ipairs(items) do if not x.star then add(x); rest = rest + 1 end end
+  if starred + rest == 0 then
+    specs[#specs + 1] = { left = color(GREY, search ~= "" and "No recipe matches the search." or (filter.profitable and "Nothing profitable right now." or "No recipes for " .. tostring(prof) .. ".")) }
+  end
+  -- what the list is made of, under the title
+  local what
+  if not known then what = "all " .. tostring(prof) .. " recipes (open the profession window once to list only the known ones)"
+  elseif known.matched == 0 then what = color(RED, "all recipes: this client's recipe IDs didn't match (" .. known.learned .. " learned)")
+  elseif filter.unknown then what = "all recipes, unknown greyed"
+  else what = known.matched .. " known" end
+  return prof, what
+end
+
+-- ---------- Queue ----------
+
+local function buildQueue(fav, res)
+  local shop = BavvbScanShop()
+  header = { left = color(GREY, "Recipe"), cells = { color(GREY, "Can make"), color(GREY, "Profit each"), color(GREY, "Total"), "" },
+    cellTip = { { "Can make", "Crafts the reagents in your bags allow right now (crafted reagents count only if they are in the bags)." } } }
+  specs = {}
+  if #shop.recipes == 0 then
+    specs[1] = { left = "Nothing queued." }
+    specs[2] = { left = color(GREY, "In Crafts, type a number and press Add.") }
+    return
+  end
+  local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
+  local total, crafts = 0, 0
+  for _, e in ipairs(shop.recipes) do
+    local rid, r = e.id, fav.recipes[e.id]
+    local c = check.recipes[rid]
+    crafts = crafts + e.count
+    if c and c.profit then total = total + e.count * c.profit end
+    local can = r and Core.canMake(fav, rid, bagCount) or 0
+    specs[#specs + 1] = { key = "q:" .. rid, rid = rid,
+      left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
+      cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can), profitText(c and c.profit), profitText(c and c.profit and e.count * c.profit), "" },
+      tip = r and function()
+        local row = res.row(rid)
+        local used = Core.exitOf(row, shop.exits[rid])
+        local t = recipeTip(row, used, res.book, true)
+        t[#t] = color(GREY, "Click: open it in the profession window with " .. e.count .. " filled in, then press Create All.")
+        if c and c.flagged then t[#t + 1] = color(RED, "Under your " .. money(shop.margin) .. " margin at today's prices.") end
+        return t
+      end or nil,
+      onClick = r and function() openRecipe(rid, e.count) end or nil,
+      box = { get = function() return countOf(rid) or 1 end, set = function(n) queueSet(rid, n) end },
+      btn = { text = "x", width = 24, onClick = function() queueRemove(rid); BavvbScanFavRefresh() end } }
+  end
+  specs[#specs + 1] = { left = "" }
+  specs[#specs + 1] = { left = color(GOLD, "Queued") .. color(GREY, "  ·  " .. crafts .. " crafts, expected at today's prices"), cells = { "", "", profitText(total), "" } }
+end
+
+-- ---------- Shopping ----------
+
+local function buildShop(fav, res)
+  local shop = BavvbScanShop()
+  header = nil
+  specs = {}
+  if #shop.recipes == 0 then
+    specs[1] = { left = "The queue is empty: nothing to buy." }
+    return
+  end
+  local list, check = shopping(fav, res)
+  local need = Core.toBuy(list, held)
+  specs[#specs + 1] = { key = "margin", left = "Keep at least" .. color(GREY, "  ·  silver per craft, after the AH cut"),
+    tip = { "Margin", "Each recipe must make at least this much per craft at its exit. Max prices keep it there; a recipe under it shows red in the queue and is named after each /bscan." },
+    box = { get = function() return math.floor(shop.margin / 100) end, set = function(n) shop.margin = math.max(0, math.floor(n or 0)) * 100 end } }
+  local sess = Core.session(check, shop.recipes, shop.margin)
+  specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at today's prices" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
+    cells = { "", "", "", profitText(sess.expected), "" },
+    tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit.", "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
+  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", profitText(sess.floor), "" } }
+  specs[#specs + 1] = { left = "" }
+  specs[#specs + 1] = { left = color(GOLD, "To buy") .. color(GREY, "  ·  goes on the list"),
+    cells = { color(GREY, "Need"), color(GREY, "Held"), color(GREY, "Buy"), color(GREY, "Max price"), "" },
+    cellTip = { nil, { "Held", "In your bags, plus this character's mailbox as it was at your last visit." } } }
+  local buying = 0
+  for _, l in ipairs(need.buy) do
+    local cap = check.caps[l.item]
+    if l.buy > 0 then buying = buying + 1 end
+    specs[#specs + 1] = { left = l.buy > 0 and l.name or color(GREY, l.name .. "  (covered)"), indent = 8,
+      cells = { tostring(l.need), l.held > 0 and tostring(l.held) or color(GREY, "0"), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), cap and money(cap) or color(GREY, "none"), "" },
+      tip = { l.name, { "Bags", tostring(bagCount(l.item)) }, { "Mailbox (last visit)", tostring(mailCount(l.item)) } } }
+  end
+  if #need.buy == 0 then specs[#specs + 1] = { left = color(GREY, "Nothing."), indent = 8 } end
+  if #need.vendor > 0 then
+    specs[#specs + 1] = { left = "" }
+    specs[#specs + 1] = { left = color(GOLD, "From a vendor") .. color(GREY, "  ·  not on the list"), cells = { color(GREY, "Need"), color(GREY, "Held"), color(GREY, "Buy"), "", "" } }
+    for _, l in ipairs(need.vendor) do
+      specs[#specs + 1] = { left = color(GREY, l.name), indent = 8, cells = { tostring(l.need), tostring(l.held), tostring(l.buy), "", "" } }
+    end
+  end
+  return buying
+end
+
+-- Creates (or replaces) the list in Auctionator, through Auctionator's own API, with what is left to buy.
+local function makeList()
+  local fav = BavvbScanFavorites
+  local shop = BavvbScanShop()
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if not api or not api.CreateShoppingList then
+    note = color(RED, "Auctionator isn't loaded: enable it in the AddOns list.")
+  elseif not fav or fav.format ~= "bavvbfav" then
+    note = color(RED, "No recipe file (Favorites.lua): nothing to list.")
+  else
+    local res = prices(fav)
+    local list, check = shopping(fav, res)
+    local need = Core.toBuy(list, held)
+    local terms, capped = {}, 0
+    for _, l in ipairs(need.buy) do
+      if l.buy > 0 then
+        terms[#terms + 1] = Core.searchTermCapped(l.name, l.buy, check.caps[l.item])
+        if check.caps[l.item] then capped = capped + 1 end
+      end
+    end
+    local under = underMargin(check)
+    if #under > 0 and not makeArmed then
+      makeArmed = true
+      C_Timer.After(5, function() makeArmed = nil end)
+      note = color(RED, table.concat(under, ", ") .. " under the margin. Make list again to include anyway.")
+      say(note)
+      BavvbScanFavRefresh()
+      return
+    end
+    makeArmed = nil
+    if #terms == 0 then
+      note = color(GREEN, "Nothing left to buy: you hold everything the queue needs.")
+    else
+      local ok, err = pcall(api.CreateShoppingList, "BavvbScan", shop.name, terms)
+      if ok then
+        note = color(GREEN, 'Made "' .. shop.name .. '" in Auctionator: ' .. #terms .. (#terms == 1 and " item" or " items") .. ", " .. capped .. " with a max price.")
+      else
+        note = color(RED, "Auctionator refused the list: " .. tostring(err))
+      end
+    end
+  end
+  say(note)
+  BavvbScanFavRefresh()
+end
+
+local function clearQueue()
+  if not clearArmed then
+    clearArmed = true
+    C_Timer.After(3, function() clearArmed = nil; BavvbScanFavRefresh() end)
+  else
+    clearArmed = nil
+    BavvbScanShop().recipes = {}
+    note = nil
+  end
+  BavvbScanFavRefresh()
+end
+
+-- ---------- drawing ----------
+
+local function setBar()
+  local bar, t = panel.bar, tab()
+  local shop = BavvbScanShop()
+  local n, crafts = #shop.recipes, 0
+  for _, e in ipairs(shop.recipes) do crafts = crafts + e.count end
+  local function set(b, text, fn, enabled)
+    b:SetText(text)
+    b.onClick = fn
+    if enabled == false then b:Disable() else b:Enable() end
+    b:Show()
+  end
+  local queueText = "Queue: " .. (n == 0 and color(GREY, "empty") or (n .. (n == 1 and " recipe, " or " recipes, ") .. crafts .. " crafts"))
+  if t == "shop" then
+    bar.text:SetText("List name")
+    if not bar.name:HasFocus() then bar.name:SetText(shop.name) end
+    bar.name:Show()
+    set(bar.b1, "Make list", makeList, n > 0)
+    set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0)
+  else
+    bar.name:ClearFocus()
+    bar.name:Hide()
+    bar.text:SetText(queueText)
+    if t == "queue" then
+      set(bar.b1, "Shopping", function() BavvbScanDB.craftTab = "shop"; offset = 0; BavvbScanFavRefresh() end, n > 0)
+      set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0)
+    else
+      bar.b1:Hide()
+      set(bar.b2, "Queue", function() BavvbScanDB.craftTab = "queue"; offset = 0; BavvbScanFavRefresh() end)
+    end
+  end
+end
+
+function BavvbScanFavRefresh()
+  if not panel or not panel:IsShown() then return end
+  local fav = BavvbScanFavorites
+  local t = tab()
+  for _, b in ipairs(panel.tabs) do
+    if b.key == t then b:SetText(color(GOLD, b.label)); b:Disable() else b:SetText(b.label); b:Enable() end
+  end
+  local crafts = t == "crafts"
+  for _, w in ipairs({ panel.search, panel.searchLabel, panel.fProfit, panel.fUnknown }) do if crafts then w:Show() else w:Hide() end end
+  local _, filter = settings()
+  panel.fProfit:SetText(filter.profitable and "Profitable only" or "All profits")
+  panel.fUnknown:SetText(filter.unknown and "Known + unknown" or "Known recipes")
+  setBar()
+  if not fav or fav.format ~= "bavvbfav" then
+    header, specs = nil, { { left = "No recipe file yet. In the shuffle app: File > Link game addon folder, then /reload here." } }
+    panel.title:SetText("Crafting")
+    panel.sub:SetText("")
+    panel.prof:Hide()
+    layout()
+    return
+  end
+  local res = prices(fav)
+  local prof, what
+  if t == "crafts" then prof, what = buildCrafts(fav, res)
+  elseif t == "queue" then buildQueue(fav, res)
+  else buildShop(fav, res) end
+  if t == "crafts" and mode == "alone" and panel.profs and #panel.profs > 1 then
+    panel.prof:SetText((prof or "?") .. "  >")
+    panel.prof.onClick = function()
+      local list, nextP = panel.profs, panel.profs[1]
+      for i, p in ipairs(list) do if p == prof then nextP = list[i % #list + 1] end end
+      BavvbScanDB.craftProf = nextP
+      offset = 0
+      BavvbScanFavRefresh()
+    end
+    panel.prof:Show()
+  else panel.prof:Hide() end
+  layout()
+  panel.title:SetText(t == "crafts" and ("Crafting " .. color(GREY, "· " .. tostring(prof))) or t == "queue" and "Queue" or "Shopping list")
+  -- the last message first (if any), then what the window shows and how fresh its prices and mail counts are
+  local parts = {}
+  if note then parts[1] = note end
+  if what then parts[#parts + 1] = what end
+  if t == "shop" and BavvbScanMailHeld then
+    local _, at, partial = BavvbScanMailHeld(0)
+    parts[#parts + 1] = at and ("mail as of " .. clock(at) .. (partial and " (more mail than shown)" or "")) or "mailbox not seen yet"
+  end
+  parts[#parts + 1] = res.book.scanTime and ("scan " .. clock(res.book.scanTime)) or "no scan on this faction"
+  if res.book.apiTime then parts[#parts + 1] = "hourly " .. clock(res.book.apiTime) end
+  panel.sub:SetText(table.concat(parts, "  ·  "))
+end
+
+-- ---------- showing it ----------
+
+local function dock()
+  local host = ProfessionsFrame or TradeSkillFrame
+  if not host or not host:IsShown() then return end
+  readKnown()
+  local prof = professionName()
+  if prof ~= profession then closedFor = nil; offset = 0 end
+  profession = prof
+  if closedFor and closedFor == prof then return end
+  if mode == "alone" and panel and panel:IsShown() then BavvbScanFavRefresh() return end -- left where Josh put it
+  local p = makePanel()
+  mode = "profession"
+  p:ClearAllPoints()
+  p:SetPoint("TOPLEFT", host, "TOPRIGHT", 4, 0)
+  p:SetHeight(math.max(360, host:GetHeight()))
+  p:Show()
+  BavvbScanFavRefresh()
+end
+
+local function undock()
+  closedFor = nil
+  if panel and mode == "profession" then panel:Hide() end
+end
+
+-- /bsf (or /bscan fav): on its own, movable; a second /bsf closes it.
+function BavvbScanFavToggle()
+  local p = makePanel()
+  if p:IsShown() and mode == "alone" then p:Hide() return end
+  mode = "alone"
+  p:ClearAllPoints()
+  local pos = BavvbScanDB.favPos
+  if pos then p:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2]) else p:SetPoint("CENTER") end
+  p:SetHeight(H)
+  p:Show()
+  BavvbScanFavRefresh()
+end
+
+-- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID).
+local function crafted(spellID)
+  local shop = BavvbScanDB and BavvbScanDB.shop
+  if not shop or not shop.recipes then return end
+  for i, e in ipairs(shop.recipes) do
+    if e.id == spellID then
+      e.count = e.count - 1
+      if e.count <= 0 then
+        table.remove(shop.recipes, i)
+        local r = BavvbScanFavorites and BavvbScanFavorites.recipes and BavvbScanFavorites.recipes[spellID]
+        say((r and r.name or "Recipe " .. spellID) .. ": queue done.")
+      end
+      BavvbScanFavRefresh()
+      return
+    end
+  end
+end
+
+local f = CreateFrame("Frame")
+local hooked, pending, bagsPending = false, false, false
+f:SetScript("OnEvent", function(_, event, a, b, c)
+  if event == "ADDON_LOADED" then
+    if not hooked and ProfessionsFrame then
+      hooked = true
+      ProfessionsFrame:HookScript("OnShow", function() C_Timer.After(0, dock) end)
+      ProfessionsFrame:HookScript("OnHide", undock)
+    end
+  elseif event == "TRADE_SKILL_CLOSE" then
+    undock()
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    if a == "player" and type(c) == "number" then crafted(c) end
+  elseif event == "BAG_UPDATE_DELAYED" then
+    -- held counts and "can make" follow the bags (at most twice a second)
+    if panel and panel:IsShown() and tab() ~= "crafts" and not bagsPending then
+      bagsPending = true
+      C_Timer.After(0.5, function() bagsPending = false; BavvbScanFavRefresh() end)
+    end
+  elseif not pending then -- the window opened or switched profession: wait for its info to settle
+    pending = true
+    C_Timer.After(0.1, function() pending = false; dock() end)
+  end
+end)
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "ADDON_LOADED", "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED" }) do
+  pcall(f.RegisterEvent, f, e)
+end
