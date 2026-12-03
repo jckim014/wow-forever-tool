@@ -1283,6 +1283,12 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   the 20:04 UTC snapshot, vs 7 days: Elemental Earth / Fire / Dreamfoil ~+75%, Tears and Black Lotus +30%, flask herbs
   flat. At the 12-09 scoring, read the ranking back against outcomes. Ad-hoc scripts (holdings by bet, price changes)
   were in the scratchpad only.
+2026-12-02 (short session, calls only, no code): two revisions in `investment-calls.md`. Flasks: far fewer classes
+  use them than Josh realised; no longer his #1 category (new rank not set), odds not re-set, **no more buying** (holds
+  what he has, not selling). `shopping-plan.html`: step 3 is now protection + E'kos only; flasks moved to Hold. Dark
+  Rune: may rank higher on its own (players run the weekly quest, not Scholomance; that quest should hit Scholomance
+  ~1 week in 4 unless bugged: in game files, not yet seen in game); odds not set, sheet unchanged. When he re-calls
+  flasks or Dark Rune, add dated lines and update the sheet.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
 Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
 end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
