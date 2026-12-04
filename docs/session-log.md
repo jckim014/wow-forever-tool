@@ -381,3 +381,10 @@ are normal background Node processes; don't stop them).
 2026-12-03 (short session, docs only): CLAUDE.md passed the 150k-character limit (175k). Split: core rules, model, UI,
   leveling, open items and sign off stay in CLAUDE.md (~57k); BavvbScan, collector, Forever Market, trade tracker and
   this session log moved to `docs/` (1bca943). Sign off now appends here and checks the size.
+2026-12-03 evening (talk only, no code): Josh asked about AH posting/cancelling in BavvbScan because TSM's cancel
+  sometimes bugs out (he closes the AH, waits, retries). TSM SavedVariables are small (1.4 MB + 2.0 MB AppHelper on
+  1120039#2, ~0.65 MB each on THOROCKTHEBOLD), so stored-data bloat is ruled out. Agreed: try Auctionator's Cancelling
+  tab, keep TSM for posting, build nothing yet. A Post tab (one click per post, floor = craft cost + margin from FavCore,
+  confirm when far under the 7-day price) is the option if posting potions in bulk becomes a chore; if Auctionator's
+  cancel also hangs, suspect the AH server. He posts single epic crafted gear, and potions in bulk soon. The old
+  background session that did the docs split was stopped on his request.
