@@ -108,6 +108,14 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   That header names the faction from the Direction filter (Josh, 2026-11-14): "Horde sales / day*" for Alliance -> Horde,
   "Alliance sales / day*" for Horde -> Alliance, "Sales / day* (where sold)" for Both. Filters remembered per browser; a
   row opens the item in Trends (both factions). First run: 2,716 profitable rows, ~0.9 s, cached per snapshot.
+  **Prices from /bscan** (Josh, 2026-12-04, no switch): per faction the newer of his newest /bscan (same reader and
+  `priceSources` as the Plan) and the latest hourly snapshot gives buy/sell/units/listings; an item missing from a newer
+  scan counts as not listed on that side (no row; the Plan keeps the hourly price instead). Steady stays hourly-only.
+  The hint line names each side's source and age ("Alliance: your scan … · Horde: hourly data …"). The tab checks
+  `/api/price-sources` every minute while open and visible and reloads only when a source changed (scroll and search
+  cursor kept); a Refresh button checks at once. Cache key includes the scan times. Josh lists his transfers at the
+  Horde buy price (2026-12-04); the listing price never changes the cost (always buy / 0.85), only snipe exposure and
+  how much gold rides back; he declined a "Transfer at" (buy / 0.85) column.
 - **Cycles tab** (step 7, 2026-11-13; code name "timing" in files, ids and API; calculation `market/timing.mjs`, tested on synthetic series; `/api/timing?days=&width=`;
   `public/timing.js`). Named "Cycles" (Josh, after "Patterns" (sounds like crafting recipes), "Timing" and "Flips"). Per item and faction (111, 114),
   cheapest15 over the window (7 / 14 / 30 / custom days, default 14): local calendar days with the item priced in 12+

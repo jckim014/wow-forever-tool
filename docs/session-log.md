@@ -398,3 +398,11 @@ are normal background Node processes; don't stop them).
   70%) vs the 11-29 report's ~15k/day ceiling, so likely a dip, not a collapse; Dark Rune (Scholomance only) is the
   exposed item. Recorded in data/private/investment-calls.md (Revisions) and crate-analysis/README.txt (facts). Odds
   not re-set. After 12-09: look for crate-item new supply falling vs the controls.
+2026-12-04 (Faction tab): Josh is flipping Horde -> Alliance (knifed 200g to Horde, items back via Blackwater listed
+  at the Horde buy price). Explained Profit / unit (sell x 0.95 - buy / 0.85): the 15% Blackwater cut is refilled per
+  unit; the first knife (the Horde float, ~30g on 200g) is a one-off, not in the figure. Shown: the transfer listing
+  price never changes the cost (always buy / 0.85); it only sets how much gold returns with the item and what a sniper
+  could make (buy / 0.85 = the item refills the float, no knife; 1c only pays on a final round when no gold is wanted
+  on the far side). Josh stays with the buy price (declined a "Transfer at" column). Built (his yes, no switch): Faction
+  prices from the newer of /bscan and the hourly snapshot per faction; items missing from a newer scan drop out; source
+  line with ages; checks every minute while open (~1 ms a check) + Refresh button. Server restarted for him.

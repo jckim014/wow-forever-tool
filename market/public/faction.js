@@ -1,6 +1,6 @@
 // Faction tab: items cheaper on one faction's AH than the other's, after moving them through Blackwater.
 // Calculation in market/faction.mjs (server); this is the table, its filters and sorting.
-import { moneyHtml, factionHtml, iconHtml } from './shared.js';
+import { moneyHtml, factionHtml, iconHtml, HOUSES } from './shared.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -39,20 +39,50 @@ const COLS = [
 
 export function initFaction(open) { openItem = open; }
 
-export async function showFaction() {
+// Prices per faction: the newer of Josh's /bscan and the latest hourly snapshot (server). While the tab is open it
+// checks every minute whether either changed and reloads only then; Refresh checks at once.
+const visible = () => !document.querySelector('#view-faction')?.hidden;
+let busy = false;
+export async function showFaction(force = false) {
   const box = $('#faction');
+  if (busy) return;
+  busy = true;
   if (!data) box.innerHTML = '<p class="mempty">Comparing Alliance and Horde…</p>';
   try {
-    const status = await (await fetch('/api/status')).json();
-    const want = `${status.latest}:${f.days}`;
-    if (data && loadedFor === want) return;
-    data = await (await fetch(`/api/faction?days=${f.days}`)).json();
-    if (data.error) throw new Error(data.error);
+    const src = await (await fetch('/api/price-sources')).json();
+    const want = `${JSON.stringify(src)}:${f.days}`;
+    if (data && loadedFor === want && !force) return;
+    const next = await (await fetch(`/api/faction?days=${f.days}`)).json();
+    if (next.error) throw new Error(next.error);
+    data = next;
     loadedFor = want;
-    render();
+    render(true);
   } catch (e) {
-    box.innerHTML = `<p class="mempty">Couldn't compare the factions: ${esc(e.message)}</p>`;
+    if (!data) box.innerHTML = `<p class="mempty">Couldn't compare the factions: ${esc(e.message)}</p>`;
+  } finally {
+    busy = false;
   }
+}
+setInterval(() => { if (visible() && document.visibilityState === 'visible') showFaction(); }, 60 * 1000);
+
+const when = (t) => new Date(t * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const ago = (t) => {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60));
+  return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.floor(m / 60)} h ${m % 60} min ago` : `${Math.round(m / 1440)} days ago`;
+};
+function sourcesHtml() {
+  const src = data.sources;
+  if (!src) return `hourly data ${esc(when(data.latest))}`;
+  return HOUSES.map((h) => {
+    const s = src[h.id];
+    if (!s) return '';
+    const t = s.used === 'scan' ? s.scan : s.api;
+    const text = t ? `${s.used === 'scan' ? 'your scan' : 'hourly data'} ${when(t)} (${ago(t)})` : 'no data';
+    const tip = s.used === 'scan'
+      ? `Your /bscan is newer than the latest hourly data (${s.api ? when(s.api) : 'none'}). Items not in the scan count as not listed on ${h.label}.`
+      : `Latest hourly data. ${s.scan ? `Your last ${h.label} scan (${when(s.scan)}) is older.` : `No ${h.label} scan found.`}`;
+    return `<span title="${esc(tip)}">${h.label}: ${esc(text)}</span>`;
+  }).filter(Boolean).join(' · ');
 }
 
 function filtered() {
@@ -77,8 +107,11 @@ function filtered() {
   });
 }
 
-function render() {
+function render(keepScroll = false) {
   const box = $('#faction');
+  // An automatic reload keeps the page where it was and the cursor in the search box.
+  const scroll = keepScroll ? { win: window.scrollY, table: box.querySelector('.mfaction')?.scrollTop ?? 0 } : null;
+  const searching = keepScroll && document.activeElement?.id === 'f-search' ? $('#f-search').selectionStart : null;
   const rows = filtered();
   const shown = rows.slice(0, 500);
   const n = (v) => (v === null || v === undefined ? '<span class="blank">—</span>' : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1));
@@ -99,11 +132,12 @@ function render() {
       <label class="field">Steady <select id="f-steady">${[['0', 'any'], ['50', '50%+'], ['75', '75%+'], ['100', 'always']].map(([v, l]) => `<option value="${v}"${f.steady === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field" title="Snipe-proof transfer: listed on Blackwater at sell × 0.95, profit knifed back to the faction sold on (72.25% of profit)"><input id="f-protect" type="checkbox"${f.protect ? ' checked' : ''}> Protected</label>
       <label class="field" title="Cheap side with 2 or fewer units, or expensive side with 2 or fewer listings"><input id="f-thin" type="checkbox"${f.hideThin ? ' checked' : ''}> Hide thin markets</label>
+      <button id="f-refresh" class="mbtn2" title="Check now for a newer /bscan or hourly snapshot (it also checks every minute while this tab is open)">Refresh</button>
       <span class="count">${rows.length.toLocaleString()} of ${data.rows.filter((r) => profitOf(r) > 0).length.toLocaleString()} profitable${rows.length > shown.length ? `, first ${shown.length} shown` : ''}</span>
     </div>
     <p class="mhint2">Profit per unit = sell × 0.95 − buy ÷ 0.85 (5% AH cut on the sale; 15% Blackwater cut on a transfer listed at the buy price,
-      refilled from the selling side with a Skinning Knife, which loses 15% too; break-even ~24% above buy; deposits left out). Latest snapshot ${esc(new Date(data.latest * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))};
-      Steady and Sales / day over the last ${data.days} day${data.days === 1 ? '' : 's'} (${data.snapshots} hourly snapshots). Click a row to see the item in Price history.<br>
+      refilled from the selling side with a Skinning Knife, which loses 15% too; break-even ~24% above buy; deposits left out).<br>
+      Prices: ${sourcesHtml()}. Steady and Sales / day over the last ${data.days} day${data.days === 1 ? '' : 's'} (${data.snapshots} hourly snapshots). Click a row to see the item in Price history.<br>
       * Sales / day is estimated from hourly listings: it includes some cancellations and misses items bought within the hour. See Method check.</p>
     <div class="mfaction">
       <table class="mtable mft">
@@ -121,6 +155,14 @@ function render() {
         </tr>`).join('')}
       </table>
     </div>`;
+
+  if (scroll) {
+    window.scrollTo(0, scroll.win);
+    const t = box.querySelector('.mfaction');
+    if (t) t.scrollTop = scroll.table;
+  }
+  if (searching !== null) { const s = $('#f-search'); s.focus(); s.setSelectionRange(searching, searching); }
+  $('#f-refresh').addEventListener('click', () => showFaction());
 
   const rerender = () => { save(); render(); };
   const search = $('#f-search');

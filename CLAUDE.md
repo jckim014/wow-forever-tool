@@ -397,7 +397,9 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-04): Shopping tab Total expected cost = whole queue (Need, not Buy; b0986a4, checked in
+**Where we left off** (2026-12-04, later): Forever Market's Faction tab now prices from Josh's /bscan when newer than
+the hourly snapshot (per faction, missing items drop out, source line, per-minute check + Refresh; docs/forever-market.md).
+Josh flips Horde -> Alliance with transfers at the buy price. Earlier the same day: Shopping tab Total expected cost = whole queue (Need, not Buy; b0986a4, checked in
 game). Before that, 2026-12-03: BavvbScan 2.1 crafting window (Craft next, Buy for queue, mailbox reminder, queue
 order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
 and pushed. Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports issues as he

@@ -216,7 +216,12 @@ function faction(daysParam) {
   const lastT = (h) => d.prepare('SELECT max(t) t FROM snapshot_houses WHERE house = ?').get(h).t;
   const latestA = lastT(111), latestH = lastT(114);
   const t = getTsm();
-  const key = `${latestA}:${latestH}:${tsmMtime}`;
+  // Per faction, Josh's newest /bscan replaces the latest hourly snapshot when it is newer (Josh, 2026-12-04). A full
+  // scan without an item means nothing listed: that side has no row (unlike the Plan, which keeps the hourly price).
+  const scans = readScans();
+  const src = priceSources(scans);
+  const scanT = (h) => (src[h].used === 'scan' ? scans[h].t : '');
+  const key = `${latestA}:${latestH}:${tsmMtime}:${scanT(111)}:${scanT(114)}`;
   if (factionCache.get(days)?.key === key) return factionCache.get(days).value;
   const from = Math.max(latestA, latestH) - days * 86400;
   const q = d.prepare('SELECT item, t, lowest, cheapest15, units, listings FROM prices WHERE house = ? AND t >= ?');
@@ -231,6 +236,11 @@ function faction(daysParam) {
       s[h] = r;
       if (r.t === lt) latest[h].set(r.item, r);
     }
+  }
+  for (const h of HOUSES) {
+    if (src[h].used !== 'scan') continue;
+    latest[h] = new Map();
+    for (const [item, v] of scans[h].items) latest[h].set(item, { lowest: v[0], cheapest15: v[2], units: v[3], listings: v[4] });
   }
   // our estimate on the dear side, per day over the same window
   const ours = salesPerDay(from);
@@ -256,7 +266,7 @@ function faction(daysParam) {
     }
   }
   const snapsInWindow = d.prepare('SELECT count(*) n FROM snapshots WHERE t >= ?').get(from).n;
-  const value = { latest: Math.max(latestA, latestH), days, snapshots: snapsInWindow, rows };
+  const value = { latest: Math.max(latestA, latestH), days, snapshots: snapsInWindow, sources: src, rows };
   factionCache.set(days, { key, value });
   return value;
 }
