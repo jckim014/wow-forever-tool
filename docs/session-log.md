@@ -406,3 +406,8 @@ are normal background Node processes; don't stop them).
   on the far side). Josh stays with the buy price (declined a "Transfer at" column). Built (his yes, no switch): Faction
   prices from the newer of /bscan and the hourly snapshot per faction; items missing from a newer scan drop out; source
   line with ages; checks every minute while open (~1 ms a check) + Refresh button. Server restarted for him.
+2026-12-04 (crafting window): Josh asked for all recipes in /bsf, not only learned (Alchemy first). Already there: the
+  "Known recipes" button toggles to "Known + unknown" (it reads like a label); Josh: "perfect, it works". Fixed: the
+  Add box's border art clipped the TSM column (Crafts right margin 92 -> 104, 302c4b9, copied to WoW, checked by Josh).
+  Rosecap showed Wowhead's 3s 80c vendor price in Magenta Dye: pointed him to Prices > Vendor buy > "No vendor sells it"
+  (the app rewrites Favorites.lua; /reload).
