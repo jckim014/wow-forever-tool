@@ -1153,6 +1153,7 @@ local function setBar()
 end
 
 function BavvbScanFavRefresh()
+  if BavvbScanVendorSoon then BavvbScanVendorSoon() end -- the queue may have changed: update Buy for queue
   if not panel or not panel:IsShown() then return end
   local fav = BavvbScanFavorites
   local t = tab()

@@ -157,16 +157,26 @@ local function make()
   button:Hide(); info:Hide()
 end
 
-local f = CreateFrame("Frame")
+-- One refresh shortly, however many triggers arrive meanwhile (only while a merchant is open).
 local pending = false
+local function soon()
+  if pending or not (button and MerchantFrame and MerchantFrame:IsShown()) then return end
+  pending = true
+  C_Timer.After(0.3, function() pending = false; refresh() end)
+end
+BavvbScanVendorSoon = soon -- the crafting window calls this when the queue changes
+
+local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, event)
-  if event == "MERCHANT_SHOW" then make(); refresh()
+  if event == "MERCHANT_SHOW" then
+    make(); refresh()
+    -- On opening, the merchant's item details may not be loaded yet (C_MerchantFrame.GetItemInfo gives nil: seen with
+    -- Crystal Vials, 2026-12-04), so look again a little later as well as when item info arrives.
+    C_Timer.After(1, refresh)
+    C_Timer.After(3, refresh)
   elseif event == "MERCHANT_CLOSED" then busy = nil; if button then button:Hide(); info:Hide() end
-  elseif button and MerchantFrame and MerchantFrame:IsShown() and not pending then -- stock or bags changed
-    pending = true
-    C_Timer.After(0.3, function() pending = false; refresh() end)
-  end
+  else soon() end -- stock, bags or item info changed
 end)
-for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "MERCHANT_UPDATE", "BAG_UPDATE_DELAYED" }) do
+for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "MERCHANT_UPDATE", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED" }) do
   pcall(f.RegisterEvent, f, e)
 end

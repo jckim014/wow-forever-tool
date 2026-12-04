@@ -402,7 +402,7 @@ the hourly snapshot (per faction, missing items drop out, source line, per-minut
 Josh flips Horde -> Alliance with transfers at the buy price. Earlier the same day: Shopping tab Total expected cost = whole queue (Need, not Buy; b0986a4, checked in
 game). Before that, 2026-12-03: BavvbScan 2.1 crafting window (Craft next, Buy for queue, mailbox reminder, queue
 order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
-and pushed. Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports issues as he
+and pushed. Buy for queue: bundled items confirmed (20 Crystal Vials exact) and the button now appears after a short delay / follows queue changes (2026-12-04). Josh reports issues as he
 finds them. He now has an Alchemy crafter (51 recipes known on 12-04). The WoW folder still holds the unused FavPanel.lua (not in the toc;
 delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the size limit (see Layout). Evening:
 AH posting/cancelling in BavvbScan discussed, **not built**: TSM's cancel sometimes hangs (close, wait, retry); Josh
