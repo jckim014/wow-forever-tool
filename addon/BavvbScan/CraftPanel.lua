@@ -1235,7 +1235,7 @@ local function dock()
   local p = makePanel()
   mode = "profession"
   p:ClearAllPoints()
-  p:SetPoint("TOPLEFT", host, "TOPRIGHT", 4, 0)
+  p:SetPoint("TOPLEFT", host, "TOPRIGHT", 52, 0) -- clear of the profession tabs on the window's right edge
   p:SetHeight(math.max(360, host:GetHeight()))
   p:Show()
   BavvbScanFavRefresh()
