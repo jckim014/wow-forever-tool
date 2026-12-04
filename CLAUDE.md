@@ -32,7 +32,7 @@ tools/auctionator_to_imports.py reference implementation of the Auctionator read
 tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until the app reaches parity
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua);
-                                merchant Buy for queue (VendorBuy.lua)
+                                merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)
@@ -402,7 +402,7 @@ the hourly snapshot (per faction, missing items drop out, source line, per-minut
 Josh flips Horde -> Alliance with transfers at the buy price. Earlier the same day: Shopping tab Total expected cost = whole queue (Need, not Buy; b0986a4, checked in
 game). Before that, 2026-12-03: BavvbScan 2.1 crafting window (Craft next, Buy for queue, mailbox reminder, queue
 order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
-and pushed. Buy for queue: bundled items confirmed (20 Crystal Vials exact) and the button now appears after a short delay / follows queue changes (2026-12-04). Josh reports issues as he
+and pushed. Buy for queue: bundled items confirmed (20 Crystal Vials exact) and the button now appears after a short delay / follows queue changes (2026-12-04). BavvbScan 2.2 (same day): skip chosen NPC dialogue windows (Gossip.lua, checkbox on the window, Shift shows it), checked in game. Josh reports issues as he
 finds them. He now has an Alchemy crafter (51 recipes known on 12-04). The WoW folder still holds the unused FavPanel.lua (not in the toc;
 delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the size limit (see Layout). Evening:
 AH posting/cancelling in BavvbScan discussed, **not built**: TSM's cancel sometimes hangs (close, wait, retry); Josh

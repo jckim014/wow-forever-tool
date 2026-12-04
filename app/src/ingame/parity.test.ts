@@ -683,6 +683,89 @@ describe('VendorBuy.lua: Buy for queue at a merchant', () => {
   })
 })
 
+describe('Gossip.lua: skip a chosen NPC dialogue window', () => {
+  it('remembers the ticked option, picks it next time, not with Shift or a quest, forgets on untick', () => {
+    const GOSSIP = readFileSync(resolve(ROOT, 'addon/BavvbScan/Gossip.lua'), 'utf8')
+    const out = runLua([WOW_STUBS, `
+      BavvbScanDB = {}
+      local printed = {}
+      print = function(s) printed[#printed + 1] = BAVVB_PLAIN(s) end
+      BAVVB_PRINTED = printed
+      function strsplit(sep, s) local o = {} for p in (s .. sep):gmatch("(.-)%" .. sep) do o[#o + 1] = p end return table.unpack(o) end
+      function hooksecurefunc(t, k, fn) local orig = t[k] t[k] = function(...) local r = orig(...) fn(...) return r end end
+      BAVVB_NPC = "Creature-0-1-2-3-4401-99"
+      UnitGUID = function(u) if u == "npc" then return BAVVB_NPC end return "Player-1-ABC" end
+      UnitName = function() return "Vial Seller" end
+      IsShiftKeyDown = function() return BAVVB_SHIFT end
+      BAVVB_PICKED = {}
+      BAVVB_QUESTS = 0
+      C_GossipInfo = {
+        GetOptions = function() return { { gossipOptionID = 77, name = "Let me browse your goods.", orderIndex = 0 }, { gossipOptionID = 78, name = "Train me.", orderIndex = 1 } } end,
+        SelectOption = function(id) BAVVB_PICKED[#BAVVB_PICKED + 1] = id end,
+        SelectOptionByIndex = function(i) BAVVB_PICKED[#BAVVB_PICKED + 1] = "index " .. i end,
+        GetNumAvailableQuests = function() return BAVVB_QUESTS end,
+        GetActiveQuests = function() return {} end,
+      }
+      GossipFrame = CreateFrame("Frame", "GossipFrame")
+      local cf = CreateFrame
+      CreateFrame = function(kind, ...)
+        local f = cf(kind, ...)
+        if kind == "CheckButton" then rawset(f, "SetChecked", function(self, v) self.checked = v and true or false end); rawset(f, "GetChecked", function(self) return self.checked end) end
+        if kind == "CheckButton" then BAVVB_BOX = f end
+        return f
+      end
+    `, GOSSIP], `
+      local r = {}
+      BAVVB_EVENT("GOSSIP_SHOW")                       -- first visit: window shows, nothing picked
+      r.first = { #BAVVB_PICKED, BAVVB_BOX.checked }
+      BAVVB_BOX.checked = true                          -- tick, then click "browse" (Blizzard's window: by position)
+      C_GossipInfo.SelectOptionByIndex(0)
+      BAVVB_EVENT("GOSSIP_CLOSED")
+      r.saved = BavvbScanDB.gossip[4401]
+      BAVVB_T = BAVVB_T + 10
+      BAVVB_PICKED = {}
+      BAVVB_EVENT("GOSSIP_SHOW")                       -- next visit: picked at once
+      r.auto = BAVVB_PICKED[1]
+      BAVVB_EVENT("GOSSIP_SHOW")                       -- same conversation again within 3 s: not again
+      r.again = #BAVVB_PICKED
+      BAVVB_EVENT("MERCHANT_SHOW")                     -- the shop opened; close it and talk again at once: picked
+      BAVVB_EVENT("GOSSIP_SHOW")
+      r.quick = #BAVVB_PICKED
+      BAVVB_PICKED = { 77 }
+      BAVVB_T = BAVVB_T + 10
+      BAVVB_SHIFT = true
+      BAVVB_EVENT("GOSSIP_SHOW")                       -- Shift: window shows, box ticked
+      r.shift = { #BAVVB_PICKED, BAVVB_BOX.checked }
+      BAVVB_SHIFT = false
+      BAVVB_T = BAVVB_T + 10
+      BAVVB_QUESTS = 1
+      BAVVB_EVENT("GOSSIP_SHOW")                       -- a quest to pick up: window shows
+      r.quest = #BAVVB_PICKED
+      BAVVB_QUESTS = 0
+      BAVVB_BOX.checked = false                         -- untick
+      BAVVB_BOX.scripts.OnClick(BAVVB_BOX)
+      r.after = BavvbScanDB.gossip[4401] == nil
+      BAVVB_NPC = "Player-1-XYZ"                        -- a player: never
+      BAVVB_EVENT("GOSSIP_SHOW")
+      r.player = BAVVB_BOX.checked
+      BavvbScanGossipList()
+      r.printed = BAVVB_PRINTED
+      return r`)
+    expect(out.first).toEqual([0, false])
+    expect(out.saved).toEqual({ npc: 'Vial Seller', option: 'Let me browse your goods.', id: 77 })
+    expect(out.auto).toBe(77)
+    expect(out.again).toBe(1)
+    expect(out.quick).toBe(2)
+    expect(out.shift).toEqual([1, true])
+    expect(out.quest).toBe(1)
+    expect(out.after).toBe(true)
+    expect(out.player).toBe(false)
+    expect(out.printed[0]).toMatch(/Vial Seller: next time, straight to "Let me browse your goods\."/)
+    expect(out.printed[1]).toMatch(/Vial Seller: the window shows again/)
+    expect(out.printed[2]).toMatch(/no NPCs skip/)
+  })
+})
+
 describe('FavCore: sold/day, can make, to buy', () => {
   it('reads sold/day, counts crafts in hand, takes what is held off the list', () => {
     const got = runLua([CORE, favLua0()], `
