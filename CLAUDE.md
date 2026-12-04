@@ -406,7 +406,7 @@ delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the s
 AH posting/cancelling in BavvbScan discussed, **not built**: TSM's cancel sometimes hangs (close, wait, retry); Josh
 will use Auctionator's Cancelling tab instead (he didn't know it existed) and keep TSM for posting. Revisit a Post tab in
 the crafting window (one click per post, floor = craft cost + margin) only if Auctionator's cancel also hangs (then
-suspect the server) or posting potions in bulk becomes a chore. He posts single epic crafted gear now, potions in bulk soon. **After 12-09 (raid launch): offer to score his investment calls**
+suspect the server) or posting potions in bulk becomes a chore. He posts single epic crafted gear now, potions in bulk soon. **After 12-09 (raid launch): offer to score his investment calls** and check the crate report for a post-launch fall in crate-item supply vs the controls (12-04 talk: the weekly quest alone may keep ~9-13k crates/day; Dark Rune is the exposed one; figures in investment-calls.md and the crate README)
 (`data/private/investment-calls.md`).
 
 Shuffle app: Favorites and API prices shipped and live. Josh uses them with real scans and comes back with

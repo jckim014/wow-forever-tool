@@ -391,3 +391,10 @@ are normal background Node processes; don't stop them).
 2026-12-03 late / 12-04 (short): BavvbScan Shopping tab's Total expected cost now sums Need (the whole queue's
   reagents, whatever is held) instead of Buy (still to buy); the max-price hover figure follows. Josh checked it in game
   (b0986a4); CraftPanel.lua copied to the WoW folder.
+2026-12-04 (talk only, no code): Josh's addendum to the mana/crate thesis: earlier versions let Reals buy tier gear
+  (lasting Real farming); Forever doesn't, so crate flow may fall after launch and every crate item may be less
+  suppressed. Then: the weekly quest (random dungeon) is a partial replacement; a crate costs 5 Reals, a run's bosses
+  give ~15 (3 crates), ~30,000 Alliance 60s (replaces ~6,000). Sum: ~12.9k crates/day if all do the weekly (~9k at
+  70%) vs the 11-29 report's ~15k/day ceiling, so likely a dip, not a collapse; Dark Rune (Scholomance only) is the
+  exposed item. Recorded in data/private/investment-calls.md (Revisions) and crate-analysis/README.txt (facts). Odds
+  not re-set. After 12-09: look for crate-item new supply falling vs the controls.
