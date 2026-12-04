@@ -1,0 +1,180 @@
+# BavvbScan addon and scan prices
+
+Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary and hard rules stay in CLAUDE.md.
+
+## Prices: BavvbScan and Auctioneer
+
+- **Prices (BavvbScan, the main source since 2026-11-10)**: Josh's own addon (`addon/BavvbScan/`, copied into
+  `F:\World of Warcraft\_forever_\Interface\AddOns\`), built after an Auctioneer update (4.0.3, 2026-11-10) stopped
+  it loading and Josh dropped Auctioneer. At the AH, `/bscan` sends one full-scan request (`C_AuctionHouse.ReplicateItems`),
+  counts the server as answered on REPLICATE_ITEM_LIST_UPDATE or when the replicate count changes from its size at the
+  request, then waits until the count has stopped growing for 15 s (60 s while under 80% of the previous scan's count:
+  on this server auctions arrive in waves and the event can fire on the first); the waiting line shows the live count, reads every listing (GetReplicateItemInfo:
+  count 3, stack buyout 10, item ID 17; listings whose data isn't loaded are retried 5 times, then counted as skipped)
+  and saves `BavvbScanDB.scan = { format "bavvbscan", version 1, realm, faction, time, auctions, listings, bidOnly,
+  skipped, items = { [id] = "count:buyout,..." } }`. Only complete scans are saved (Josh: no partial scans; AH closed
+  or server silent for 5 min (Josh's choice; scans arrive in ~2 min) = an error and the previous scan stays). `lastRequest` in the saved file enforces the
+  15-minute limit across /reload. `/bscan status` shows the last scan and the next allowed time; `/bavvbscan` is an
+  alias. While a scan runs a large panel covers the middle of the screen (75% x 70%; Josh, 2026-11-11: he alt-tabs
+  between accounts and moves by muscle memory on return): amber "AH SCAN RUNNING / Don't move or close the auction
+  house" with the live count, then green "SCAN SAVED" with a Reload button and the ready-check sound, or red "SCAN
+  FAILED" with the reason and the raid-warning sound. Clicks pass through it. `/bscan demo` (`demo fail`) plays it
+  through a fake 12 s scan without contacting the server. A movement-key lock was built and dropped at Josh's request:
+  visual only. 182k auctions = 1.26 MB file (0.23 MB zipped in history). The app reads it with `app/src/prices/bavvbscan.ts` and the
+  same p1/p2/p3 as Auctioneer (`pricesFromUnits` in `auctioneer.ts`); recognised by content, works with Import, Link
+  and price history (summary `source: "BavvbScan"`). Tested against a simulated AH (fengari, scripts outside the
+  repo), then for real 2026-11-10 14:55: 182,071 auctions, 4,870 items, 0 skipped, data in ~2 min, file 1.26 MB,
+  server key "CAMWOW US1 Realm 3 PvE_Alliance". The first /bscan that day got no answer at all (replicate count stayed
+  0 for 10 min; nothing else had requested a scan: Auctionator autoscan and full scan are off, TSM's full scan is
+  Mists-only); the next one 15 min later worked. Likely cause, not proven: the price history shows Auctioneer completed
+  a full scan at 14:10 that day (after the TOC fix, before Josh removed it), possibly < 15 min before that /bscan. If it happens again, the control is Auctionator's Full Scan button
+  (the same request).
+- **Prices (Auctioneer, the main source 2026-11-06 to 11-10, now uninstalled; the reader stays)**: Auctioneer's `Auc-ScanData.lua` holds every listing of
+  the last full scan per realm/faction (`app/src/prices/auctioneer.ts`; listing fields from Auc-Advanced
+  `CoreConst.lua`: COUNT 11, BUYOUT 17 = whole stack, ITEMID 23). Per item ID, over listings with a buyout, per unit:
+  p1 = lowest buyout, p2 = median weighted by units, p3 = average of the cheapest 15% of units (at least one unit).
+  **Wall cutoff for p3** (Josh, 2026-11-14, chose 5x after seeing 3x / 5x / 10x on live data): units priced over 5x
+  the *anchor* are left out first, and p3 is the cheapest 15% of the units kept. Anchor = the price reached by the
+  cheapest 5% of all units (not the lowest listing: Stonescale Eel had 1 bait unit at 21c under ~1,900 at 1s 64c).
+  Why: Raw Longjaw Mud Snapper on Horde had 8,616 of 10,280 units at 22s, so 15% of all units reached past the 555
+  units at 10c and p3 read 2s 18c; with the cutoff 10c. Changes ~35-42 items per faction by >10%. p1, p2, units and
+  listings are unchanged. Same code in `auctioneer.ts` (`ANCHOR_SHARE`, `WALL_CUTOFF`) and `collector/syncLib.mjs`
+  (`collectorSummary.test.ts` keeps them equal), so it applies to every scan reader, API summaries and Forever Market.
+  Bid-only listings are left out. Only the latest scan is kept (no history yet; Auctioneer's Stat modules were empty
+  after the first scan). Josh's file: `F:\World of Warcraft\_forever_\WTF\Account\1120039#2\SavedVariables\Auc-ScanData.lua`
+  (account folder 1120039#2, not THOROCKTHEBOLD); first scan copied to `data/private/auctioneer-2026-11-06/`, which
+  `auctioneer.test.ts` checks against the figures shown to Josh. Import and Link accept either addon's file (or a zip
+  of one), recognised by content; Settings labels the three columns for the source of the current prices.
+  Local addon patch (2026-11-06, outside the repo): the Forever build of Auctioneer gave up on its GetAll scan after
+  30 s (`Auc-Advanced/CoreScan.lua` line 470, `retailScanTimeout`) while the server took longer (confirmed: 110,860
+  replicate items arrived after the timeout). Raised to 120. Second patch (same evening): the scan frame registered for REPLICATE_ITEM_LIST_UPDATE only when created and unregistered after the first reply, so every scan after the first in a session (login or /reload) timed out at 0; it now registers on every scan, and at the 120 s timeout, if auctions are still arriving it keeps waiting in 15 s steps (up to 10 min) and processes them only once the count stops growing (a 16:54 scan was saved with 51,159 of ~130,000 when it processed at 120 s); "server sent 0 auctions" if none came. Original kept as `CoreScan.lua.orig`. An addon update
+  undoes it: if scans "time out at 0 auctions" again, check that line first.
+  **Price history** (Josh, 2026-11-06; storage only, prices still come from the latest import): File > Keep price
+  history in a folder (Chrome/Edge directory handle in IndexedDB, `app/src/history/`). Every imported Auctioneer scan
+  is saved there as two files named by the scan's own time (local) and server key, e.g.
+  `2026-11-06_0025_CAMWOWUS1Realm3PvE_Alliance.zip` (the whole Auc-ScanData.lua, ~2.3 MB) and `.json` (per item ID:
+  lowest, median, cheapest15, units, listings; ~65 KB; written last, so it marks a complete scan; one item per line).
+  A scan already stored is skipped. Scans imported while the folder can't be written wait in memory for that visit
+  ("Allow saving" in the toolbar). Josh's folder: `data/private/price-history/` (git-ignored). Auctioneer overwrites
+  its file on each scan, so a scan is only kept if the app reads it before the next one. Auctionator imports are not
+  archived.
+
+## In-game crafting window and favorites panel
+
+- **In-game crafting window** (Josh, 2026-12-03; BavvbScan 2.0, `addon/BavvbScan/CraftPanel.lua` + `MailStock.lua`;
+  replaced FavPanel.lua, whose notes below stay for FavCore, the export and the shopping-list rules, all reused).
+  Why: Josh is starting an Alchemy crafter and wanted TSM's crafting flow (most profitable crafts, large queues,
+  buying) with BavvbScan prices; the old panel's inline breakdown rows were hard for him to read. Plan approved
+  2026-12-03 (`~/.claude/plans/proud-shimmying-sphinx-of-8acd91c6-c084-4811-9153-505c116b93bb.md`). His decisions:
+  crafting = Blizzard's Create (the addon never crafts: a click selects the recipe via `C_TradeSkillUI.OpenRecipe`
+  and fills `ProfessionsFrame.CraftingPage.CreateMultipleInputBox`; ToS-clean); held stock = the crafter's bags +
+  mailbox only (no bank, no alts); recipes = the ones the character knows, plus in-game stars (start empty; web-app
+  favorites no longer feed the game). Favorites.lua now carries **all 2,029 recipes** (~710 KB; Josh agreed to drop
+  the planned per-profession setting since the known filter narrows it). Window 640 wide, docks right of the profession
+  window, `/bsf` alone (profession switch at the top; docked 52 px right of the profession window, clear of its side tabs), virtualised rows + own scroll bar (no templates beyond
+  UIPanelButtonTemplate / InputBoxTemplate / UIPanelCloseButton). Tabs: **Crafts** (star, name, exit (click
+  switches; shared with the queue), cost, profit, /day ours, TSM; recipes named "Transmute..." left out (Josh,
+  2026-12-03; the "N known" count still includes them); header click sorts, default profit high first,
+  blanks last; filters search / Profitable only / Known recipes; hover = breakdown tooltip with aligned columns and
+  sold/day; click = open in Blizzard's window (known only); box + Add queues), **Queue** (`BavvbScanDB.shop.recipes`,
+  can make from bags, profit each / total, count box, x; UNIT_SPELLCAST_SUCCEEDED for "player" with spellID = recipe
+  ID takes one off, "queue done" at 0; click = open with the amount), **Shopping** (margin, Session, To buy with
+  Need / Held / Buy / Max price via `Core.toBuy`; vendor items apart; Make list sends only Buy > 0, with caps).
+  Known recipes: `C_TradeSkillUI.GetAllRecipeIDs` + `GetRecipeInfo(id).learned` on each window open, saved in
+  `BavvbScanDB.known[GUID][profession] = { at, learned, matched, ids }`; if none match our IDs (recipe ID = Wowhead
+  spell ID, unverified on Forever) every recipe is shown with a red note. Mail: `MailStock.lua` snapshots the inbox
+  per GUID at each visit (`BavvbScanDB.mailStock`; not after closing), "mail as of" under the title. Rows are cached
+  until the scan, hourly file, recipe file or faction changes (fengari on Josh's data: re-sort 5-10x faster than a
+  full recost). Saved: `stars`, `known`, `mailStock`, `craftSort`, `craftFilter`, `craftTab`, `craftProf`, `favPos`.
+  FavCore gained `sold`, `canMake`, `toBuy`. Tests: parity.test.ts "CraftPanel.lua runs" (known filter, ID mismatch,
+  stars, sort, tooltip, click, queue count-down, mail snapshot, held subtraction, Make list terms) and a real-data
+  smoke test over all nine professions. Josh checked docking, hover, click-to-open, the queue, Shopping and Make list in game (2026-12-03;
+  the first Crafts click after opening didn't jump once, fine after reopening: watch).
+  **Craft next** (BavvbScan 2.1, Josh, 2026-12-03, reversing "the addon never crafts" with his yes; TSM's Craft Next
+  is the precedent): a wide button at the top of the Queue tab. One press = one `C_TradeSkillUI.CraftRecipe(rid, n)`
+  (exists on Forever, checked by Josh) for the first queued recipe of the open profession that he knows and the bags
+  allow, n = min(queued, can make) ("x3 of 5"); nothing chains by itself. Greyed while the order runs (`busy`: cleared
+  by the last UNIT_SPELLCAST_SUCCEEDED, INTERRUPTED/FAILED, TRADE_SKILL_CLOSE, or 10 s with no craft and no cast).
+  When nothing can be made, the button says why; if bags + mail would do, "Reagents in your mailbox: X xN" (Josh: mail
+  he hadn't picked up stalled a session; he chose this over a Shopping "Pick up from mail" section and a mailbox
+  take-button, both offered). Craft next and the reminder checked in game by Josh (2026-12-03).
+  **Buy for queue** (`VendorBuy.lua`, 2.1, Josh's yes 2026-12-03): at a merchant, a button under MerchantFrame buys the
+  queue's "From a vendor" Buy amounts this merchant sells (`BavvbScanVendorNeeds` in CraftPanel.lua, plan in
+  `BavvbScanVendorPlan`, tested). Bundled items: whole bundles, one `BuyMerchantItem(index)` per bundle (quantity
+  semantics differ by client); single items in chunks of GetMerchantItemMaxStack; limited stock = what's there; not
+  enough gold = nothing bought; currency items skipped; hover lists items and prices; the button sits below the
+  Merchant/Buyback tabs (MerchantFrameTab1). Josh checked it in game (22 Rune Thread, exact); bundled items not yet seen.
+  **Total expected cost** (Shopping tab, under Session; Josh, 2026-12-03, checked in game): Buy x today's reagent price
+  for the AH lines + Buy x vendor price; hover = AH / vendor split and the total at every max price.
+  **Later 2026-12-03 (Josh checked all in game)**: Queue rows have ^ / v arrows to set the craft order (Craft next
+  takes the first craftable); Shopping columns are Need / Bags / Mail / Buy / Max price, reagent name green when the
+  bags hold the need, red when not (Josh: he kept missing mail pickups); Crafts columns are Exit / AH / Profit / /day /
+  TSM (AH = the product's price used, per unit, before the cut, sortable; replaced Cost: three money columns were
+  "too visually messy"); cost stays in the row hover, and hovering the AH price shows Cost (per unit when a craft
+  makes several) and the price's source and time. Josh had the "Price used" / "Lowest listed" lines removed from it.
+- **In-game favorites panel** (Josh, 2026-11-23; BavvbScan 1.3; replaced 2026-12-03 by the crafting window above): the Favorites tab's recipes in game, priced from the
+  character's own /bscan the moment it finishes (no /reload), the hourly API prices filling gaps. Three parts:
+  (1) the app writes `Interface\AddOns\BavvbScan\Favorites.lua` (`app/src/ingame/`: `buildExport` / `exportLua`,
+  File > Link game addon folder, handle in IndexedDB `addonDir`, rewritten by itself whenever favorites, custom or
+  vendor prices, Allow crafting, Use chains, settings or the DE table change, never for price imports; status bar
+  "Game: favorites sent ..."): favorite groups, their recipes and every reagent chain they reach, settings already
+  applied (vendor buy only if that setting is on, Allow crafting x profession toggle, loop breaks from the app),
+  DE band per product; no prices. (2) ApiPrices.lua from the sync (see Collector). (3) `addon/BavvbScan/FavCore.lua`
+  (pure Lua: the app's price rule incl. newer-wins between scan and API, intermediates, exits, best exit, cost
+  breakdown; scan prices via the same p1/p2/p3 + wall cutoff) and `FavPanel.lua` (UI). The scan counts only on the
+  faction it was taken on; the API side follows the character's faction (111/114), not Settings' API house.
+  Panel: docks to the right of `ProfessionsFrame` (the Forever client uses the retail profession window; profession
+  from C_TradeSkillUI.GetBaseProfessionInfo) when that profession has favorites, showing only those; the close button
+  hides it until that window opens again; `/bsf` (or `/bscan fav`) opens it alone (all professions, draggable, position saved in
+  BavvbScanDB.favPos; again to close). Rows: name, the exit the recipe is judged on (2026-11-26, Josh: it was unclear which exit was used; `Core.exitOf`, shared with the shopping list: the one picked in `shop.exits`, else Disenchant when possible, else the best; click the exit word to switch, both screens follow; hover names it and the best exit if different), the product's AH listing price (per unit, before the cut; 2026-11-26) and the profit at that exit in brackets (tooltip: cost and every exit, the used one marked); click elsewhere = breakdown (exits line marks the used exit with a gold >, best with *):
+  each reagent with source (craft / vendor / custom; scan = blank), price each and total, a crafted reagent's
+  ingredients under it, then the exits. A grey ° marks an hourly API price (hover says why). Josh's choices
+  (2026-11-23): font 13, no buy-instead / craft (off) lines, price each column, times like 6:48 PM. Groups fold (kept
+  in BavvbScanDB.favFolded). **Tests**: `app/src/ingame/parity.test.ts` runs FavCore.lua in fengari (devDependency)
+  next to compute() + recipeDetail() and requires the same numbers (made-up case always; Josh's save file, scan and
+  ApiPrices.lua when present: 15 favorites, 68 lines matched), plus FavPanel.lua under stand-ins for WoW's frame API.
+  Josh checked it in game ("working pretty well", then "looks great").
+  **Shopping list** (BavvbScan 1.4, Josh, 2026-11-24): each breakdown ends with "Shopping list · crafts [1] [Add]"
+  (default 1, any number; Add again adds to the count); a bar at the bottom ("Shopping list: N recipes", Show, Clear
+  with a 3 s "Sure?"); Show = the list view (recipes with count box and x; To buy = `Core.shopping` in FavCore.lua,
+  the web app's Shopping view with default ticks: merged, a crafted reagent replaced by its ingredients for
+  ceil(need / made) crafts, one level; From a vendor = left off), list name box (default "BavvbScan"), Make list =
+  `Auctionator.API.v1.CreateShoppingList("BavvbScan", name, terms)` (replaces a same-name list; Josh chose direct
+  creation over a paste string). Saved in `BavvbScanDB.shop = { name, recipes = { {id, count} } }`, per account, not
+  synced with the web app. Favorites.lua now sends vendor buy prices always and `settings.useVendorBuy` (FavCore
+  prices with them only when it isn't false), so vendor items stay off the list either way. parity.test.ts checks the
+  list string against `auctionatorImport(shopLines(...))` on every favorite. Josh checked it in game ("working great").
+  **Profit check and max prices** (BavvbScan 1.5, Josh, 2026-11-24, for crafting to disenchant): list view has "Keep at
+  least [10] silver per craft" (`shop.margin`, copper, default `Core.DEFAULT_MARGIN` 1000; after the AH cut, which the
+  exit values already include). Each recipe is judged on one exit: `shop.exits[id]` (click the recipe in the list view:
+  Vendor -> Disenchant -> AH, only exits that apply; kept per recipe), else Disenchant when the product can be
+  disenchanted, else the best exit; profit per craft = the model's. Under the margin = red, bar "N under margin", Make
+  list holds back once (second click within 5 s goes ahead), chat names it after each /bscan (`BavvbScanShopCheck`).
+  Max price per AH item (`Core.checkList`): factor = (exit value - margin - vendor reagents) / AH reagents at today's
+  prices (reagents as the list buys them, per one craft, unrounded), cap = price x factor, the lowest over recipes;
+  same % headroom for every reagent (so paying every cap still keeps the margin; Josh asked and accepted that it
+  doesn't move room between reagents). Recipes under the margin or unpriced set no caps. Caps go in Auctionator's max
+  price field (field 10, gold: `Core.searchTermCapped`). Tested in parity.test.ts against the rule re-done from the
+  app's prices (margins 0 / 1s / 10s). `/bsf` = the panel (Josh; `/bscan fav` still works). Josh checked in game.
+  **Session line** (list view, 2026-11-24, checked in game and committed 2026-11-25): "Session" = expected profit of the
+  whole list at today's prices (crafts x profit per craft, each recipe on its exit; unpriced recipes left out and
+  counted) and "At least, paying every max price" (each capped recipe then keeps exactly the margin; `Core.session`,
+  tested in parity.test.ts).
+  Favorites.lua and ApiPrices.lua are generated
+  and not in the repo: copying the repo's addon folder over the WoW copy leaves them alone.
+
+## Addon upkeep and copy log
+
+- Addon upkeep: the copy in `F:\World of Warcraft\_forever_\Interface\AddOns\BavvbScan\` is refreshed by hand after
+  any change to `addon/BavvbScan/` (a `/reload` loads it, even new files and .toc changes:
+  Josh, 2026-11-14; no restart needed).
+  Copied 2026-12-03 with 2.1 (toc, CraftPanel.lua, new VendorBuy.lua; CraftPanel.lua again in the evening, = 7f1a318, and late evening, = f495b53) and 2.0 (crafting window: toc, BavvbScan.lua, FavCore.lua, MailStock.lua, CraftPanel.lua; Favorites.lua written by hand); 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
+  as 10 matching scenarios / 31 checks on BavvbScanSalesCore with a CreateFrame stub) lived in the scratchpad and is
+  gone; rebuild it the same way before changing Sales.lua. To check the page on Josh's real files without a browser:
+  a throwaway script in app/src/trades running readMailLog + mergeLogs + plan via `npx vite-node` (delete after). `.gitignore` ignores `*.lua` (SavedVariables copies) with an
+  exception `!addon/**/*.lua`. Addon logic tests: a fengari harness with a simulated AH (11 scenarios: scans, failures, combat, the panel's states,
+  the demo) lived in the session scratchpad and is gone; rebuild it (npm fengari, mock C_AuctionHouse/C_Timer/frames) if the addon changes.
+- Auctioneer history (removed 2026-11-10; its reader stays for old scans): its Forever build needed local patches to
+  CoreScan.lua for the scan timeout (gone with the uninstall); scans took ~4 min because of Auctioneer's own storing;
+  `/reload` cleared its 15-minute guard; tooltip errors in `!Swatter.lua` were harmless noise.
+

@@ -1,0 +1,380 @@
+# Session log
+
+Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Dated entries, oldest first; CLAUDE.md keeps "Where we left off".
+
+All ten steps are done and live (last: 7b3bbc4, 2026-10-23). Next phase: Josh uses the app and comes back with bugs
+and iterations. Same way of working: show what will change (screenshots for UI), one change set, his check, one
+commit; push only when he says.
+
+2026-11-05: new Wowhead pages parsed (First Aid page left at 2026-10-22 on purpose), exit switch and BoP shipped and
+live (2e081d8).
+2026-11-06: Auctioneer import with default column 3 (122f61b) and price history (4768e3a), live.
+2026-11-11: BavvbScan scan panel + `/bscan demo` (8e94b11); Tailoring page re-saved ("Tailoring - Skill - WoW
+  Forever.html"): 13 recipes changed (lower skill, bags need one more bolt), 36 items' vendor sell price about halved
+  (Filigreed set, Slippers/Cord/Gloves sets), 12eae5d, live.
+2026-11-12: Favorites view (see UI), 571aae3, live. Josh checked screenshots and the design ("looks good") before
+  the commit; not yet used on the live site with his own save file.
+2026-11-12/13: Collector (Blizzard API auction history, cloud + PC sync, price database on F:), API prices in the
+  shuffle app, and Forever Market steps 1-6 (names, Trends, TSM region sales, our sale-rate estimate + Method check,
+  Faction tab), last 428747b, all pushed. Market is local only (not on GitHub Pages).
+
+2026-11-10: Auctioneer 4.0.3 stopped loading (new hard dependency on LoadOnDemand Enchantrix); Josh uninstalled it
+and BavvbScan replaced it (see Prices; 40e29a5, c1323de, live). "Sign off" phrase and checklist added.
+Same evening: Shopping view (Auctionator shopping-list import for chosen recipes; see UI), f82eec8, live; Josh
+checked it on the live site ("looks good").
+
+2026-11-13 (evening session): NA PvP houses identified (110/113, see Collector > Houses; background data only, Josh's
+  apps stay on PvE). Method check reads only the "r@Normal@" TSM section (a116e34). Forever Market redesign: light
+  theme with coin / faction / quality colours, Wowhead item icons, Open Sans, a kept Light | Dark (Wowhead) switch,
+  grey tab underline, sales as three tiles (f7bd332, b79dd57; see Forever Market > Look). Josh: "this looks perfect".
+  All pushed except the final CLAUDE.md commits.
+2026-11-14 (short session): Faction tab's sales header now names the destination faction (see Faction tab). Josh had
+  asked for destination-side sales; it already was, the old "Sales / day*" header just didn't say so.
+  Then the p3 / cheapest15 wall cutoff (see Prices > Auctioneer; 9772f07, pushed and live); all summaries on F: and
+  market.db recomputed. Josh's saved imports keep the old p3 until his next Refresh / import. Older files in
+  data/private/price-history/ keep the old p3 (archive only).
+  Then the Trade tracker (see its section): discussed Google Sheet vs Market tab vs claude.ai page vs GitHub; Josh
+  chose a separate GitHub page saving to a file. Built, demoed locally, pushed and live.
+  Later the same day (after real use): batches dropped for per-item stock pools with average cost (sales were too
+  scattered to match to purchases), purchase cards + "Transfer to ..." kept at Josh's request, item Edit panel for
+  typos (8948234, pushed and live).
+  Then (same day): transfer prices typed per unit, and partial transfers from a purchase card (the rest stays on the
+  card) (b2f9f9d, pushed and live; checked in headless Chrome, not yet by Josh). Josh asked how often Market updates:
+  one snapshot an hour (Blizzard ~:22, in Market after the :55 sync, only while the PC is on).
+  Then (same day): Avg buy / Avg sell columns in both item tables, for restock prices (9dfa364), and price each on
+  purchase cards (4d364fe); both pushed and live, checked in headless Chrome, not yet by Josh.
+2026-11-14 (evening, long session): mailbox log for the trade tracker (see Trade tracker > Sales from the mailbox).
+  Josh found typing scattered sales tedious and doesn't trust TSM's records, so BavvbScan 1.1 records auction sales
+  (gold-checked) and purchases (bag-checked) from the mailbox, with a chat report the moment the mailbox
+  closes; the trades page applies them by itself from character roles: purchases -> cards, a Blackwater won mail ->
+  transfer at once, seller's gold matched later, sales while in stock. Commits b05e67d .. f6c2cae, all pushed and
+  live. Found on the way: this client never sends MAIL_CLOSED (interaction events used); short names collide ("Xria" x3;
+  GUIDs used). Verified for real: sales and gold checks on Xria Two and Xfaction, and a full Horde -> Alliance
+  Pristine Leather transfer (Jeder's won mail -> transfer on the card, instant). Josh: "leave alone" the ~25c price
+  differences on his three hand-typed transfers of earlier that day.
+
+2026-11-14/15 (late session): BavvbScan's mailbox popup dropped, chat line kept (6a5543d; Josh logs off instead of
+  /reload; copied to the WoW AddOns folder). Josh struggled to find Horde -> Alliance return trades, so: Forever Market
+  Faction tab switch "Send the gold back to Alliance" (ab4c32b) and "Gold sent" with a Skinning Knife in the trade
+  tracker, both directions (e0776ac). All pushed; the trades page is live.
+
+2026-11-15 (short session, talk + one model change): Josh decided to fund Horde with Skinning Knife gold sends
+  (Horde -> Alliance has far more trades; he can't keep Horde stocked from sales). Worked through the cost with him
+  ("100g on Horde, buy 10g, sell 15g -> 2.49g"): only the 15% Blackwater cut leaves the buying side's pool (the
+  transfer listing returns 85%), and refilling it costs 17.6% of the cut. Faction profit is now sell x 0.95 - buy / 0.85
+  in both directions; both gold checkboxes removed (d49517c, b5b004b, pushed). Magnitude on one snapshot: 143 of 2,982
+  rows dropped (all < 2.6% above old break-even, 1.8g total), top 50 by profit 49/50 the same. Considered and not built
+  (Josh agreed it would double up): a per-item "gold cost" share in the trade tracker.
+2026-11-15 (morning session, mailbox fixes): a big mailbox gave ~100 "no gold" warnings. Two addon bugs (see Sales
+  from the mailbox > Matching fixes): gold lumps over the 12-mail window blocked the queue (Xfaction 9:05, 58 mails;
+  Horde Xria 9:13, 29; Jeder 9:14, 10, all old addon), and mails read before their subject loaded waited twice (Xria
+  Two 9:10, 4 sales). BavvbScan 1.2 (d71e0cb) + "Gold arrived: add N sales" on the trades page; Josh used it on all
+  three visits (39 Blackwater sales paired with existing overnight transfers, cuts OK) and added the 4 by hand. Visit
+  lines now go once their records are handled (87653b4). New traders: Xfaction Two (Alliance, account 1120039#2,
+  7aa2c00) and Xfaction Horde (Horde, account THOROCKTHEBOLD, 8a3c5d5); both in TRADERS and the page's KNOWN_ROLES.
+  Xfaction Two had BavvbScan disabled in its AddOns list (found from 91/Xfaction-Two/AddOns.txt; Josh enabled it,
+  nothing was collected before). All pushed and live.
+2026-11-15 (evening session): profession leveling planner (see Leveling planner), built step by step with Josh:
+  data (1248844; Josh re-saved eight profession pages first, Mining left at 11-05; the five hand-removed vendor prices
+  removed again), planner + tests, the Leveling tab with whole-route Auctionator list, sales.json from the sync for
+  Sold / day (93b9b98), then several design rounds on the exit columns (736885d, cdf67f3). All pushed and live.
+  Josh confirmed: starter recipes, vendor value only in Gold, AH recipes only when seen on the AH, no specialisations,
+  1s per craft, crafting intermediates per stretch. Josh's live-site menu was checked by screenshot: BavvbScan.lua
+  linked, auction data folder linked, save file and price history on (an older screenshot with Auc-ScanData.lua
+  linked came from another browser/site).
+
+2026-11-16 (afternoon): Josh retired the trade tracker in practice (cumbersome with several characters; trades
+clearly profitable, no interest in its stats). Replaced by the mail ledger (see Collector): every character records,
+archived hourly on F:. The trades page stays live, unused. Confirmed 2026-11-17: the sync writes "ledger: N new
+entries from 2 account(s)" each run (e.g. 202, 93). Not yet seen for real: the short chat line on a new character.
+
+Where we left off (2026-11-15 evening, signed off): the Leveling tab is live and Josh will use it when he levels a
+profession, coming back with specific questions (he prefers that to working through check lists; see memory).
+2026-11-16 just after midnight: Josh is levelling Leatherworking 85 -> 243 on the route saved in
+`data/private/leveling-route-leatherworking-85-243.md` (rebuilt at the 06:17 UTC snapshot after the live route changed
+under him; he confirmed it). Since 787fc85 the page keeps a route fixed until Re-plan. Nothing
+was checked by him in game yet: the whole-route Auctionator import, Sold / day in his browser (headless Chrome can't
+open F:). The sync writes sales.json by itself every run (confirmed 2026-11-17, ~6,700 items per faction).
+2026-11-16 (short session, talk + one change): snipe protection for cross-faction transfers. Josh is about to move
+well-known high-value items, which bots on Blackwater will snipe at the buy-price listing (he can't beat them on
+speed). Worked out with him: listing the transfer at sell x 0.95 leaves a sniper nothing; the cost is a fixed
+share of profit (keep 85% if the gain stays on the buying faction, 72.25% if knifed back, whatever the gap); a
+listing above 95% adds cut, not protection; a high listing is the same as a cheap one plus a knife send of the
+difference. Built the Faction tab's **Protected** checkbox (72.25%, Josh's choice since he knifes profit back;
+4002f76, pushed; Josh checked it: "everything looks good"). Blackwater deposits go by vendor price (Josh).
+Not built, could matter once he uses it: the trade tracker records the higher transfer price as typed (its totals
+stay right); nothing flags which items bots watch, Josh decides per item.
+2026-11-17 (morning session, fixes): Market looked stale because the PC was off ~2:55-9:30 local; the logon sync
+caught up (one download "terminated" mid-way on a slow just-logged-on network, stored by the next hourly retry).
+Blizzard skipped the 15:17 UTC update (data jumped 14:17 -> 16:25; unrecoverable). Two fixes, both pushed: a snapshot
+stored late now has its sale-estimate pairs redone (ed50683), and the Method check caches each pair on F: (82 s ->
+0.5 s, 2e85119). Josh hasn't yet reported back on the Method check figures themselves (2,892 records now: sales+buys
+detected 60% (867 of 1,435 judged; 803 sales "invisible"), well below the 88% of the 140-record v2 check; the
+~100+ records for a method review now exist: raise it when he next looks at Market).
+2026-11-18 (short session): "snapshot could not be stored" toast after the PC was off ~3:55 am-2:05 pm local; the
+logon sync's first download hit "fetch failed" (10 others stored). Stored by a manual sync, late-snapshot redo
+recalculated 20 pairs, no data lost. Fix: one retry 30 s later before alerting (see Collector > PC side); not yet
+exercised for real (watch for "retrying in 30 s" in sync.log after the next morning backlog).
+2026-11-19 (short session): Leveling planner gained More recipes (opt-in, free) and Working Overtime (+12 points on
+green), see Leveling planner; 431e5a9, pushed and live. Josh is levelling Tailoring and checked it on localhost ("looks
+great as a first pass"). Found on his prices (Alliance, 200-300): the Merchant's Favor sandals/waistcords don't pay
+(14 Golden Pearls at ~1.44g); Wizardweave Robe/Turban save ~30-40g each by replacing Runecloth Shoulders (284-300,
+~139g), but their patterns were only on the Horde AH that day.
+2026-11-20 (short session): Josh started using Cycles and asked how to approach it. Found that most top rows were a
+trend artifact (see Cycles tab: "Held on" fixed to trade in time order, 388cd20). Suggested use: Hide thin + Held on
+75%+, Max gold/day as a ceiling, confirm a row on the Price history heat map (a band at the same hours on most days),
+try one or two items small. Survivors were mostly gathered goods (Vulture Gizzard, Enchanted Leather, cloth, leather,
+Waylaid Crates), bought in the evening and sold the next morning. A broken page script followed (an unescaped
+apostrophe in the new tooltip stopped every tab; 9f68c12): after editing `market/public/*.js`, check each with
+`node --input-type=module --check < file`. Both pushed. Josh hasn't reported back on the fixed list yet.
+2026-11-20 (evening, long session): Josh's raid-consumables speculation (12-09 raid launch: Mount Hyjal, Hyjal Summit,
+Barrow Deeps). Built with him step by step: a demand model (per-raider kits: flasks, elixirs, potions, oils; reagent
+units from the recipes; gold at market.db prices) in `data/private/consumables-calc.mjs`, with all assumptions,
+Forever tooltip facts (durations, Natural flasks only work in those 3 zones, Blasted Lands turn-in recipes) and his
+decisions in `data/private/consumables-plan.md`. Then the Forever Market **Plan tab** (see Forever Market): wallets
+55 / 20 / 15 / 10 (core alchemy, Nature Protection, misc buffs, non-alchemy placeholder), bands, "rows already set
+stay put", Auctionator lists per group (Josh tested the import in game). Commits 8ee6826, 2f3b45b, 7ee7a7c, pushed.
+Baseline to return to: Reset in the Plan tab, `F:\ForeverAuctionData\plan.baseline-2026-11-20.json`, and the
+readable `data/private/plan-baseline-2026-11-20.md`. Josh's budget: 500g = about his daily income, invested daily.
+Also answered: gold to Horde + a pattern back costs ~176.5g for a 150g pattern with a cheap (snipeable) listing,
+~199g listed safely at 150g (15% Blackwater cut each way).
+2026-11-21 (session): several plans on one Plan page (ab3ea6f), and the shuffle app's recipe card links to Forever
+Market (Market ↗ + Sold / day, db9fe0f; Chrome's "Always allow" tick box stopped the script-host prompt). All pushed and
+live; Josh checked both ("works as expected"). Josh said the Plan tab solved his three burdens: tracking, the split
+math and the shopping. He asked for a portfolio view later (see Open items).
+2026-11-21 (evening, analysis only, no code changes): Josh asked for every shuffle on current data (he'd seen "50 gph"
+  claims; his DE tests sold slowly). Scan of all recipes, multi-step and cross-profession, vendor / DE / AH exits, 111 and
+  114, at the 22:25 UTC snapshot. Findings told to Josh: nothing sustains 50 g/h. Craft -> DE pays 0.2-0.5g/craft only
+  in Rare 26-30 and 41-50 bands and loses from ilvl 51 up. DE mat volume is large (strict count: Strange Dust >= 17k/day,
+  Vision 5.4k, Dream 3.4k, Illusion 1.9k; ~6.3k-7.3k g/day of mats per faction; < ~1.5 days of stock), so his slow
+  sales were most likely priced above the floor. The wand loop (2 LME + Simple Wood -> Greater Magic Wand -> DE) is
+  ~+4s/wand, capped ~10g/day/faction by Lesser Astral Essence demand. Buying AH greens/blues under DE value: ~37g/day
+  (A), ~28g (H) of margin in total. Best earners: cooldowns (Mooncloth +46g A / +69g H, Arcanite +28/+31g, Legionite
+  +26/+20g per cooldown); repeatable crafts cap at ~20-185 g/day each (Devilsaur Leggings, Warbear Woolies, Robe of
+  Winter Night, Greater Arcane Elixir (Alliance only), Greater Shadow Protection Potion, reagent bags, Mystic Rugged
+  Armor Kit on Horde). Method notes worth reusing: (1) strict commodity sales bracket from hourly listings (lower = partial
+  stack buys + vanished listings at or below the highest partly-bought price; upper = vanished at or below the cheapest
+  untouched listing; reposts of the same size removed); sales.json's "probable" counts walls being cancelled (one hour
+  showed 4,629 Strange Dust). (2) Wowhead vendor buy prices are wrong for Arcane Crystal (80s) and Fel Crystal (1.2g),
+  both 11-16g on the AH; the scan ignored any vendor price under 1/3 of the AH price. (3) Blizzard's item API has
+  pre-Forever vendor sell prices (Forever lowered crafted gear, e.g. Nightscape Headband 29s vs 45s): use game-data.json
+  for vendor prices; Blizzard static-classic1x-us gives ilvl/class for non-crafted items (static-forever-us only has
+  Forever-only items, IDs > 200000). Scripts, the item ilvl/class cache (4,809 listed greens/blues/epics) and results
+  are in `data/private/shuffle-scan-2026-11-21/` (run with node from that folder after fixing paths: they were written
+  for the scratchpad; common.mjs reads F: and the repo by absolute path). Josh hasn't said whether he wants it as a
+  tool or page.
+2026-11-21/22 (long session): Plan tab gained drag to reorder plans and a ✎ rename button (e9bb28a), Refresh prices
+  from Josh's /bscan when newer than the hourly data (39b1429), then drag for every line within its group and "for"
+  labels (7731ff9). All pushed; Josh used each on localhost (labels: alignment bug found by him and fixed). Talk: his
+  herb positions vs Damaged Undermine Supply Crate drops; he asked for a neutral, repeatable test (confirmation-bias
+  worry), now the crate status report (see Open items; README in data/private/crate-analysis/). Josh's view after it:
+  crate herbs (Icecap, Black Lotus most) likely already pressured; Natural flask herbs (not in crates) favoured. No plan
+  changes made by Claude. Gave him the non-crate herb -> consumables list (from game-data.json recipes).
+2026-11-22 (evening session): Plan tab: a line's gold is typed as a sub-budget, the budget follows (011f285); % of
+  whole column removed, "~" kept in Buys (Josh tried without: it sets Buys apart from Listed), click-in editing for
+  % of parent, Gold and Band (971ce0e). All pushed; Josh checked the gold edit ("works"), click-in checked in headless
+  Chrome on a copy of plan.json, not yet by him. Crate report: rerun gave the same figures (crate page not re-saved,
+  no new full day); added a PRELIMINARY line (main-source test with the 200-opening rule waived) and calibration 2b at
+  Josh's request (he wants results to look at now, not to bend the method). Correction told to him: agreement means
+  a SIMILAR crate share, not necessarily a big one (README "CORRECTION"). Calibration: unrelated items pass <= 2 only
+  3% of the time; the crate items with shuffled yields agree as well as the real ones in 7% (A) / 0% (H) of draws, so
+  supply follows crate drop rates. Current call: crates are a substantial driver (big minority or more), size capped
+  by the ceiling, growth not shown. Josh may open crates and report results by hand (not built yet; README).
+  Later that evening (talk only): Josh's gut-feel allocation reviewed (sound for rough inputs; 1/N research; the
+  splits matter little, correlation and selling speed more; he concentrates on raid demand on purpose, "like an index
+  fund") and his exit approach (see Open items: income drip).
+2026-11-22/23 (late session, analysis and talk; no app code): crate tests run on 6 more houses (110/113 PvP,
+  119/120, 123/124; sale estimate rebuilt from raw into a side file, identical to market.db on 111): the drop-rate
+  fingerprint shows on most houses, Large Brilliant Shard is the ceiling item on 7 of 8 (systematic, so the ceiling
+  understates crates), herb order the same everywhere, no cross-realm growth signal. Josh's own crate openings now
+  counted (7 crates; report 20261123_0828, 68 openings): one extra Essence of Air drop loosened the Alliance fit
+  (shuffled-as-good 2% -> 16%), showing how fragile 2-3-drop yields are. Details in the crate README. Talk: crafting
+  with a material he also speculates on (Guardian Stones): one stone = one decision; when gold, not stones, is the
+  limit, gold wallets are capital budgeting (sized by returns, not labels); physical separation + a target + top-up
+  rule. Josh closed it ("don't worry about guardian stones"). Recipe card Market link: no reagent / Prices-view links.
+2026-11-23 (long session): Forever Market **Portfolio tab** + holdings log (be668b7; Josh: "looks good for now").
+  Lessons: TSM's pendingMail holds unopened mail between his characters (missing it made TSM look incomplete); views
+  on his Plans are descriptive only. A Market server started before new code returns 404 for new APIs (restart it).
+  Then **BavvbScan 1.3 in-game favorites panel** (ffb962c; Josh checked in game: "looks great"), and **sold/day
+  columns** (ours + TSM) on every recipe row (a5b08db; "working now"). All pushed. Analysis for Josh (no code): his 4
+  Leatherworking gear sales Nov 20-23 (mail ledger): 47 sales, 11,424g received, ~2,020g profit vs replacement mat
+  cost at the hour of each sale (~675g/day, 28g/h over the window; sales 4 PM-3 AM, none 8 AM-1 PM; Cured Rugged
+  Hide ~24g each is the big cost). He said that answered it. Sale time = t - (30 - mailDaysLeft) days.
+  Outside the repo: the WoW BavvbScan folder now holds 1.3 plus Favorites.lua (copied by hand from his 4:35 PM save
+  file; the live app's File > Link game addon folder takes over once he links it there) and ApiPrices.lua (sync).
+  Josh has since linked the addon folder on the live site (confirmed 2026-11-23 late); the sync writes ApiPrices.lua
+  on its own (sync.log 02:56 UTC "ApiPrices.lua: Alliance 7035, Horde 6884 items"). Cloud collector runs failed from
+  03:40 to 05:10 UTC (a5b08db; see Collector > cloud run checks out only collector/): the fix 8d9f9a2 was committed at
+  sign off but NOT pushed (the summary wrongly said pushed), so four runs failed and those hours are lost. Pushed
+  05:24 UTC. Lesson: at sign off, check `git status -sb` for "ahead" before saying something is pushed.
+2026-11-23 (late session): Portfolio layout (fa4f2cb, pushed; Josh: "looking really good"): one grey bar per plan
+  with the column labels in it, groups unbanded and indented, no ⓘ marks in the columns (hover instead). Talk: Josh
+  defaults to an even split when topping up; told him even is fine inside the plan weights' error, the case for the
+  weights is that they encode his index-like thesis (even weights add an unchosen bet on small items), close only
+  gaps under half / over double the target, with new gold, never by selling. He's thinking it over. Selling speed is
+  not a concern for him (don't factor it in). Stranglekelp Avg paid: the ledger copies BavvbScan records only at the
+  hourly sync (:55), Portfolio Refresh doesn't; a manual `collector/sync.mjs` run fills it.
+  Checked 2026-11-24 05:42 UTC (Josh got the failure emails): the 05:40 run succeeded and stored
+  snapshot-20261124T052520Z; the 03:40-05:10 failures were all a5b08db. Lost: Blizzard updates ~03:20 and ~04:20 UTC.
+  If a failure email names a run after 05:40 UTC 2026-11-24, it is a new problem.
+2026-11-24 (short session, no code): PC off ~3 AM-1:30 PM local; the logon sync stored the 9 waiting snapshots at
+  1:34 PM, 0 problems (Blizzard's ~15:25 UTC update is missing, refresh moved :25 -> :26 again: a skipped update).
+  The shuffle app then sat on "API: reading…": Chrome's `queryPermission` on the stored auction-folder handle never
+  returned (found with a console step-through; no error, the promise just hung). The saved save-file and linked
+  BavvbScan.lua handles hung the same way ("Loading your edits…" stuck, no "Linked:"; edits fell back to the browser
+  copy, which is safe: newer savedAt wins on reconnect). Fix: File > Change auction data folder (worked); for the
+  others chrome://restart or re-pick (Open save file / Link price file). Josh's outcome on those two not reported.
+2026-11-24 (afternoon session): "the app reads no BavvbScan data, only API". Cause: nothing imported since 00:03
+  (price history and the save file untouched since then) while both accounts' BavvbScan.lua held complete 2:01 / 2:12 PM
+  scans; the stale import loses to newer API data per item, so every price showed API. Same Chrome permission hang as
+  the morning (linked file and save file never re-picked). Told Josh to re-pick both. Then the File menu clean-up (see
+  UI), pushed and live. Josh hasn't reported whether re-linking fixed it.
+2026-11-24 (evening, advice + analysis, no code): Josh is weighing dropping Tailoring (Mooncloth ~12g/day; kept for a
+  vendor-shuffle recipe that may come with the 12-09 raid; ~300g to re-level) for Enchanting to disenchant BoP
+  Leatherworking crafts. Facts from Josh: on Forever disenchanting needs only Enchanting skill 1; he has the BoP LW
+  rare patterns (Skycaller/Defender's/Prowler's/Mender's... lines). BoP = only the crafter can DE, so Enchanting must be
+  on the leatherworker. Priced all 132 BoP LW DE-able recipes with the app's model (his save file, API 22:26 UTC
+  snapshot, col 3; script scratchpad only): profitable only at ilvl 45 -> Small Radiant (+0.27-0.30g A, +0.23 H),
+  ilvl 47 shoulders -> Large Radiant (+0.31-0.34 A, ~0 H), ilvl 30 helms -> Large Glimmering (+0.15-0.21 A, +0.04-0.12
+  H); everything else loses (ilvl 52-55 -1 to -4g). Time isn't the limit; shard demand is (~100-200g/day A, less H,
+  rough). Break-even to switch now vs after the raid: 14 x daily profit > 168 + 300 x p(recipe) (~23g/day at 50%):
+  advised switching if Tailoring is on the leatherworker; watch Radiant shard prices. My 2026-11-21 shuffle scan had
+  missed these recipes. Josh's decision not reported.
+2026-11-24 (late evening session): BavvbScan in-game shopping list, built with Josh step by step (see UI > In-game
+  favorites panel): 1.4 shopping list made in Auctionator directly (e6ea92d, pushed and live: Favorites.lua now always
+  carries vendor buy prices + settings.useVendorBuy), then 1.5 for his crafting-to-disenchant shuffles: margin per
+  craft (10s, his choice of a fixed amount over a %), exit per recipe with a click switch, max prices in Auctionator,
+  warnings, and `/bsf` (0ad9170, committed, NOT pushed). Josh checked both in game ("working great", "everything looks
+  like it's working well"). Then the **Session** line in the list view (expected profit = crafts x profit per craft;
+  "At least" = paying every max price; `Core.session`, tested): built 11-24; Josh checked it in game and it was
+  committed 2026-11-25. Explained to him: caps give every AH reagent the same % headroom
+  (paying every cap keeps the margin; doesn't move room between reagents; scaled from today's cheapest-15% prices, so
+  a reagent oddly cheap/dear in the scan gets a tight/loose cap); the scan and the list are per account, a scan counts
+  only on its own faction, Favorites.lua and ApiPrices.lua are shared. Offered, not taken: actual (after-the-fact)
+  session profit from the mail ledger (needs session start/stop; shards sell over days): Josh chose the expected
+  version. His favorites weren't reaching the game: the Chrome permission hang again (Favorites.lua last written
+  11-23 19:49, save file 11-24 00:04); he re-linked the game addon folder (Favorites.lua rewritten 18:06); the save
+  file was still dated 00:04 at 18:07, re-pick asked, outcome not confirmed (check its date next time).
+2026-11-24 (night session, crate analysis only; files in data/private/crate-analysis, nothing committed there):
+  Josh's 49 more crate openings added (56 of his own; not via the Wowhead client, separate data). His saved Wowhead
+  page was a stale cached copy twice (61 openings); the live page had 116, typed from his screenshots into
+  wowhead-table.json. Report 20261125_0249 (172 openings): agreement 1.38 A, 2b 4%; ceiling 11.6k/day A; growth
+  passes on Alliance but not Horde, so "not shown". Preliminary view told to Josh: crates shape the supply of their
+  goods (high confidence), share size uncertain, crates one strong factor in price falls but not the whole story
+  (Gromsblood flat, Plaguebloom -47%). Notable non-herbs: Devilsaur Leather (-29%, Josh: normally 10g+ at this
+  phase), Winterfall Firewater, Righteous Orb, Essence of Air. Report now has herb price changes and a Notable
+  section; Josh wants Alliance only and minor discrepancies skipped (memory).
+2026-11-25 (long session, talk + Market changes): money psychology (Josh holds ~2,000g liquid, needs 1,000g: a
+  full recraft of his items ties up ~1,000g, and he wants room for snap opportunities; settled on a ~1,000g floor
+  and sweeping the excess into the plans by a standing rule, not daily decisions). Then a portfolio review and his
+  raid-consumables weights, worked out with him: herbs (Blindweed ~50%, Dreamfoil 20, Plaguebloom 15, Wintersbite and
+  Arthas' Tears 7.5 each; Silversage, Gromsblood, Icecap out by his crate/supply rule), flasks (discussed Death Lotus
+  30 / Demonsage 52 / Marefoil 18 given Death Lotus's 40g vendor cap; his plan still showed 25/50/25 at the end, his
+  call). His reasoning, kept in memory (josh-supply-crunch-view): a spike needs demand shock against limited supply,
+  bots favour instances so open-world herbs are supply-limited, crate items need a very strong use; Frenzy vs Major
+  Mana share the potion cooldown on mana-using physical DPS (warriors/rogues a minority), so Dreamfoil + Major Mana
+  hedge Frenzy; low potion use overall is a "disaster case" he doesn't plan for. He bought catch-up lists I built by
+  hand (Auctionator strings with +50% caps) and cleared Alliance Blindweed/Demonsage on the way (don't comment on his
+  market impact: memory). Market changes, all pushed: max price on the Plan's lists (+50%) and the 7-day price for
+  Portfolio Value and list amounts (652cb73); BavvbScan Session line committed after his in-game check (2b86c75);
+  Portfolio % of group with green/red drift (see Portfolio). Rebalancing rule told to him: act only when a line is
+  under half / over double (now coloured); new gold fills gaps, overweights from gains are where to sell first.
+2026-11-26 (short session): /bsf favorites rows now show the product's AH listing price (per unit, before the cut)
+  with the best-exit profit in brackets (f5b6fbe, pushed; FavPanel.lua copied to the WoW folder; Josh: "this is good").
+  First try put it on the breakdown's exits line: "summary line" meant the unopened row. Restate such requests first.
+  Later (same day): /bsf rows now show and switch the exit each recipe is judged on, shared with the shopping list
+  (4e825b2, pushed; FavCore.lua + FavPanel.lua copied to the WoW folder; Josh: "looks good"). He kept the short exit
+  words (DE / AH / Vendor) rather than full names; the best exit, when different, is in the exit word's hover.
+2026-11-28 (short session): Forever Market **Net worth** tab (see Forever Market), built on Josh's choices (own tab,
+  no faction switch, Simone included, rough stretch shown); Josh: "it looks good". First figures: 13,700g now (2,207g
+  gold, 11,493g goods), 8,611g on 11-23. The old Market server returned "not found" for the new API until it was
+  stopped (restart Market after server changes, as noted for Portfolio).
+2026-11-29 (analysis only, no code): house 119 = NA RP Alliance (see Collector > Houses; doc note from earlier that
+  day). Josh asked for a neutral check of sold/day for EZ-Thro Field Transporter: Gadgetzan (260819) and SAF-T
+  Emergency Ripper: Everlook (260820) before levelling an engineer for them. Found the 2-hour-listing blind spot (see
+  Our sale-rate estimate) using his LW sales as benchmark; the transporters are mostly posted 8/24 h, so their figures
+  hold: ~19-26/day Gadgetzan, ~16-19 Everlook (Alliance). Profit/craft at the day's prices: Gadgetzan ~7.5g if Gnomish
+  (crafting the Ultrasafe Transporter, Gnomish-only) or ~4.3g buying it (6-10 listed, ~3/day); Everlook ~0 buying the
+  Dimensional Ripper (Goblin-only), ~2.9g crafting it. Whole-market ceiling ~190g/day vs ~470g/day from his Dawn
+  Armor + Hide of the Wild over the same week; prices sliding (new recipes). Josh: "now I can rest easy" (not going
+  for it). Scripts were in the scratchpad only.
+2026-11-29 (evening, short session): Cycles review on 14 days of data (Alliance, Hide thin, Held on 75%+: 67 rows,
+  mostly evening buy -> morning sell: Vulture Gizzard, Waylaid Crates, Superior/Greater Mana Potion, Thick Leather;
+  Max gold/day sums to ~1,300g but is a ceiling, realistic tens of g/day). Josh found Window / Hours buttons did nothing:
+  each click took 40-60 s server-side with no feedback; fixed (f35d367, pushed; Josh: "seems to have worked").
+  Faction tab still ~11 s after a new snapshot (not looked into; raise only if he notices).
+  Then explained the Price history heat maps (vertical bands = daily cycle; the hour map colours raw prices, unlike
+  Cycles' per-day ratios, so a trend over the range can fake or hide bands: check By day first, compare within a row,
+  use 7 d when trending). Josh: "understood". No code changes.
+2026-11-30 (long session): resist gear in the Plan/Portfolio (TSM-group wallets NR/SR in Speculation, random-suffix
+  pieces held per suffix and valued at cost; see Portfolio tab; 9f02e89, pushed; Josh: "this looks good"). Outside the
+  repo: plan.json got the NR/SR wallets (0%, lines Small; Josh to weight them), portfolio.json `manual` (2 items at 2g);
+  backups `plan.before-resist-2026-11-30.json`, `portfolio.before-manual-2026-11-30.json` on F:. Market server
+  restarted on the new code. Then talk (no code): Josh dropped cross-wallet target weights for an expected-value frame
+  (per bet: chance x win + downside; new gold to the best bets, holdings stay; cheap long shots every session; binaries
+  bought before the raids reveal needs; Hunter book sized by what he'd accept losing). His rules: market absorption is
+  never a constraint; raid consumables don't move in lockstep (supply side per item); protection potions are binary
+  (10x or flat). His dated calls (revisable with dated lines until each bet resolves, then scored) are in
+  `data/private/investment-calls.md`; the one-page shopping sheet is `data/private/shopping-plan.html` (keep its
+  order in step with the calls). Hunter-book loss limit is a blank for him to fill. **After 12-09: offer to score the
+  calls** (calibration of his 60-70% and long-shot calls; inflation ~2x check against items he holds no position in).
+2026-11-30 (late session, talk + analysis, no code): Josh's Greater Mageblood thesis (recipe 3 Blindweed + 2 Arthas'
+  Tears + vial, vendor recipe; every mana user incl. physical DPS, no shared slot, stacks with Greater Cleric's = 3
+  Tears; buyers have paid up to 20g/elixir). New call recorded: Arthas' Tears 90% x 10x, floor 1-2x; Frenzy bear call
+  60-75%. Plan: bring Tears up to equal his Blindweed (2,662 vs 619 held), keep Dreamfoil but add no more; he adjusts
+  the Plan himself. He heard my concern (10x needs ~2g Tears; farm supply response) and disagreed: don't re-raise it.
+  Confirmed (same day, short session): `shopping-plan.html` now has step 2 "Greater Mageblood" (buy Tears up to his
+  Blindweed count; Blindweed listed as the held other half), Dreamfoil stays in Hold with no new buys; the split, Hunter
+  book, Hold and sell-first steps moved to 3-6 (Tears put ahead of the split as his strongest call; offered to move it
+  into the split instead). Undermine Satchel checked (weekly quest, 1,297 openings): < ~4% of Alliance
+  Tears supply, < ~2% Blindweed, worst case (crate README, `crate-analysis/satchel.mjs`).
+2026-12-01 (talk only, no code): 8 days before launch Josh debriefed regret about not having done more (triggered by
+  Discord chatter and consumable prices rising a week early). Recorded in `investment-calls.md` under a new "Hindsight
+  check" section: his all-in pick (flasks), a category ranking with his reasons (1 flasks, 2 Greater Mageblood (he
+  noted the 5-herb recipe compresses how far Tears can rise), 3 mana consumables, 4 protection, 5 cheap misc as regret
+  insurance; Hunter book, E'kos, resist gear unplaced) and his holdings that day (flasks largest, ~1,715g). Prices at
+  the 20:04 UTC snapshot, vs 7 days: Elemental Earth / Fire / Dreamfoil ~+75%, Tears and Black Lotus +30%, flask herbs
+  flat. At the 12-09 scoring, read the ranking back against outcomes. Ad-hoc scripts (holdings by bet, price changes)
+  were in the scratchpad only.
+2026-12-02 (short session, calls only, no code): two revisions in `investment-calls.md`. Flasks: far fewer classes
+  use them than Josh realised; no longer his #1 category (new rank not set), odds not re-set, **no more buying** (holds
+  what he has, not selling). `shopping-plan.html`: step 3 is now protection + E'kos only; flasks moved to Hold. Dark
+  Rune: may rank higher on its own (players run the weekly quest, not Scholomance; that quest should hit Scholomance
+  ~1 week in 4 unless bugged: in game files, not yet seen in game); odds not set, sheet unchanged. When he re-calls
+  flasks or Dark Rune, add dated lines and update the sheet.
+2026-12-03 (late session): the /bsf revamp into a crafting window (see UI > In-game crafting window): 852ae9a (sold/day
+  in ApiPrices.lua, all recipes in Favorites.lua), d90d73a + 6f052c5 (the window; transmutes left out of Crafts).
+2026-12-03 (day session; **where we left off**): BavvbScan 2.1 (456af5e, pushed): Craft next, Buy for queue
+  (VendorBuy.lua), mailbox reminder on the Craft next button. Josh checked in game: docking, hover, click opens the
+  recipe, queue, Craft next (count-down, interrupt), mailbox reminder, Shopping tab and Make list: all working.
+  Later the same day: Buy for queue checked (single items), button moved below the merchant tabs, Total expected cost
+  on Shopping (checked). Evening: queue order arrows, Bags/Mail green/red on Shopping, AH column (Cost moved to the
+  hover) on Crafts, all checked in game and pushed (7f1a318). Late evening: the window docks 52 px right of the
+  profession window (was 4; it covered the profession tabs on the window's right edge), checked in game (f495b53).
+  Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports
+  issues as he finds them. WoW folder holds 2.1 (toc, CraftPanel.lua, VendorBuy.lua copied 2026-12-03); FavPanel.lua is still
+  there but not in the toc (harmless; delete when convenient). He has no Alchemy character yet.
+Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
+Xfaction Bavvb / Jeder on 1.2, Xfaction Two's and Xfaction Horde's first records, a Skinning Knife gold send end to
+end ("1 gold sent", History row, no knife in stock, seller's gold matched later), the Faction tab without the two
+checkboxes (Market restart), a seller's Blackwater gold matched to an item transfer, a wrong-cut flag, a won mail
+emptied across two visits. Josh funds Horde with Skinning Knife sends (Horde Xria lists, Jeder buys). If he later
+wants per-item gold cost in the tracker, the design is: 17.6% of the net gold an item took from the buying side's
+pool (credit for gold it brought), leftover = 17.6% of the float.
+Earlier state (2026-11-13 evening): Forever Market steps 1-7 done; its new look and sales tiles are
+done and checked by Josh. Cycles waits for data (shows "Still collecting" until items have 2 days with 12+ priced
+hours that share hours: first rough results around midday 2026-11-14; amber "rough" until 7 days, ~2026-11-20);
+Faction works now, with Steady and Sales/day firming up as data grows. Next: Josh uses Price history, Faction and
+Cycles on live data and comes back with iterations; he wants to discuss adjusting the Cycles conditions (window,
+stretch length, 12-hour day rule, 2-day minimum, a held-on threshold above break-even) once he has seen results.
+Josh asks ad-hoc price questions about any house (e.g. Swiftthistle 2452 on PvP 2026-11-13: ~9s 40c Alliance 110,
+~8s 30c Horde 113 vs ~2s 50c-3s on his PvE); answer from market.db (`prices`, cheapest15 per hour, local days).
+The sales estimate's confidence was explained to him (Method check: ~96% of his buys, ~half of his sales caught,
+misses = sales near listing end; leans low); rules change only with his yes after ~100+ more records.
+Collection check 2026-11-13: every hourly snapshot stored since the Google timer took over (2026-11-12 17:40 PT);
+one hour lost before it (2026-11-12 15:22 PT, manual-run period); the one failed run was the deliberate test; Google
+skipped one timer start (09:40 PT) at no cost. Check 2026-11-17 (Josh asked): 107 snapshots 11-12 20:22 to 11-17
+08:17 UTC, all 15 houses each hour, every run successful, sync "0 problem(s)", F: 857 GB free. One more hour missing:
+2026-11-13 19:22 UTC; right after it Blizzard's refresh moved from :22 to :17, so likely a skipped Blizzard update
+(unproven, run logs gone); no gaps since. The collector and PC sync run unattended (scheduled sync + name fetch
+are normal background Node processes; don't stop them).
