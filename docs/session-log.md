@@ -388,3 +388,6 @@ are normal background Node processes; don't stop them).
   confirm when far under the 7-day price) is the option if posting potions in bulk becomes a chore; if Auctionator's
   cancel also hangs, suspect the AH server. He posts single epic crafted gear, and potions in bulk soon. The old
   background session that did the docs split was stopped on his request.
+2026-12-03 late / 12-04 (short): BavvbScan Shopping tab's Total expected cost now sums Need (the whole queue's
+  reagents, whatever is held) instead of Buy (still to buy); the max-price hover figure follows. Josh checked it in game
+  (b0986a4); CraftPanel.lua copied to the WoW folder.
