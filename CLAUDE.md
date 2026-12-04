@@ -403,7 +403,7 @@ Josh flips Horde -> Alliance with transfers at the buy price. Earlier the same d
 game). Before that, 2026-12-03: BavvbScan 2.1 crafting window (Craft next, Buy for queue, mailbox reminder, queue
 order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
 and pushed. Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports issues as he
-finds them. He has no Alchemy character yet. The WoW folder still holds the unused FavPanel.lua (not in the toc;
+finds them. He now has an Alchemy crafter (51 recipes known on 12-04). The WoW folder still holds the unused FavPanel.lua (not in the toc;
 delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the size limit (see Layout). Evening:
 AH posting/cancelling in BavvbScan discussed, **not built**: TSM's cancel sometimes hangs (close, wait, retry); Josh
 will use Auctionator's Cancelling tab instead (he didn't know it existed) and keep TSM for posting. Revisit a Post tab in
