@@ -723,6 +723,7 @@ describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
         BAVVB_PROF = prof
         BAVVB_LEARNED = {}
         for id, r in pairs(BavvbScanFavorites.recipes) do if r.profession == prof then BAVVB_LEARNED[id] = true end end
+        BavvbScanDB.craftTab = "crafts" -- the real save may have been left on another tab
         local t0 = os.clock()
         BAVVB_EVENT("TRADE_SKILL_SHOW")
         local first = BAVVB_TEXT()
