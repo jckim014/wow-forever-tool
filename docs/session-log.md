@@ -378,3 +378,6 @@ skipped one timer start (09:40 PT) at no cost. Check 2026-11-17 (Josh asked): 10
 2026-11-13 19:22 UTC; right after it Blizzard's refresh moved from :22 to :17, so likely a skipped Blizzard update
 (unproven, run logs gone); no gaps since. The collector and PC sync run unattended (scheduled sync + name fetch
 are normal background Node processes; don't stop them).
+2026-12-03 (short session, docs only): CLAUDE.md passed the 150k-character limit (175k). Split: core rules, model, UI,
+  leveling, open items and sign off stay in CLAUDE.md (~57k); BavvbScan, collector, Forever Market, trade tracker and
+  this session log moved to `docs/` (1bca943). Sign off now appends here and checks the size.

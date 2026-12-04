@@ -401,7 +401,7 @@ sign off; read it when an old decision or finding matters).
 order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
 and pushed. Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports issues as he
 finds them. He has no Alchemy character yet. The WoW folder still holds the unused FavPanel.lua (not in the toc;
-delete when convenient). **After 12-09 (raid launch): offer to score his investment calls**
+delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the size limit (see Layout). **After 12-09 (raid launch): offer to score his investment calls**
 (`data/private/investment-calls.md`).
 
 Shuffle app: Favorites and API prices shipped and live. Josh uses them with real scans and comes back with
