@@ -304,7 +304,7 @@ local COLUMNS = {
 }
 -- room on the right for a box + buttons (crafts: queue box + Add; queue: count box + up/down + x)
 local ARROWS = 48 -- two 22-wide arrow buttons and their gaps
-local CONTROLS = { crafts = 92, queue = 80 + ARROWS, shop = 0 }
+local CONTROLS = { crafts = 104, queue = 80 + ARROWS, shop = 0 } -- crafts: 12 px clear of the box's left border art (it clipped TSM)
 
 local function setTip(owner, tip)
   if not tip then return end
