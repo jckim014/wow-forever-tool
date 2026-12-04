@@ -1350,7 +1350,8 @@ math and the shopping. He asked for a portfolio view later (see Open items).
   (VendorBuy.lua), mailbox reminder on the Craft next button. Josh checked in game: docking, hover, click opens the
   recipe, queue, Craft next (count-down, interrupt), mailbox reminder, Shopping tab and Make list: all working.
   Later the same day: Buy for queue checked (single items), button moved below the merchant tabs, Total expected cost
-  on Shopping (checked). Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports
+  on Shopping (checked). Evening: queue order arrows, Bags/Mail green/red on Shopping, AH column (Cost moved to the
+  hover) on Crafts, all checked in game and pushed (7f1a318). Still open: the first bundled vendor item (whole bundles, not 5x too many). Josh reports
   issues as he finds them. WoW folder holds 2.1 (toc, CraftPanel.lua, VendorBuy.lua copied 2026-12-03); FavPanel.lua is still
   there but not in the toc (harmless; delete when convenient). He has no Alchemy character yet.
 Unconfirmed from the 11-17 morning (raise only if relevant to what he is doing): a big sales mailbox through BavvbScan 1.2,
@@ -1396,7 +1397,7 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
 - Addon upkeep: the copy in `F:\World of Warcraft\_forever_\Interface\AddOns\BavvbScan\` is refreshed by hand after
   any change to `addon/BavvbScan/` (a `/reload` loads it, even new files and .toc changes:
   Josh, 2026-11-14; no restart needed).
-  Copied 2026-12-03 with 2.1 (toc, CraftPanel.lua, new VendorBuy.lua) and 2.0 (crafting window: toc, BavvbScan.lua, FavCore.lua, MailStock.lua, CraftPanel.lua; Favorites.lua written by hand); 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
+  Copied 2026-12-03 with 2.1 (toc, CraftPanel.lua, new VendorBuy.lua; CraftPanel.lua again in the evening, = 7f1a318) and 2.0 (crafting window: toc, BavvbScan.lua, FavCore.lua, MailStock.lua, CraftPanel.lua; Favorites.lua written by hand); 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
   as 10 matching scenarios / 31 checks on BavvbScanSalesCore with a CreateFrame stub) lived in the scratchpad and is
   gone; rebuild it the same way before changing Sales.lua. To check the page on Josh's real files without a browser:
   a throwaway script in app/src/trades running readMailLog + mergeLogs + plan via `npx vite-node` (delete after). `.gitignore` ignores `*.lua` (SavedVariables copies) with an
