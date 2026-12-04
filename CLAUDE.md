@@ -408,6 +408,10 @@ will use Auctionator's Cancelling tab instead (he didn't know it existed) and ke
 the crafting window (one click per post, floor = craft cost + margin) only if Auctionator's cancel also hangs (then
 suspect the server) or posting potions in bulk becomes a chore. He posts single epic crafted gear now, potions in bulk soon. **After 12-09 (raid launch): offer to score his investment calls** and check the crate report for a post-launch fall in crate-item supply vs the controls (12-04 talk: the weekly quest alone may keep ~9-13k crates/day; Dark Rune is the exposed one; figures in investment-calls.md and the crate README)
 (`data/private/investment-calls.md`).
+**Next session (Josh, 2026-12-04): discuss his exit strategy, broad level only** (he isn't ready for timing or
+numbers, maybe never: don't push them). Start from the 2026-11-22 steering in Open items (income drip, judge against
+the next use of the gold, speed up at a content-patch announcement), the 12-01 category ranking and the 12-02/12-04
+revisions in investment-calls.md; give the frame from his own holdings, not a process.
 
 Shuffle app: Favorites and API prices shipped and live. Josh uses them with real scans and comes back with
 iterations. BavvbScan is the price source for up-to-the-minute prices; its scan panel is in use
