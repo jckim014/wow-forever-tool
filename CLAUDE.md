@@ -866,6 +866,12 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   Merchant/Buyback tabs (MerchantFrameTab1). Josh checked it in game (22 Rune Thread, exact); bundled items not yet seen.
   **Total expected cost** (Shopping tab, under Session; Josh, 2026-12-03, checked in game): Buy x today's reagent price
   for the AH lines + Buy x vendor price; hover = AH / vendor split and the total at every max price.
+  **Later 2026-12-03 (Josh checked all in game)**: Queue rows have ^ / v arrows to set the craft order (Craft next
+  takes the first craftable); Shopping columns are Need / Bags / Mail / Buy / Max price, reagent name green when the
+  bags hold the need, red when not (Josh: he kept missing mail pickups); Crafts columns are Exit / AH / Profit / /day /
+  TSM (AH = the product's price used, per unit, before the cut, sortable; replaced Cost: three money columns were
+  "too visually messy"); cost stays in the row hover, and hovering the AH price shows Cost (per unit when a craft
+  makes several) and the price's source and time. Josh had the "Price used" / "Lowest listed" lines removed from it.
 - **In-game favorites panel** (Josh, 2026-11-23; BavvbScan 1.3; replaced 2026-12-03 by the crafting window above): the Favorites tab's recipes in game, priced from the
   character's own /bscan the moment it finishes (no /reload), the hourly API prices filling gaps. Three parts:
   (1) the app writes `Interface\AddOns\BavvbScan\Favorites.lua` (`app/src/ingame/`: `buildExport` / `exportLua`,

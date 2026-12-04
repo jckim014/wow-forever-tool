@@ -123,6 +123,17 @@ end
 local function queueSet(rid, n)
   for _, e in ipairs(BavvbScanShop().recipes) do if e.id == rid then e.count = clampCount(n or e.count) end end
 end
+-- Moves a queued recipe one place up (-1) or down (+1); Craft next follows this order (Josh, 2026-12-03).
+local function queueMove(rid, d)
+  local list = BavvbScanShop().recipes
+  for i, e in ipairs(list) do
+    if e.id == rid then
+      local j = i + d
+      if list[j] then list[i], list[j] = list[j], list[i] end
+      return
+    end
+  end
+end
 local function queueRemove(rid)
   local shop = BavvbScanShop()
   for i, e in ipairs(shop.recipes) do if e.id == rid then table.remove(shop.recipes, i); return end end
@@ -289,10 +300,11 @@ end
 local COLUMNS = {
   crafts = { { w = 44, j = "LEFT" }, { w = 74 }, { w = 74 }, { w = 40 }, { w = 40 } },
   queue = { { w = 64 }, { w = 74 }, { w = 80 } },
-  shop = { { w = 48 }, { w = 48 }, { w = 48 }, { w = 74 } },
+  shop = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 } },
 }
--- room on the right for a box + button (crafts: queue box + Add; queue: count box + x)
-local CONTROLS = { crafts = 92, queue = 80, shop = 0 }
+-- room on the right for a box + buttons (crafts: queue box + Add; queue: count box + up/down + x)
+local ARROWS = 48 -- two 22-wide arrow buttons and their gaps
+local CONTROLS = { crafts = 92, queue = 80 + ARROWS, shop = 0 }
 
 local function setTip(owner, tip)
   if not tip then return end
@@ -334,7 +346,11 @@ local function makeRow(i, parent)
     b.cells[c] = fs("RIGHT")
     local cb = CreateFrame("Button", nil, b)
     cb:SetAllPoints(b.cells[c])
-    cb:SetScript("OnClick", function(self) local s = self:GetParent().spec; if s and s.cellClick and s.cellClick[c] then s.cellClick[c]() end end)
+    cb:SetScript("OnClick", function(self)
+      local s = self:GetParent().spec
+      if s and s.cellClick and s.cellClick[c] then s.cellClick[c]()
+      elseif s and s.onClick then s.onClick() end -- a cell with only a hover tip clicks like the rest of the row
+    end)
     cb:SetScript("OnEnter", function(self)
       local s = self:GetParent().spec
       self:GetParent().hl:Show()
@@ -428,7 +444,7 @@ local function drawRow(b, s, cols, controls)
       end)
     end
     b.box:ClearAllPoints()
-    b.box:SetPoint("RIGHT", b, "RIGHT", -(s.btn and (s.btn.width or 40) + 6 or 4), 0)
+    b.box:SetPoint("RIGHT", b, "RIGHT", -(s.btn and (s.btn.width or 40) + 6 or 4) - (s.arrows and ARROWS or 0), 0)
     if not b.box:HasFocus() then b.box:SetText(tostring(s.box.get())) end
     b.box:Show()
   elseif b.box then b.box:ClearFocus(); b.box:Hide() end
@@ -447,6 +463,34 @@ local function drawRow(b, s, cols, controls)
     b.btn:SetText(s.btn.text)
     b.btn:Show()
   elseif b.btn then b.btn:Hide() end
+  -- up / down arrows between the box and the button (the queue's order)
+  if s.arrows then
+    if not b.up then
+      for _, k in ipairs({ "up", "down" }) do
+        local a = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+        a:SetSize(22, ROW)
+        a:SetText(k == "up" and "^" or "v")
+        a:SetScript("OnClick", function(self)
+          local spec = self:GetParent().spec
+          local fn = spec and spec.arrows and spec.arrows[k]
+          if fn then fn() end
+        end)
+        a:SetScript("OnEnter", function(self)
+          self:GetParent().hl:Show()
+          setTip(self, { k == "up" and "Move up" or "Move down", "Craft next takes the first recipe from the top that your bags allow." })
+        end)
+        a:SetScript("OnLeave", function(self) self:GetParent().hl:Hide(); GameTooltip:Hide() end)
+        b[k] = a
+      end
+    end
+    local right = -((s.btn and (s.btn.width or 40) or 0) + 4)
+    b.down:ClearAllPoints(); b.down:SetPoint("RIGHT", b, "RIGHT", right, 0)
+    b.up:ClearAllPoints(); b.up:SetPoint("RIGHT", b.down, "LEFT", -2, 0)
+    for _, k in ipairs({ "up", "down" }) do
+      if s.arrows[k] then b[k]:Enable() else b[k]:Disable() end
+      b[k]:Show()
+    end
+  elseif b.up then b.up:Hide(); b.down:Hide() end
   b:Show()
 end
 
@@ -754,6 +798,7 @@ local SORTS = {
   name = function(x) return x.r.name end,
   exit = function(x) return x.used and x.used.name end,
   cost = function(x) return x.r.cheapest end,
+  ah = function(x) return x.r.ahPrice end,
   profit = function(x) return x.used and x.used.profit end,
   ours = function(x) return x.ours end,
   tsm = function(x) return x.tsm end,
@@ -787,6 +832,26 @@ local function sortBy(key)
   end
 end
 
+-- Hover on a Crafts row's AH price: where it came from, how fresh, and the lowest listing in that data (so a severe
+-- undercut shows even when the price used is the cheapest-15% average). Josh, 2026-12-03: a glance before posting.
+local function ahTip(r, book)
+  if not r.ahPrice then return { "AH", "No auction house price for the product." } end
+  local when
+  if r.ahSource == "scan" then when = "your scan " .. (clock(book.scanTime) or "?")
+  elseif r.ahSource == "api" then when = "the hourly data " .. (clock(book.apiTime) or "?")
+  else when = "your custom price" end
+  local t = { "AH price" }
+  -- the cost only (Josh, 2026-12-03: price used / lowest listed lines removed); per unit when a craft makes several,
+  -- so it compares with the AH column
+  if r.cheapest then
+    local made = r.made or 1
+    t[#t + 1] = { made ~= 1 and ("Cost per unit (a craft makes " .. qtyText(made) .. ")") or "Cost",
+      money(r.cheapest / made) }
+  end
+  t[#t + 1] = color(GREY, "From " .. when .. ". Undercuts since then don't show: /bscan again, or check the AH when posting.")
+  return t
+end
+
 local function buildCrafts(fav, res)
   local sort, filter, stars = settings()
   local prof, profs = shownProfession(fav)
@@ -812,10 +877,11 @@ local function buildCrafts(fav, res)
   end
   sortRows(items)
   header = { left = headerCell("name", "Recipe"), star = nil, indent = 18,
-    cells = { headerCell("exit", "Exit"), headerCell("cost", "Cost"), headerCell("profit", "Profit"), headerCell("ours", "/day"), headerCell("tsm", "TSM"), "" },
+    -- AH price instead of Cost (Josh, 2026-12-03: a glance at the posting price; cost is in the row's hover)
+    cells = { headerCell("exit", "Exit"), headerCell("ah", "AH"), headerCell("profit", "Profit"), headerCell("ours", "/day"), headerCell("tsm", "TSM"), "" },
     onClick = sortBy("name"),
-    cellClick = { sortBy("exit"), sortBy("cost"), sortBy("profit"), sortBy("ours"), sortBy("tsm") },
-    cellTip = { nil, nil, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
+    cellClick = { sortBy("exit"), sortBy("ah"), sortBy("profit"), sortBy("ours"), sortBy("tsm") },
+    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
   specs = {}
   local function add(x)
     local rid, r, used = x.r.id, x.r, x.used
@@ -830,9 +896,9 @@ local function buildCrafts(fav, res)
     if q then name = name .. color(GREY, "  (" .. q .. " queued)") end
     specs[#specs + 1] = { key = "c:" .. rid, rid = rid, left = name, star = x.star,
       starClick = function() stars[rid] = not stars[rid] or nil; BavvbScanFavRefresh() end,
-      cells = { color(GREY, used and exitShort(used.name) or "-"), money(r.cheapest), profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
+      cells = { color(GREY, used and exitShort(used.name) or "-"), r.ahPrice and priced(r.ahPrice, r.ahSource) or color(GREY, "-"), profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
       cellClick = { #x.names > 1 and function() cycleExit(rid, x.names, used and used.name) end or nil },
-      cellTip = { exitTip },
+      cellTip = { exitTip, ahTip(r, res.book) },
       tip = function() return recipeTip(r, used, res.book, x.known or not known) end,
       onClick = function() if x.known or not known then openRecipe(rid) end end,
       box = { get = function() return addQty[rid] or 1 end, set = function(n) addQty[rid] = clampCount(n) end },
@@ -877,7 +943,7 @@ local function buildQueue(fav, res)
   end
   local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
   local total, crafts = 0, 0
-  for _, e in ipairs(shop.recipes) do
+  for qi, e in ipairs(shop.recipes) do
     local rid, r = e.id, fav.recipes[e.id]
     local c = check.recipes[rid]
     crafts = crafts + e.count
@@ -896,6 +962,8 @@ local function buildQueue(fav, res)
       end or nil,
       onClick = r and function() openRecipe(rid, e.count) end or nil,
       box = { get = function() return countOf(rid) or 1 end, set = function(n) queueSet(rid, n) end },
+      arrows = { up = qi > 1 and function() queueMove(rid, -1); BavvbScanFavRefresh() end or nil,
+        down = qi < #shop.recipes and function() queueMove(rid, 1); BavvbScanFavRefresh() end or nil },
       btn = { text = "x", width = 24, onClick = function() queueRemove(rid); BavvbScanFavRefresh() end } }
   end
   specs[#specs + 1] = { left = "" }
@@ -919,9 +987,9 @@ local function buildShop(fav, res)
     box = { get = function() return math.floor(shop.margin / 100) end, set = function(n) shop.margin = math.max(0, math.floor(n or 0)) * 100 end } }
   local sess = Core.session(check, shop.recipes, shop.margin)
   specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at today's prices" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
-    cells = { "", "", "", profitText(sess.expected), "" },
+    cells = { "", "", "", "", profitText(sess.expected) },
     tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit.", "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
-  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", profitText(sess.floor), "" } }
+  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", "", profitText(sess.floor) } }
   -- what buying the rest will cost (Josh, 2026-12-03): Buy x today's price on the AH lines, Buy x vendor price
   local ah, vendor, capped, unpriced = 0, 0, 0, 0
   for _, l in ipairs(need.buy) do
@@ -937,28 +1005,43 @@ local function buildShop(fav, res)
     if l.buy > 0 then vendor = vendor + l.buy * ((fav.items[l.item] or {}).vendor or 0) end
   end
   specs[#specs + 1] = { left = color(GOLD, "Total expected cost") .. color(GREY, "  ·  what you still buy, at today's prices" .. (unpriced > 0 and (", " .. unpriced .. " unpriced left out") or "")),
-    cells = { "", "", "", money(ah + vendor), "" },
+    cells = { "", "", "", "", money(ah + vendor) },
     tip = { "Total expected cost", { "Auction house", money(ah) }, { "Vendor", money(vendor) },
       { "At most, paying every max price", money(capped + vendor) },
       color(GREY, "Buy column x today's price (custom, scan or hourly); vendor items at the vendor's price. Bags and mail already taken off.") } }
   specs[#specs + 1] = { left = "" }
+  -- each reagent green once the bags hold all the queue needs, red while any is missing from the bags (Josh,
+  -- 2026-12-03: items left in the mailbox stalled his crafting twice); Mail = units waiting in the mailbox
+  local function reagentName(l)
+    return color(bagCount(l.item) >= l.need and GREEN or RED, l.name)
+  end
+  local function mailCell(l)
+    local m = math.min(mailCount(l.item), l.need)
+    return m > 0 and tostring(m) or color(GREY, "0")
+  end
+  local mailTip = { "Mail", "In this character's mailbox at your last visit: pick it up before crafting." }
   specs[#specs + 1] = { left = color(GOLD, "To buy") .. color(GREY, "  ·  goes on the list"),
-    cells = { color(GREY, "Need"), color(GREY, "Held"), color(GREY, "Buy"), color(GREY, "Max price"), "" },
-    cellTip = { nil, { "Held", "In your bags, plus this character's mailbox as it was at your last visit." } } }
+    cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), color(GREY, "Max price") },
+    cellTip = { nil, nil, mailTip } }
   local buying = 0
   for _, l in ipairs(need.buy) do
     local cap = check.caps[l.item]
     if l.buy > 0 then buying = buying + 1 end
-    specs[#specs + 1] = { left = l.buy > 0 and l.name or color(GREY, l.name .. "  (covered)"), indent = 8,
-      cells = { tostring(l.need), l.held > 0 and tostring(l.held) or color(GREY, "0"), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), cap and money(cap) or color(GREY, "none"), "" },
-      tip = { l.name, { "Bags", tostring(bagCount(l.item)) }, { "Mailbox (last visit)", tostring(mailCount(l.item)) } } }
+    local bags = math.min(bagCount(l.item), l.need)
+    specs[#specs + 1] = { left = reagentName(l), indent = 8,
+      cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), cap and money(cap) or color(GREY, "none") },
+      tip = { l.name, { "Bags", tostring(bagCount(l.item)) }, { "Mailbox (last visit)", tostring(mailCount(l.item)) },
+        color(GREY, "Green: the bags hold all the queue needs. Red: some is still missing from the bags.") } }
   end
   if #need.buy == 0 then specs[#specs + 1] = { left = color(GREY, "Nothing."), indent = 8 } end
   if #need.vendor > 0 then
     specs[#specs + 1] = { left = "" }
-    specs[#specs + 1] = { left = color(GOLD, "From a vendor") .. color(GREY, "  ·  not on the list"), cells = { color(GREY, "Need"), color(GREY, "Held"), color(GREY, "Buy"), "", "" } }
+    specs[#specs + 1] = { left = color(GOLD, "From a vendor") .. color(GREY, "  ·  not on the list"),
+      cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), "" }, cellTip = { nil, nil, mailTip } }
     for _, l in ipairs(need.vendor) do
-      specs[#specs + 1] = { left = color(GREY, l.name), indent = 8, cells = { tostring(l.need), tostring(l.held), tostring(l.buy), "", "" } }
+      local bags = math.min(bagCount(l.item), l.need)
+      specs[#specs + 1] = { left = reagentName(l), indent = 8,
+        cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), "" } }
     end
   end
   return buying
