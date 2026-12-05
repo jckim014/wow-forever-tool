@@ -558,6 +558,7 @@ describe('CraftPanel.lua runs', () => {
       local timers = {}
       C_Timer.After = function(d, fn) if d < 1 then fn() else timers[#timers + 1] = fn end end
       local CAN = { [10] = 0, [12] = 1 }
+      C_Spell = { GetSpellInfo = function(id) return { castTime = ({ [10] = 5000, [12] = 3000 })[id] } end }
       local realCanMake = BavvbScanFavCore.canMake
       BavvbScanFavCore.canMake = function(_, rid) return CAN[rid] or 0 end
       BAVVB_PROF = "Tailoring"
@@ -567,7 +568,8 @@ describe('CraftPanel.lua runs', () => {
       BavvbScanShop().recipes = { { id = 10, count = 4 }, { id = 12, count = 2 } }
       BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
       local P = BavvbScanFavPanel
-      local function state() return { BAVVB_PLAIN(P.craft.text), BAVVB_PLAIN(P.craftInfo.text), P.craft.disabled and "off" or "on" } end
+      local function info() return BAVVB_PLAIN(P.craftInfo.text) .. (P.craftInfo2.shown and (string.char(10) .. BAVVB_PLAIN(P.craftInfo2.text)) or "") end
+      local function state() return { BAVVB_PLAIN(P.craft.text), info(), P.craft.disabled and "off" or "on" } end
       local s = {}
       s.first = state()                                   -- Bag can't be made: Robe, 1 of 2
       P.craft.onClick()
@@ -601,16 +603,46 @@ describe('CraftPanel.lua runs', () => {
       s.crafts = BAVVB_CRAFTS
       s.recipes = BavvbScanDB.shop.recipes
       return s`)
-    expect(out.first).toEqual(['Craft next: Robe x1 of 2', '1 more in queue', 'on'])
-    expect(out.busy).toEqual(['Crafting Robe... 1 left', '', 'off'])
-    expect(out.none).toEqual(['Not enough reagents in your bags: see Shopping', '', 'off'])
-    expect(out.mail).toEqual(['Reagents in your mailbox: Bolt x8', '', 'off'])
-    expect(out.bag).toEqual(['Craft next: Bag x4', '1 more in queue', 'on'])
+    // cast times: Bag (10) 5 s, Robe (12) 3 s; queue Bag x4 + Robe x2 = 26 s
+    expect(out.first).toEqual(['Craft next: Robe x1 of 2', 'Next batch: 0:03\nWhole queue: 0:26 · 2 recipes', 'on'])
+    expect(out.busy).toEqual(['Crafting Robe... 1 left', 'This batch: 0:03 left\nWhole queue: 0:26 · 2 recipes', 'off'])
+    expect(out.none).toEqual(['Not enough reagents in your bags: see Shopping', 'Whole queue: 0:23 · 2 recipes', 'off'])
+    expect(out.mail).toEqual(['Reagents in your mailbox: Bolt x8', 'Whole queue: 0:06 · 1 recipe', 'off'])
+    expect(out.bag).toEqual(['Craft next: Bag x4', 'Next batch: 0:20\nWhole queue: 0:23 · 2 recipes', 'on'])
     expect(out.failed[2]).toBe('on')
     expect(out.stale[2]).toBe('on')
-    expect(out.other).toEqual(['Nothing queued for Alchemy', '', 'off'])
+    expect(out.other).toEqual(['Nothing queued for Alchemy', 'Whole queue: 0:06 · 1 recipe', 'off'])
     expect(out.crafts).toEqual([[12, 1], [10, 4], [10, 4]])
     expect(out.recipes).toEqual([{ id: 12, count: 2 }])
+  })
+
+  it('crafting time: measured gap between crafts replaces the cast time; the batch counts down with the cast', () => {
+    const out = runLua(load, `
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end
+      BavvbScanFavCore.canMake = function() return 9 end
+      C_Spell = { GetSpellInfo = function() return { castTime = 3000 } end }
+      BAVVB_CAST = nil
+      UnitCastingInfo = function() if BAVVB_CAST then return "Robe", "", 0, 0, BAVVB_CAST * 1000, true, 1, 12 end end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanShop().recipes = { { id = 12, count = 5 } }
+      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
+      local P = BavvbScanFavPanel
+      local s = {}
+      local function info() return BAVVB_PLAIN(P.craftInfo.text) .. (P.craftInfo2.shown and (string.char(10) .. BAVVB_PLAIN(P.craftInfo2.text)) or "") end
+      s.before = info()             -- 5 x 3 s cast time
+      P.craft.onClick()
+      BAVVB_T = BAVVB_T + 3; BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
+      BAVVB_T = BAVVB_T + 4; BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12) -- 4 s apart: measured
+      BAVVB_CAST = BAVVB_T + 2.5                            -- the third craft: 2.5 s to go
+      P.scripts.OnUpdate(P, 1)                              -- the countdown tick
+      s.running = info()
+      return s`)
+    expect(out.before).toBe('Next batch: 0:15\nWhole queue: 0:15 · 1 recipe')
+    // 3 left: 2.5 s on this cast + 2 x 4 s measured = 10.5 s
+    expect(out.running).toBe('This batch: 0:11 left\nWhole queue: 0:11 · 1 recipe')
   })
 })
 

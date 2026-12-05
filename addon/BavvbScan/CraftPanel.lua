@@ -265,6 +265,96 @@ local function nextCraft(fav)
   return nil, "not enough reagents in your bags: see Shopping"
 end
 
+-- ---------- crafting time (Josh, 2026-12-04) ----------
+-- Seconds per craft: the gap measured between finished crafts of a Craft next order (cast + the pause between casts;
+-- kept per recipe for the session), else the recipe's cast time from the game, else nil (unknown).
+local measured = {} -- recipe ID -> { sum, n }
+local function castTime(rid)
+  local ms
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, info = pcall(C_Spell.GetSpellInfo, rid)
+    if ok and type(info) == "table" then ms = info.castTime end
+  end
+  if not ms and GetSpellInfo then
+    local ok, _, _, _, t = pcall(GetSpellInfo, rid)
+    if ok then ms = t end
+  end
+  return (ms and ms > 0) and ms / 1000 or nil
+end
+local function perCraft(rid)
+  local m = measured[rid]
+  if m and m.n > 0 then return m.sum / m.n end
+  return castTime(rid)
+end
+local function duration(secs)
+  secs = math.max(0, math.floor(secs + 0.5))
+  local h, m, s = math.floor(secs / 3600), math.floor(secs / 60) % 60, secs % 60
+  if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+  return string.format("%d:%02d", m, s)
+end
+local nextInfo -- the Craft next candidate at the last refresh (for "Next batch")
+-- Seconds left on the craft being cast now, if it is this recipe (UnitCastingInfo: the spell ID is the 8th value on
+-- Classic clients, the 9th on newer ones).
+local function castLeft(rid)
+  if not UnitCastingInfo then return nil end
+  local _, _, _, _, endMS, trade, _, a8, a9 = UnitCastingInfo("player")
+  if not endMS then return nil end
+  local spell = type(a9) == "number" and a9 or type(a8) == "number" and a8 or nil
+  if spell ~= rid and not (spell == nil and trade) then return nil end
+  return math.max(0, endMS / 1000 - now())
+end
+
+-- The two lines beside Craft next: this batch (counting down while an order runs) and the whole queue; returns the
+-- batch line (or nil) and the queue line.
+local function timeLines()
+  local shop = BavvbScanShop()
+  local batch
+  if busy then
+    local per = perCraft(busy.rid)
+    if per then
+      local c = castLeft(busy.rid)
+      local left = c and (c + (busy.left - 1) * per) or busy.left * per
+      batch = "This batch: " .. duration(left) .. " left"
+    else batch = "This batch: time unknown" end
+  elseif nextInfo then
+    local per = perCraft(nextInfo.rid)
+    batch = "Next batch: " .. (per and duration(nextInfo.n * per) or "time unknown")
+  end
+  local total, unknown = 0, 0
+  for _, e in ipairs(shop.recipes) do
+    local per = perCraft(e.id)
+    if per then
+      if busy and busy.rid == e.id then
+        total = total + (castLeft(e.id) or per) + (e.count - 1) * per
+      else total = total + e.count * per end
+    else unknown = unknown + 1 end
+  end
+  local whole = #shop.recipes == 0 and "Queue empty" or ("Whole queue: "
+    .. (unknown == #shop.recipes and "time unknown" or (duration(total) .. (unknown > 0 and (" + " .. unknown .. " unknown") or "")))
+    .. " · " .. #shop.recipes .. " recipe" .. (#shop.recipes == 1 and "" or "s"))
+  return batch, whole
+end
+
+-- Two lines when there is a batch line, else the queue line alone, centred on the button (one font string is one line
+-- tall: a "\n" in it hid the queue line, Josh 2026-12-04).
+local function showTimes()
+  local a, b = timeLines()
+  local p = panel
+  p.craftInfo:ClearAllPoints()
+  p.craftInfo:SetPoint("RIGHT", p, "RIGHT", -PAD, 0)
+  if a then
+    p.craftInfo:SetPoint("BOTTOMLEFT", p.craft, "RIGHT", 10, 1)
+    p.craftInfo:SetText(a)
+    p.craftInfo2:SetText(b)
+    p.craftInfo2:Show()
+  else
+    p.craftInfo:SetPoint("LEFT", p.craft, "RIGHT", 10, 0)
+    p.craftInfo:SetText(b)
+    p.craftInfo2:SetText("")
+    p.craftInfo2:Hide()
+  end
+end
+
 -- An order that stopped without a word from the game (no craft for 10 s and not casting) frees the button.
 local function staleCheck()
   if busy and now() - busy.at >= 10 and not (UnitCastingInfo and UnitCastingInfo("player")) then
@@ -615,6 +705,19 @@ local function makePanel()
   p.craftInfo:SetPoint("RIGHT", p, "RIGHT", -PAD, 0)
   p.craftInfo:SetJustifyH("LEFT")
   p.craftInfo:SetWordWrap(false)
+  p.craftInfo2 = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  p.craftInfo2:SetPoint("TOPLEFT", p.craft, "RIGHT", 10, -1)
+  p.craftInfo2:SetPoint("RIGHT", p, "RIGHT", -PAD, 0)
+  p.craftInfo2:SetJustifyH("LEFT")
+  p.craftInfo2:SetWordWrap(false)
+  -- the batch countdown: twice a second while the Queue tab shows (only this text, not the list)
+  local tick = 0
+  p:SetScript("OnUpdate", function(_, elapsed)
+    tick = tick + elapsed
+    if tick < 0.5 then return end
+    tick = 0
+    if tab() == "queue" and p.craftInfo:IsShown() and BavvbScanFavorites then showTimes() end
+  end)
   -- column headers (drawn like a row), then the list
   p.header = makeRow(nil, p)
   p.header:SetPoint("TOPLEFT", PAD, -(LIST_TOP - ROW - 2))
@@ -1164,22 +1267,21 @@ function BavvbScanFavRefresh()
   for _, w in ipairs({ panel.search, panel.searchLabel, panel.fProfit, panel.fUnknown }) do if crafts then w:Show() else w:Hide() end end
   if t == "queue" and fav and fav.format == "bavvbfav" then
     local nx, why = nextCraft(fav)
+    nextInfo = (not busy) and nx or nil
     if busy then
       panel.craft:SetText(color(GREY, "Crafting " .. busy.name .. "... " .. busy.left .. " left"))
       panel.craft:Disable()
-      panel.craftInfo:SetText("")
     elseif nx then
       panel.craft:SetText("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or ""))
       panel.craft:Enable()
-      panel.craftInfo:SetText(nx.rest > 0 and (nx.rest .. " more in queue") or "last in queue")
     else
       -- why there's nothing to craft, on the button itself (the space beside it is too narrow for a list of reagents)
       panel.craft:SetText(why:find("|c") and why or color(GREY, (why:gsub("^%l", string.upper))))
       panel.craft:Disable()
-      panel.craftInfo:SetText("")
     end
     panel.craft:Show(); panel.craftInfo:Show()
-  else panel.craft:Hide(); panel.craftInfo:Hide() end
+    showTimes()
+  else panel.craft:Hide(); panel.craftInfo:Hide(); panel.craftInfo2:Hide() end
   local _, filter = settings()
   panel.fProfit:SetText(filter.profitable and "Profitable only" or "All profits")
   panel.fUnknown:SetText(filter.unknown and "Known + unknown" or "Known recipes")
@@ -1264,7 +1366,14 @@ end
 -- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID).
 local function crafted(spellID)
   if busy and busy.rid == spellID then
-    busy.left, busy.at = busy.left - 1, now()
+    local t = now()
+    if busy.lastOk and t - busy.lastOk < 60 then -- the gap since the previous craft of this order
+      local m = measured[spellID] or { sum = 0, n = 0 }
+      m.sum, m.n = m.sum + (t - busy.lastOk), m.n + 1
+      measured[spellID] = m
+    end
+    busy.lastOk = t
+    busy.left, busy.at = busy.left - 1, t
     if busy.left <= 0 then busy = nil else C_Timer.After(11, staleCheck) end
   end
   local shop = BavvbScanDB and BavvbScanDB.shop
