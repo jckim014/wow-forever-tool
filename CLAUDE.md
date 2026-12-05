@@ -397,23 +397,23 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-04, last): /bsf Crafts: TSM column no longer clipped (302c4b9); all recipes = the existing "Known recipes" toggle (Josh confirmed). Rosecap's Wowhead vendor price: Josh marks it "No vendor sells it" in Prices. Before that: Forever Market's Faction tab now prices from Josh's /bscan when newer than
-the hourly snapshot (per faction, missing items drop out, source line, per-minute check + Refresh; docs/forever-market.md).
-Josh flips Horde -> Alliance with transfers at the buy price. Earlier the same day: Shopping tab Total expected cost = whole queue (Need, not Buy; b0986a4, checked in
-game). Before that, 2026-12-03: BavvbScan 2.1 crafting window (Craft next, Buy for queue, mailbox reminder, queue
-order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
-and pushed. Buy for queue: bundled items confirmed (20 Crystal Vials exact) and the button now appears after a short delay / follows queue changes (2026-12-04). BavvbScan 2.2 (same day): skip chosen NPC dialogue windows (Gossip.lua, checkbox on the window, Shift shows it), checked in game. Queue tab: crafting time beside Craft next (this/next batch + whole queue; measured gap per craft). /bsf spike marker: product price >= 1.5x its 7-day price shows amber "!" (ApiPrices.lua week table; display only). Josh reports issues as he
-finds them. He now has an Alchemy crafter (51 recipes known on 12-04). The WoW folder still holds the unused FavPanel.lua (not in the toc;
-delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the size limit (see Layout). Evening:
-AH posting/cancelling in BavvbScan discussed, **not built**: TSM's cancel sometimes hangs (close, wait, retry); Josh
-will use Auctionator's Cancelling tab instead (he didn't know it existed) and keep TSM for posting. Revisit a Post tab in
-the crafting window (one click per post, floor = craft cost + margin) only if Auctionator's cancel also hangs (then
-suspect the server) or posting potions in bulk becomes a chore. He posts single epic crafted gear now, potions in bulk soon. **After 12-09 (raid launch): offer to score his investment calls** and check the crate report for a post-launch fall in crate-item supply vs the controls (12-04 talk: the weekly quest alone may keep ~9-13k crates/day; Dark Rune is the exposed one; figures in investment-calls.md and the crate README)
-(`data/private/investment-calls.md`).
-**Next session (Josh, 2026-12-04): discuss his exit strategy, broad level only** (he isn't ready for timing or
-numbers, maybe never: don't push them). Start from the 2026-11-22 steering in Open items (income drip, judge against
-the next use of the gold, speed up at a content-patch announcement), the 12-01 category ranking and the 12-02/12-04
-revisions in investment-calls.md; give the frame from his own holdings, not a process.
+**Where we left off** (2026-12-04 night, last): long analysis session on Josh's bets before the 12-09 raid launch.
+Decided (recorded in `data/private/investment-calls.md` Revisions, dated 12-04): calls re-stated as chance / good price
+/ fail price (not multiples of what he paid); elementals (Earth, Fire) re-called to 20-25% after Blizzard's ~35% raid HP
+buff (flat-absorb protection potions matter less); **sell half of Earth and Fire** over the next days; **Dreamfoil:
+hold**; pooled new gold **tentatively 40% Tears / 40% Blindweed / 20% Dark Rune** (final split pending from him);
+Dark Rune re-called to 50-60% of the 5g -> 10g path; Small Flame Sac kept; Stranglekelp, Shardtooth, Grave Moss in
+"cold storage"; a process note for the scoring. Findings that matter (prices + stock only; trading = directional):
+Blindweed tight on both realms/factions; Tears and Dark Rune pile up stock at flat prices on his realm but are tight on
+NA PvP (110/113; Tears went from 0.83x to 1.31x PvE in two weeks, Dark Rune ~1.4-1.6x from the start); Major Mana
+follows PvP a few days behind; Dreamfoil ran ahead of its products on his realm, not on PvP. Built the same day:
+Tears watch (scheduled, until 12-12), Net worth "goods at latest prices" tile, /bsf spike marker, crafting time, NPC
+dialogue skip (2.2), Buy for queue fix. A sold/day overcount claim was tested on his TSM records, failed, and its app
+changes were reverted (8254bac). **After 12-09: offer to score his investment calls** (and the crate report for a
+post-launch fall in crate-item supply). The exit-strategy talk happened (income drip from the holdings with least room
+left; judge against the next use of the gold). Earlier 12-03/12-04: BavvbScan 2.1 crafting window, Faction tab from
+/bscan, Shopping Total = whole queue; AH posting/cancelling in BavvbScan not built (Auctionator's Cancelling tab
+instead). He now has an Alchemy crafter. The WoW folder still holds the unused FavPanel.lua (not in the toc).
 
 Shuffle app: Favorites and API prices shipped and live. Josh uses them with real scans and comes back with
 iterations. BavvbScan is the price source for up-to-the-minute prices; its scan panel is in use
@@ -450,6 +450,8 @@ Open items to raise when relevant:
   price beating the flask-herb control (no recipe in game) by 15+ points, listed -20% with price +10%, Tears/Blindweed
   price ratio +15%. v1's sales/"new supply" signals were dropped (trading volume, not consumption). 12-04: no signal. Josh re-set his
   calls in prices that day (investment-calls.md Revisions) and is weighing Tears vs Dreamfoil before 12-09.
+- /bsf spike marker step 2, offered not built (2026-12-04): value products at the lower of today's and the 7-day price
+  (a calculation change; the web app would need it too for parity). Only if the marker alone isn't enough.
 - **Sale estimate** (2026-12-04): an overcount claim (4-10x TSM for herbs) was tested on Josh's TSM records and not
   supported (cancels 13% leak; it undercounts real sales); the warnings/Faction change were reverted. Still: it counts
   speculators' trades, so it is trading volume, not consumption. Details in docs/forever-market.md.

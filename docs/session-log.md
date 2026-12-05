@@ -411,3 +411,19 @@ are normal background Node processes; don't stop them).
   Add box's border art clipped the TSM column (Crafts right margin 92 -> 104, 302c4b9, copied to WoW, checked by Josh).
   Rosecap showed Wowhead's 3s 80c vendor price in Magenta Dye: pointed him to Prices > Vendor buy > "No vendor sells it"
   (the app rewrites Favorites.lua; /reload).
+2026-12-04 (long session): Fixes and features, all checked in game or by Josh and pushed: Buy for queue re-checks
+  after the merchant opens (C_MerchantFrame.GetItemInfo is nil until item data loads; a45b9f7; 20 Crystal Vials exact);
+  BavvbScan 2.2 NPC dialogue skip (Gossip.lua; Blizzard's window selects via SelectOptionByIndex; per-conversation
+  lock; f8a8915); /bsf crafting time (two font strings; efa71ba); Net worth tile for goods at the newest snapshot's
+  prices (7-day price lagged ~2,000g; 5a216ca); /bsf spike marker at 1.5x the 7-day price (ApiPrices.lua week table;
+  47a8077). A test-only fix (in-game test opened on Josh's saved Shopping tab; 040841c).
+  Mistake and correction: I claimed our sold/day ran 4-10x too high for herbs (ratio to TSM, plus partial buys flat)
+  and pushed warnings + a TSM-based Faction filter; the Method check on Josh's TSM records (both accounts, ~9,700
+  records) showed 13% of his visible cancels leak and the estimate undercounts real sales, so it was reverted
+  (8254bac). The Tears watch (data/private/tears-watch, Windows task to 12-12) was rebuilt on price and stock only.
+  Analysis (data/private; details in investment-calls.md): calls re-stated in prices, herb splits within products,
+  flask herbs as a speculation control, an ordinary-goods basket as inflation control (+5-12% in two weeks), the crate
+  report rerun (ceiling ~29k/day Alliance, growth not shown), herb vs product growth (Dreamfoil furthest ahead on PvE;
+  Josh: product margins race to the bottom, so margin level is no signal, growth lag is), NA PvP 110/113 comparison
+  (departures rebuilt for 110/113 into crate-analysis/departures-pvp.db by build_pvp.mjs). Decisions recorded there.
+  Josh asked for independent judgment, not agreement (memory saved).
