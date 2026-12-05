@@ -98,6 +98,14 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   When nothing can be made, the button says why; if bags + mail would do, "Reagents in your mailbox: X xN" (Josh: mail
   he hadn't picked up stalled a session; he chose this over a Shopping "Pick up from mail" section and a mailbox
   take-button, both offered). Craft next and the reminder checked in game by Josh (2026-12-03).
+  **Spike marker** (Josh, 2026-12-04: buyouts lifted product prices far above normal and made recipes look
+  profitable): a product whose AH price used is 1.5x (`FavCore.SPIKE`) its 7-day price or more (`FavCore.week`, from
+  ApiPrices.lua's week table; `FavCore.spike`) shows amber with " !" in the Crafts AH cell (WoW's font has no triangle)
+  and "! " before Profit each in the Queue when the AH exit is used; hovers add the ratio, the 7-day price and the AH
+  profit at the 7-day price. Display only; custom prices never flagged. 125 of 2,023 products flagged on 12-04's
+  Alliance hourly data. Offered, not built: value products at the lower of now and the 7-day price (a calculation
+  change, would need the web app too). Josh checked it in game. Sold/day tips now warn that our estimate runs several
+  times too high for stackable goods.
   **Crafting time** (Josh, 2026-12-04): two lines beside Craft next (`timeLines` / `showTimes`, two font strings: one
   string with a line break hid the second line). Top: "Next batch: m:ss" (the Craft next candidate) or, while an order
   runs, "This batch: m:ss left" = time left on the current cast (UnitCastingInfo; spell ID 8th value on Classic, 9th

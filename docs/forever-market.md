@@ -253,6 +253,11 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   rising week by ~2,000g, 12%): `goodsLatest` = each account's latest holdings at the newest hourly snapshot's
   cheapest15 (`latestOf`, per faction house), an item not listed then at its 7-day price; label "Goods at <time>
   prices (+/- difference)". Display only: the chart, table and Net worth tile stay on the 7-day price.
+- **Sale estimate on stackable goods** (2026-12-04): our sold/day runs 4-10x TSM's region figure for herbs, potions,
+  cloth (cancel-and-repost churn counted as sales; confirmed partial buys didn't grow). The Faction tab's Min sales/day
+  now uses TSM's figure for stackable goods (`stack` per row = any partial buy in the window, i.e. a commodity; ours only
+  when TSM has none), the higher of the two otherwise; the Sales / day tips and item-page tiles say so. Josh chose this
+  over relabelling or leaving it.
 - CSS classes for its own views start with `m` (as the shuffle app's prefixes).
 - **Look** (Josh, 2026-11-13, "fine for now"): light theme with WoW touches. Money in coin colours (`moneyHtml` in
   shared.js: gold/silver/copper parts, padded `5g 04s 00c`), faction names in Alliance blue / Horde red (`factionHtml`),

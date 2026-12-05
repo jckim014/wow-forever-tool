@@ -102,6 +102,8 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   login or /reload. Since 2026-12-03 (852ae9a) each faction also has `sold = { [id] = "ours:tsm" }` (units/day: our
   7-day estimate on that house, TSM region; the same salesDoc the sync writes to sales.json, built once per run) for the
   crafting window; a separate table so older addon copies, which read items as exactly "a:b:c", keep working. ~885 KB.
+  Since 2026-12-04 also `week = { [id] = copper }`: the 7-day price (middle of the hourly cheapest15 over 7 days on that
+  house, >= 24 hourly prices; `weekPrices`, ~1 s per house) for the crafting window's spike marker. ~1.2 MB, ~14 s.
 - **sales.json** (2026-11-15, for the shuffle app's Leveling view): `F:\ForeverAuctionData\sales.json`, format
   `forever-sales` v1 `{at, days: 7, houses: {111|114: {hours, items: {id: units/day}}}}` = Forever Market's estimate
   (certain + probable over the last 7 days, scaled by the snapshot-pair hours). Written by the sync after each

@@ -38,6 +38,7 @@ local DEFAULT_LIST = "BavvbScan"
 local MAX_COUNT = 9999
 
 local GOLD, GREY, GREEN, RED = "ffd100", "8c8c8c", "40ff40", "ff5050"
+local AMBER = "ffa520" -- a product price that is a spike over its 7-day price (FavCore.spike)
 local function color(hex, s) return "|cff" .. hex .. s .. "|r" end
 local function say(msg) print("|cffffd100BavvbScan|r: " .. msg) end
 
@@ -843,7 +844,7 @@ local function recipeTip(r, used, book, knownNow)
   end
   if #r.unpriced > 0 then t[#t + 1] = color(GREY, table.concat(r.unpriced, ", ") .. " unpriced") end
   local ours, tsm = Core.sold(BavvbScanApi, book.faction, r.product)
-  t[#t + 1] = color(GREY, "Sold / day: " .. perDay(ours) .. " here (our estimate, 7 days), " .. perDay(tsm) .. " TSM region")
+  t[#t + 1] = color(GREY, "Sold / day: " .. perDay(ours) .. " here (our estimate, 7 days; several times too high for stackable goods), " .. perDay(tsm) .. " TSM region")
   if anyApi then t[#t + 1] = color(GREY, apiTip(book)) end
   t[#t + 1] = color(GREY, knownNow and "Click: open it in the profession window." or "Not known by this character.")
   return t
@@ -937,7 +938,16 @@ end
 
 -- Hover on a Crafts row's AH price: where it came from, how fresh, and the lowest listing in that data (so a severe
 -- undercut shows even when the price used is the cheapest-15% average). Josh, 2026-12-03: a glance before posting.
-local function ahTip(r, book)
+-- The spike lines for a tooltip (FavCore.spike), or nothing.
+local function spikeLines(t, sp)
+  if not sp then return end
+  t[#t + 1] = { color(AMBER, "Likely a spike"), color(AMBER, string.format("%.1fx", sp.ratio) .. " the 7-day price") }
+  t[#t + 1] = { "7-day price", money(sp.week) }
+  if sp.profit then t[#t + 1] = { "AH profit at the 7-day price", profitText(sp.profit) } end
+  t[#t + 1] = color(GREY, "Someone may have bought out the cheap listings. The 7-day price is the middle of the hourly cheapest 15% over a week.")
+end
+
+local function ahTip(r, book, sp)
   if not r.ahPrice then return { "AH", "No auction house price for the product." } end
   local when
   if r.ahSource == "scan" then when = "your scan " .. (clock(book.scanTime) or "?")
@@ -952,6 +962,7 @@ local function ahTip(r, book)
       money(r.cheapest / made) }
   end
   t[#t + 1] = color(GREY, "From " .. when .. ". Undercuts since then don't show: /bscan again, or check the AH when posting.")
+  spikeLines(t, sp)
   return t
 end
 
@@ -973,7 +984,8 @@ local function buildCrafts(fav, res)
         local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
         if star or not filter.profitable or (used and used.profit and used.profit > 0) then
           local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
-          items[#items + 1] = { r = row, used = used, names = names, ours = ours, tsm = tsm, star = star, known = isKnown }
+          local spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product))
+          items[#items + 1] = { r = row, used = used, names = names, ours = ours, tsm = tsm, star = star, known = isKnown, spike = spike }
         end
       end
     end
@@ -984,7 +996,7 @@ local function buildCrafts(fav, res)
     cells = { headerCell("exit", "Exit"), headerCell("ah", "AH"), headerCell("profit", "Profit"), headerCell("ours", "/day"), headerCell("tsm", "TSM"), "" },
     onClick = sortBy("name"),
     cellClick = { sortBy("exit"), sortBy("ah"), sortBy("profit"), sortBy("ours"), sortBy("tsm") },
-    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
+    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days. For stackable goods (potions, herbs, cloth) it runs several times too high (cancelled and reposted stacks count): use TSM's figure for those." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
   specs = {}
   local function add(x)
     local rid, r, used = x.r.id, x.r, x.used
@@ -999,9 +1011,11 @@ local function buildCrafts(fav, res)
     if q then name = name .. color(GREY, "  (" .. q .. " queued)") end
     specs[#specs + 1] = { key = "c:" .. rid, rid = rid, left = name, star = x.star,
       starClick = function() stars[rid] = not stars[rid] or nil; BavvbScanFavRefresh() end,
-      cells = { color(GREY, used and exitShort(used.name) or "-"), r.ahPrice and priced(r.ahPrice, r.ahSource) or color(GREY, "-"), profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
+      cells = { color(GREY, used and exitShort(used.name) or "-"),
+        r.ahPrice and (x.spike and color(AMBER, money(r.ahPrice) .. " !") or priced(r.ahPrice, r.ahSource)) or color(GREY, "-"),
+        profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
       cellClick = { #x.names > 1 and function() cycleExit(rid, x.names, used and used.name) end or nil },
-      cellTip = { exitTip, ahTip(r, res.book) },
+      cellTip = { exitTip, ahTip(r, res.book, x.spike) },
       tip = function() return recipeTip(r, used, res.book, x.known or not known) end,
       onClick = function() if x.known or not known then openRecipe(rid) end end,
       box = { get = function() return addQty[rid] or 1 end, set = function(n) addQty[rid] = clampCount(n) end },
@@ -1052,15 +1066,20 @@ local function buildQueue(fav, res)
     crafts = crafts + e.count
     if c and c.profit then total = total + e.count * c.profit end
     local can = r and Core.canMake(fav, rid, bagCount) or 0
+    -- the AH exit on a spiked price: the profit is marked (Josh, 2026-12-04)
+    local sp = r and c and c.exit == "AH" and Core.spike(res.row(rid), Core.week(BavvbScanApi, res.faction, r.product)) or nil
+    local each = profitText(c and c.profit)
+    if sp then each = color(AMBER, "! ") .. each end
     specs[#specs + 1] = { key = "q:" .. rid, rid = rid,
       left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
-      cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can), profitText(c and c.profit), profitText(c and c.profit and e.count * c.profit), "" },
+      cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can), each, profitText(c and c.profit and e.count * c.profit), "" },
       tip = r and function()
         local row = res.row(rid)
         local used = Core.exitOf(row, shop.exits[rid])
         local t = recipeTip(row, used, res.book, true)
         t[#t] = color(GREY, "Click: open it in the profession window with " .. e.count .. " filled in, then press Create All.")
         if c and c.flagged then t[#t + 1] = color(RED, "Under your " .. money(shop.margin) .. " margin at today's prices.") end
+        spikeLines(t, sp)
         return t
       end or nil,
       onClick = r and function() openRecipe(rid, e.count) end or nil,

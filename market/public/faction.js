@@ -32,7 +32,7 @@ const COLS = [
   ['profit', 'Profit / unit', profitOf, 'Sell x 0.95 (AH cut) - buy / 0.85: the 15% Blackwater cut on a transfer listed at the buy price, refilled from the selling side with a Skinning Knife (another 15%). Break-even ~24% above buy'],
   ['margin', 'Margin', marginOf, 'Profit as a share of the buy price'],
   ['cheapUnits', 'Units to buy', (r) => r.cheapUnits, 'Units listed on the cheap side'],
-  ['ours', () => ({ 111: 'Horde sales / day*', 114: 'Alliance sales / day*' })[f.dir] ?? 'Sales / day* (where sold)', (r) => r.oursPerDay ?? -1, 'Faction you sell on, NA PvE: estimated units sold per day over the window (see the note below the filters)'],
+  ['ours', () => ({ 111: 'Horde sales / day*', 114: 'Alliance sales / day*' })[f.dir] ?? 'Sales / day* (where sold)', (r) => r.oursPerDay ?? -1, 'Faction you sell on, NA PvE: estimated units sold per day over the window (see the note below the filters). For stackable goods (herbs, potions, cloth) it runs several times too high, since cancelled and reposted stacks count as sales: use TSM\'s figure for those.'],
   ['tsm', 'TSM sales / day', (r) => r.tsmPerDay ?? -1, 'TSM: sold per day across the whole Forever-US region (TSM users only)'],
   ['steady', 'Steady', steadyShare, 'Share of hourly snapshots in the window where this trade was profitable'],
 ];
@@ -90,6 +90,9 @@ function filtered() {
   const minP = f.minProfit === '' ? null : Number(f.minProfit) * 10000;
   const minM = f.minMargin === '' ? null : Number(f.minMargin) / 100;
   const minS = f.minSold === '' ? null : Number(f.minSold);
+  // stackable goods: TSM's figure (ours counts cancel-and-repost churn, 2026-12-04; ours only when TSM has none);
+  // everything else the higher of the two, as before
+  const salesForFilter = (r) => (r.stack ? (r.tsmPerDay ?? r.oursPerDay ?? 0) : Math.max(r.tsmPerDay ?? 0, r.oursPerDay ?? 0));
   const minSteady = Number(f.steady) / 100;
   const rows = data.rows.filter((r) =>
     profitOf(r) > 0
@@ -97,7 +100,7 @@ function filtered() {
     && (!q || r.name.toLowerCase().includes(q))
     && (minP === null || profitOf(r) >= minP)
     && (minM === null || marginOf(r) >= minM)
-    && (minS === null || Math.max(r.tsmPerDay ?? 0, r.oursPerDay ?? 0) >= minS)
+    && (minS === null || salesForFilter(r) >= minS)
     && (!f.hideThin || !r.thin)
     && (minSteady === 0 || (r.steady.seen > 0 && steadyShare(r) >= minSteady)));
   const get = COLS.find((c) => c[0] === f.sort)[2];
@@ -123,7 +126,7 @@ function render(keepScroll = false) {
       </span></span>
       <label class="field">Min profit <input id="f-profit" type="number" step="any" min="0" placeholder="gold" value="${esc(f.minProfit)}"> g</label>
       <label class="field">Min margin <input id="f-margin" type="number" step="any" min="0" placeholder="%" value="${esc(f.minMargin)}"> %</label>
-      <label class="field" title="Expensive side: our sales estimate or TSM's region figure, whichever is higher">Min sales/day <input id="f-sold" type="number" step="any" min="0" value="${esc(f.minSold)}"></label>
+      <label class="field" title="Expensive side. Stackable goods (herbs, potions, cloth): TSM's region figure (ours runs several times too high for them; ours only when TSM has none). Everything else: our estimate or TSM's, whichever is higher.">Min sales/day <input id="f-sold" type="number" step="any" min="0" value="${esc(f.minSold)}"></label>
       <span class="field" title="The period used for Steady and for Sales / day">Window <span class="seg" id="f-window">
         ${WINDOWS.map((d) => `<button data-v="${d}" class="${f.days === d ? 'on' : ''}">${d} days</button>`).join('')}
         <button data-v="custom" class="${WINDOWS.includes(f.days) ? '' : 'on'}">${WINDOWS.includes(f.days) ? 'Custom' : `${f.days} day${f.days === 1 ? '' : 's'}`}</button>
@@ -138,7 +141,7 @@ function render(keepScroll = false) {
     <p class="mhint2">Profit per unit = sell × 0.95 − buy ÷ 0.85 (5% AH cut on the sale; 15% Blackwater cut on a transfer listed at the buy price,
       refilled from the selling side with a Skinning Knife, which loses 15% too; break-even ~24% above buy; deposits left out).<br>
       Prices: ${sourcesHtml()}. Steady and Sales / day over the last ${data.days} day${data.days === 1 ? '' : 's'} (${data.snapshots} hourly snapshots). Click a row to see the item in Price history.<br>
-      * Sales / day is estimated from hourly listings: it includes some cancellations and misses items bought within the hour. See Method check.</p>
+      * Sales / day is estimated from hourly listings: it includes some cancellations and misses items bought within the hour. For stackable goods (herbs, potions, cloth) it runs several times too high, so Min sales/day uses TSM's figure for those. See Method check.</p>
     <div class="mfaction">
       <table class="mtable mft">
         <tr>${COLS.map(([k, label, , cls]) => {

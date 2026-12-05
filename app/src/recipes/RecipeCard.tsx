@@ -66,7 +66,7 @@ function SoldPerDay({ item, sales, house }: { item: number; sales: SalesData | n
     return <span className="na" title="Needs the auction data folder (File > Link auction data folder) and the PC sync's sales.json; Alliance and Horde only">no estimate</span>
   }
   const where = FACTION[house] ?? `house ${house}`
-  const tip = `Estimated from the hourly ${where} auction listings over the last ${sales.days} days (as in Forever Market): includes some cancellations, misses items bought within the hour.`
+  const tip = `Estimated from the hourly ${where} auction listings over the last ${sales.days} days (as in Forever Market): includes some cancellations, misses items bought within the hour. For stackable goods (herbs, potions, cloth) it runs several times too high, since cancelled and reposted stacks count as sales: use TSM's figure for those.`
   const n = h.items.get(item)
   if (n == null) return <span className="muted" title={tip}>none seen ({where})</span>
   const v = n < 10 ? (Math.round(n * 10) / 10).toLocaleString() : Math.round(n).toLocaleString()

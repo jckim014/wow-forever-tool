@@ -288,6 +288,28 @@ function C.sold(api, faction, id)
   return tonumber(a), tonumber(b)
 end
 
+-- The item's 7-day price on a faction (middle of the hourly cheapest 15% over 7 days; ApiPrices.lua's week table,
+-- written by the sync since 2026-12-04), or nil.
+function C.week(api, faction, id)
+  local f = api and api[faction]
+  local w = f and f.week and f.week[id]
+  return (w and w > 0) and w or nil
+end
+
+-- A product whose AH price now is a spike (Josh, 2026-12-04: buyouts lift the cheapest 15% far above normal and made
+-- recipes look profitable): the price used is SPIKE x its 7-day price or more. Returns { ratio, week, profit = the
+-- AH exit's profit at the 7-day price (nil when the AH exit doesn't apply or isn't priced) }, else nil. Display only:
+-- nothing is worked out from the 7-day price. A custom price is never flagged.
+C.SPIKE = 1.5
+function C.spike(row, week)
+  if not (row and row.ahPrice and week and row.ahSource ~= "custom") then return nil end
+  local ratio = row.ahPrice / week
+  if ratio < C.SPIKE then return nil end
+  local profit
+  if row.ahValue and row.cheapest then profit = row.ahValue * week / row.ahPrice - row.cheapest end
+  return { ratio = ratio, week = week, profit = profit }
+end
+
 -- How many crafts of a recipe the reagents in hand allow: `have(item)` -> units held. Crafted reagents count only as
 -- themselves (what's in the bags), as the game's own count does.
 function C.canMake(fav, rid, have)

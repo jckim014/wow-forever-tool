@@ -402,7 +402,7 @@ the hourly snapshot (per faction, missing items drop out, source line, per-minut
 Josh flips Horde -> Alliance with transfers at the buy price. Earlier the same day: Shopping tab Total expected cost = whole queue (Need, not Buy; b0986a4, checked in
 game). Before that, 2026-12-03: BavvbScan 2.1 crafting window (Craft next, Buy for queue, mailbox reminder, queue
 order arrows, Bags/Mail colours, AH column, docking 52 px right of the profession window), all checked in game by Josh
-and pushed. Buy for queue: bundled items confirmed (20 Crystal Vials exact) and the button now appears after a short delay / follows queue changes (2026-12-04). BavvbScan 2.2 (same day): skip chosen NPC dialogue windows (Gossip.lua, checkbox on the window, Shift shows it), checked in game. Queue tab: crafting time beside Craft next (this/next batch + whole queue; measured gap per craft). Josh reports issues as he
+and pushed. Buy for queue: bundled items confirmed (20 Crystal Vials exact) and the button now appears after a short delay / follows queue changes (2026-12-04). BavvbScan 2.2 (same day): skip chosen NPC dialogue windows (Gossip.lua, checkbox on the window, Shift shows it), checked in game. Queue tab: crafting time beside Craft next (this/next batch + whole queue; measured gap per craft). /bsf spike marker: product price >= 1.5x its 7-day price shows amber "!" (ApiPrices.lua week table; display only). Josh reports issues as he
 finds them. He now has an Alchemy crafter (51 recipes known on 12-04). The WoW folder still holds the unused FavPanel.lua (not in the toc;
 delete when convenient). Same day, later: CLAUDE.md split into `docs/` for the size limit (see Layout). Evening:
 AH posting/cancelling in BavvbScan discussed, **not built**: TSM's cancel sometimes hangs (close, wait, retry); Josh
@@ -444,6 +444,18 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **Tears watch** (2026-12-04, Josh: time-sensitive, report quickly): Windows task "Tears supply watch" runs
+  `data/private/tears-watch/watch.mjs` (v2) every 2 h at :10 until 12-12 (then deletes itself); report.txt there, toast
+  on a signal and a morning summary. v2 uses only price and units listed (3 full Pacific days vs the 3 before): Tears
+  price beating the flask-herb control (no recipe in game) by 15+ points, listed -20% with price +10%, Tears/Blindweed
+  price ratio +15%. v1's sales/"new supply" signals were dropped (see next item). 12-04: no signal. Josh re-set his
+  calls in prices that day (investment-calls.md Revisions) and is weighing Tears vs Dreamfoil before 12-09.
+- **Sale estimate overcounts stackable goods** (found 2026-12-04): our sold/day (certain + probable) ran 4-10x TSM's
+  region sold/day for herbs, potions, cloth (Tears 7x, Blindweed 10x, Dreamfoil 8x); confirmed sales (partial fills)
+  didn't grow while "vanished" did: cancel-and-repost churn. Display only (shuffle app <Faction>/day, card and
+  Leveling Sold / day, BavvbScan sold column, Market sales tiles and Faction Sales/day + Min sales/day filter, which
+  takes the higher of ours and TSM). Done 2026-12-04 (Josh's pick): Faction filter uses TSM for stackable goods, every
+  tip warns; Leveling view left as is. Don't use it as a demand measure in analysis.
 - **First /bscan of the day gets no answer** (2026-11-24, Josh): "server sent no auctions" on the first login only;
   the addon then blocks a retry for 15 min. Test given to him for the next time: `/run C_AuctionHouse.ReplicateItems()`
   a minute after the failure, then `/run print(C_AuctionHouse.GetNumReplicateItems())` 2 min later (big number =

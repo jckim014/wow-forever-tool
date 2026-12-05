@@ -30,3 +30,26 @@ test('addonPricesLua: one line per item, prices as lowest:median:cheapest15, bla
   assert.match(lua, /Horde = \{ house = 114, t = 1795480100, items = \{\n  \} \},/);
   assert.ok(lua.trimEnd().endsWith('}'));
 });
+
+test('addonPricesLua: the 7-day price in its own week table after sold, whole copper', () => {
+  const lua = addonPricesLua({
+    Alliance: { house: 111, t: 5, rows: [{ item: 2589, lowest: 10, median: 12, cheapest15: 11 }], sold: { 2589: [3, null] }, week: { 13444: 15500.5, 2589: 9 } },
+  }, 1000);
+  assert.match(lua, /\[2589\] = "3:",\n  \}, week = \{\n    \[2589\] = 9,\n    \[13444\] = 15501,\n  \} \},/);
+});
+
+test('weekPrices: middle of the hourly cheapest15 over 7 days, 24 prices at least, zeros and older ones left out', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { weekPrices } = await import('./addonPrices.mjs');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE item_ids (item INTEGER PRIMARY KEY, first_t INTEGER); CREATE TABLE prices (item INTEGER, house INTEGER, t INTEGER, lowest INTEGER, median INTEGER, cheapest15 INTEGER, units INTEGER, listings INTEGER)');
+  const ins = db.prepare('INSERT INTO prices (item, house, t, cheapest15) VALUES (?, ?, ?, ?)');
+  const T = 10 * 86400;
+  db.exec('INSERT INTO item_ids VALUES (1, 0), (2, 0), (3, 0)');
+  for (let h = 0; h < 30; h++) ins.run(1, 111, T - h * 3600, 100 + h);  // 30 prices: middle of 100..129 = 114.5
+  ins.run(1, 111, T - 8 * 86400, 99999);                                // older than 7 days: left out
+  ins.run(1, 111, T - 3600 * 31, 0);                                    // zero: left out
+  for (let h = 0; h < 10; h++) ins.run(2, 111, T - h * 3600, 50);       // only 10 prices: left out
+  for (let h = 0; h < 30; h++) ins.run(3, 114, T - h * 3600, 7);        // other house
+  assert.deepEqual(weekPrices(db, 111, T), { 1: 114.5 });
+});

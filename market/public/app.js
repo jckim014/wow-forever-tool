@@ -128,7 +128,7 @@ $('#results').addEventListener('click', (e) => {
  */
 const EST_TIP = 'Estimated from the hourly listings on your realm (NA PvE), last 7 days. Confirmed = part of a stack was bought '
   + '(that can only be a sale). The rest = listings that disappeared while they still had 2+ hours left, so they were bought or '
-  + 'cancelled; likely reposts are left out. Includes some cancellations and misses items bought within the hour. The Method '
+  + 'cancelled; likely reposts are left out. Includes some cancellations and misses items bought within the hour. For stackable goods (herbs, potions, cloth) it runs several times too high, since cancelled and reposted stacks count as sales: use TSM\'s figure for those. The Method '
   + 'check tab tests this against your own TSM sales.';
 const TSM_TIP = 'Real sales recorded by TSM users across all Forever-US realms (pooled by TSM). Not everyone runs TSM, so actual '
   + 'sales are higher. Updated about daily by the TSM desktop app.';

@@ -798,6 +798,24 @@ describe('Gossip.lua: skip a chosen NPC dialogue window', () => {
   })
 })
 
+describe('FavCore: spike check against the 7-day price', () => {
+  it('flags a product price 1.5x its 7-day price or more, with the AH profit at the 7-day price; never a custom price', () => {
+    const got = runLua([CORE], `
+      local C = BavvbScanFavCore
+      local api = { Alliance = { week = { [7] = 10000, [8] = 0 } } }
+      local row = { ahPrice = 20000, ahSource = "scan", ahValue = 19000, cheapest = 12000 } -- AH value 2g x 0.95
+      local a = C.spike(row, C.week(api, "Alliance", 7))
+      local b = C.spike({ ahPrice = 14900, ahSource = "api" }, 10000)    -- 1.49x: not a spike
+      local c = C.spike({ ahPrice = 30000, ahSource = "custom" }, 10000) -- custom: never
+      local d = C.spike(row, C.week(api, "Alliance", 8))                 -- no 7-day price
+      local e = C.spike({ ahPrice = 15000, ahSource = "api" }, 10000)    -- 1.5x exactly; no AH value: profit nil
+      return { a = a, b = b == nil, c = c == nil, d = d == nil, e = e, w = C.week(api, "Horde", 7) == nil }`)
+    expect(got.a).toEqual({ ratio: 2, week: 10000, profit: 9500 - 12000 })
+    expect(got.b && got.c && got.d && got.w).toBe(true)
+    expect(got.e).toEqual({ ratio: 1.5, week: 10000 })
+  })
+})
+
 describe('FavCore: sold/day, can make, to buy', () => {
   it('reads sold/day, counts crafts in hand, takes what is held off the list', () => {
     const got = runLua([CORE, favLua0()], `
