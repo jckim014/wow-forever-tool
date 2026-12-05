@@ -138,20 +138,17 @@ function methodCheck() {
 function salesPerDay(from) {
   const d = getDb();
   const hasDep = d.prepare("SELECT 1 FROM sqlite_master WHERE name = 'departures'").get();
-  // stackable goods (commodities): an item with any partial buy ("certain") in the window; only commodities have them.
-  // Our estimate runs several times TSM's for these (cancel-and-repost churn, 2026-12-04), so the Faction filter uses TSM.
-  const out = { stack: new Set() };
+  const out = {};
   for (const h of HOUSES) {
     out[h] = new Map();
     const hours = hasDep ? d.prepare('SELECT count(*) n FROM departure_pairs WHERE house = ? AND t >= ? AND skipped = 0').get(h, from).n : 0;
     if (!hours) continue;
     // One item at a time by primary key range (item, house, t): going through departures_by_time needs a table lookup
     // per row, ~13 s per house for 14 days (2026-11-29) vs ~2 s this way, same figures.
-    const q = d.prepare('SELECT sum(certain) + sum(probable) u, sum(certain) c FROM departures WHERE item = ? AND house = ? AND t >= ?');
+    const q = d.prepare('SELECT sum(certain) + sum(probable) u FROM departures WHERE item = ? AND house = ? AND t >= ?');
     for (const { item } of d.prepare('SELECT item FROM item_ids').all()) {
-      const { u, c } = q.get(item, h, from);
+      const u = q.get(item, h, from).u;
       if (u !== null) out[h].set(item, (u / hours) * 24);
-      if (c > 0) out.stack.add(item);
     }
   }
   return out;
@@ -264,7 +261,7 @@ function faction(daysParam) {
         buy: r.buy, sell: r.sell, profit: r.profit, margin: r.margin, protectedProfit: r.protectedProfit, protectedMargin: r.protectedMargin, outlier: r.outlier, thin: r.thin,
         cheapUnits: cheap.units, dearListings: dear.listings, dearUnits: dear.units,
         oursPerDay: ours[dearH].get(item) ?? null, tsmPerDay: t?.items.get(item)?.soldPerDay ?? null,
-        stack: ours.stack.has(item), steady,
+        steady,
       });
     }
   }

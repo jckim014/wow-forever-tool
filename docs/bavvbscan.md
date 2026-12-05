@@ -104,8 +104,7 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   and "! " before Profit each in the Queue when the AH exit is used; hovers add the ratio, the 7-day price and the AH
   profit at the 7-day price. Display only; custom prices never flagged. 125 of 2,023 products flagged on 12-04's
   Alliance hourly data. Offered, not built: value products at the lower of now and the 7-day price (a calculation
-  change, would need the web app too). Josh checked it in game. Sold/day tips now warn that our estimate runs several
-  times too high for stackable goods.
+  change, would need the web app too). Josh checked it in game.
   **Crafting time** (Josh, 2026-12-04): two lines beside Craft next (`timeLines` / `showTimes`, two font strings: one
   string with a line break hid the second line). Top: "Next batch: m:ss" (the Craft next candidate) or, while an order
   runs, "This batch: m:ss left" = time left on the current cast (UnitCastingInfo; spell ID 8th value on Classic, 9th

@@ -844,7 +844,7 @@ local function recipeTip(r, used, book, knownNow)
   end
   if #r.unpriced > 0 then t[#t + 1] = color(GREY, table.concat(r.unpriced, ", ") .. " unpriced") end
   local ours, tsm = Core.sold(BavvbScanApi, book.faction, r.product)
-  t[#t + 1] = color(GREY, "Sold / day: " .. perDay(ours) .. " here (our estimate, 7 days; several times too high for stackable goods), " .. perDay(tsm) .. " TSM region")
+  t[#t + 1] = color(GREY, "Sold / day: " .. perDay(ours) .. " here (our estimate, 7 days), " .. perDay(tsm) .. " TSM region")
   if anyApi then t[#t + 1] = color(GREY, apiTip(book)) end
   t[#t + 1] = color(GREY, knownNow and "Click: open it in the profession window." or "Not known by this character.")
   return t
@@ -996,7 +996,7 @@ local function buildCrafts(fav, res)
     cells = { headerCell("exit", "Exit"), headerCell("ah", "AH"), headerCell("profit", "Profit"), headerCell("ours", "/day"), headerCell("tsm", "TSM"), "" },
     onClick = sortBy("name"),
     cellClick = { sortBy("exit"), sortBy("ah"), sortBy("profit"), sortBy("ours"), sortBy("tsm") },
-    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days. For stackable goods (potions, herbs, cloth) it runs several times too high (cancelled and reposted stacks count): use TSM's figure for those." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
+    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
   specs = {}
   local function add(x)
     local rid, r, used = x.r.id, x.r, x.used

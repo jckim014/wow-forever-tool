@@ -16,7 +16,7 @@ const COLUMNS: { key: SortKey; label: string; num?: boolean; cls?: string; title
   { key: 'profit', label: 'Profit', num: true, title: 'Best exit value minus the cheapest path, per craft' },
   { key: 'cost', label: 'Cost', num: true, cls: 'c-cost', title: 'Reagent cost by the cheapest path (crafting intermediates when cheaper and allowed)' },
   { key: 'ret', label: 'Return', num: true, cls: 'c-ret', title: 'Value of the best priced exit per craft' },
-  { key: 'sold', label: 'Sold / day', num: true, cls: 'c-sold', title: "Our estimate of the product sold per day on the API house's faction, last 7 days (as in Forever Market): from the hourly listings; includes some cancellations, misses items bought within the hour. For stackable goods (herbs, potions, cloth) it runs several times too high, since cancelled and reposted stacks count as sales: use TSM's figure for those." },
+  { key: 'sold', label: 'Sold / day', num: true, cls: 'c-sold', title: "Our estimate of the product sold per day on the API house's faction, last 7 days (as in Forever Market): from the hourly listings; includes some cancellations, misses items bought within the hour" },
   { key: 'tsm', label: 'TSM / day', num: true, cls: 'c-sold', title: "TSM's region sold per day for the product: pooled sales of TSM users across all Forever-US realms (from the TSM app, updated about daily)" },
 ]
 

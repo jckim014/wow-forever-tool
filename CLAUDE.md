@@ -448,14 +448,11 @@ Open items to raise when relevant:
   `data/private/tears-watch/watch.mjs` (v2) every 2 h at :10 until 12-12 (then deletes itself); report.txt there, toast
   on a signal and a morning summary. v2 uses only price and units listed (3 full Pacific days vs the 3 before): Tears
   price beating the flask-herb control (no recipe in game) by 15+ points, listed -20% with price +10%, Tears/Blindweed
-  price ratio +15%. v1's sales/"new supply" signals were dropped (see next item). 12-04: no signal. Josh re-set his
+  price ratio +15%. v1's sales/"new supply" signals were dropped (trading volume, not consumption). 12-04: no signal. Josh re-set his
   calls in prices that day (investment-calls.md Revisions) and is weighing Tears vs Dreamfoil before 12-09.
-- **Sale estimate overcounts stackable goods** (found 2026-12-04): our sold/day (certain + probable) ran 4-10x TSM's
-  region sold/day for herbs, potions, cloth (Tears 7x, Blindweed 10x, Dreamfoil 8x); confirmed sales (partial fills)
-  didn't grow while "vanished" did: cancel-and-repost churn. Display only (shuffle app <Faction>/day, card and
-  Leveling Sold / day, BavvbScan sold column, Market sales tiles and Faction Sales/day + Min sales/day filter, which
-  takes the higher of ours and TSM). Done 2026-12-04 (Josh's pick): Faction filter uses TSM for stackable goods, every
-  tip warns; Leveling view left as is. Don't use it as a demand measure in analysis.
+- **Sale estimate** (2026-12-04): an overcount claim (4-10x TSM for herbs) was tested on Josh's TSM records and not
+  supported (cancels 13% leak; it undercounts real sales); the warnings/Faction change were reverted. Still: it counts
+  speculators' trades, so it is trading volume, not consumption. Details in docs/forever-market.md.
 - **First /bscan of the day gets no answer** (2026-11-24, Josh): "server sent no auctions" on the first login only;
   the addon then blocks a retry for 15 min. Test given to him for the next time: `/run C_AuctionHouse.ReplicateItems()`
   a minute after the failure, then `/run print(C_AuctionHouse.GetNumReplicateItems())` 2 min later (big number =
