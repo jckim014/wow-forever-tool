@@ -397,7 +397,18 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-04 night, last): long analysis session on Josh's bets before the 12-09 raid launch.
+**Where we left off** (2026-12-05, last): analysis only, no code. PvE vs NA PvP (111/114 vs 110/113) on ~230 raid
+consumables and reagents; scripts and README in `data/private/pvp-comparison/` (rerun after 12-09). Findings: general
+price level equal (+4%, houses same size), so gaps are item-specific. Three tiers: PvP-fight consumables and their
+single-use inputs 2-3x and stable (Free Action, Swiftness, Rum, Shadow Oil -> Grave Moss); raid goods ~1.2x (grew from
+~1.09 in 3 weeks) with PvP trading 10-80% more of them; bulk/farmed ~1.0x, mining goods cheaper on PvP (Thorium 0.77).
+Major Mana is 1.27x on both factions (craftable from crate herbs: supply expands, PvP has more stock); Dark Rune
+1.57x A / 1.37x H (single source, PvP stock 0.74x, same sales). Rule offered: gap = demand difference x how hard supply
+is to expand. Across all 15 houses Dark Rune doesn't track the PvP fingerprint (so mostly per-realm Scholomance supply).
+Tears' PvP gap has eased (3-day 1.18, 0.96 on 12-04). **Test after 12-09**: if PvE raid goods rise toward PvP, the gap
+was early raid prep; if it holds, it is PvP-fight use and PvP is no preview for those items.
+
+Before that (2026-12-04 night): long analysis session on Josh's bets before the 12-09 raid launch.
 Decided (recorded in `data/private/investment-calls.md` Revisions, dated 12-04): calls re-stated as chance / good price
 / fail price (not multiples of what he paid); elementals (Earth, Fire) re-called to 20-25% after Blizzard's ~35% raid HP
 buff (flat-absorb protection potions matter less); **sell half of Earth and Fire** over the next days; **Dreamfoil:

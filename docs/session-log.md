@@ -427,3 +427,9 @@ are normal background Node processes; don't stop them).
   Josh: product margins race to the bottom, so margin level is no signal, growth lag is), NA PvP 110/113 comparison
   (departures rebuilt for 110/113 into crate-analysis/departures-pvp.db by build_pvp.mjs). Decisions recorded there.
   Josh asked for independent judgment, not agreement (memory saved).
+2026-12-05 (analysis, no code): PvE 111/114 vs NA PvP 110/113 on raid consumables and reagents (~230 items: alchemy,
+  cooking, enchanting, engineering, first aid products skill >= 240, their reagents, Josh's bet items). Scripts in
+  data/private/pvp-comparison (README). Baseline +4% over 4,274 items; tiers: PvP-fight consumables 2-3x, raid goods
+  ~1.2x (rising), bulk ~1.0x, mining cheaper on PvP. Major Mana 1.27x both factions vs Dark Rune 1.57x/1.37x, explained
+  by supply elasticity (craftable from crate herbs vs Scholomance-only). All-15-house check: small houses noisy; Dark Rune
+  doesn't follow the PvP fingerprint. Follow-up test after 12-09 recorded in CLAUDE.md.
