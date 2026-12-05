@@ -69,4 +69,11 @@ test('netWorth: gold all along, rough goods before the first reading, exact afte
   assert.equal(r.roughFrom, 2 * H);
   assert.equal(r.held, 1);
   assert.equal(unitsOf({ k: { a: 2, b: 3 } }).get('k'), 5);
+  assert.equal(r.goodsLatest, null); // no latestOf given
+  // at the newest snapshot: Alliance:1 listed at 3g (20 units = 60g); Horde:7 isn't held any more
+  const r2 = netWorth({ logs, readings, ledger, priceOf, now: 10 * H, latestOf: (k) => (k === 'Alliance:1' ? 3 * G : null) });
+  assert.equal(r2.goodsLatest, 60 * G);
+  // not listed in the newest snapshot: its 7-day price (2g)
+  const r3 = netWorth({ logs, readings, ledger, priceOf, now: 10 * H, latestOf: () => null });
+  assert.equal(r3.goodsLatest, 40 * G);
 });

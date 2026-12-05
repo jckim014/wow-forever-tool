@@ -14,6 +14,7 @@ const colors = () => COLORS[document.documentElement.dataset.theme === 'dark' ? 
 const goldText = (v) => `${Math.round(v / 10000).toLocaleString('en-US')}g`;
 const gold = (v) => `<span class="money"><span class="cg">${goldText(v)}</span></span>`;
 const day = (t) => new Date(t * 1000).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const clockOf = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const when = (t) => new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 let data = null, wired = false, loading = false;
@@ -83,6 +84,7 @@ function render() {
           <div class="mtile"><div class="mtile-v">${gold(total(now))}</div><div class="mtile-l">Net worth now</div></div>
           <div class="mtile"><div class="mtile-v">${gold(now[1])}</div><div class="mtile-l">Gold</div></div>
           <div class="mtile"><div class="mtile-v">${now[2] === null ? '—' : gold(now[2])}</div><div class="mtile-l">Goods <span>(7-day price, before AH cut)</span></div></div>
+          ${data.goodsLatest === null || data.goodsLatest === undefined ? '' : `<div class="mtile" title="The same goods at the newest hourly snapshot's cheapest 15% (an item not listed then at its 7-day price), before the AH cut. The 7-day price lags when prices move."><div class="mtile-v">${gold(data.goodsLatest)}</div><div class="mtile-l">Goods at ${data.pricesAt ? clockOf(data.pricesAt) : 'latest'} prices <span>(${data.goodsLatest >= (now[2] ?? 0) ? '+' : '−'}${gold(Math.abs(data.goodsLatest - (now[2] ?? 0)))})</span></div></div>`}
           ${change(pts, 24, 'Last 24 hours')}${change(pts, 24 * 7, 'Last 7 days')}
         </div>
         <button class="mbtn2" data-nw-refresh title="Reads the TSM files again (TSM writes them when you log out or /reload)">Refresh</button>

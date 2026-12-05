@@ -109,9 +109,12 @@ export function rollingMedian(rows, days = REF_DAYS) {
 /**
  * The whole series. logs: goldLogs of every account; readings: holdings log (oldest first); ledger: ledger lines;
  * crafted: Set of item IDs Josh can craft; priceOf(key) -> rolling [[t, price]] for that key's house; now: Unix s.
- * Returns { points: [[t, gold, goods|null, rough(0/1)]], goodsFrom, roughFrom, unpriced, held }.
+ * latestOf(key) -> the item's cheapest15 in the newest hourly snapshot, or null when not listed then (optional).
+ * Returns { points: [[t, gold, goods|null, rough(0/1)]], goodsFrom, roughFrom, unpriced, held, goodsLatest }:
+ * goodsLatest = the goods now at the newest snapshot's prices, an item not listed then at its 7-day price (Josh,
+ * 2026-12-04: the 7-day price lags a rising week).
  */
-export function netWorth({ logs, readings, ledger, priceOf, now, crafted }) {
+export function netWorth({ logs, readings, ledger, priceOf, now, crafted, latestOf = null }) {
   const starts = logs.flatMap((c) => (c.log.length ? [c.log[0][0]] : []));
   if (!starts.length) return { points: [], goodsFrom: null, roughFrom: null, unpriced: 0, held: 0 };
   const t0 = Math.ceil(Math.min(...starts) / HOUR) * HOUR;
@@ -161,7 +164,18 @@ export function netWorth({ logs, readings, ledger, priceOf, now, crafted }) {
     }
     return [t, gold[i], any ? Math.round(goods) : null, rough];
   });
-  return { points, goodsFrom, roughFrom, unpriced: unpricedKeys.size, held: heldKeys.size };
+  let goodsLatest = null;
+  if (latestOf) {
+    goodsLatest = 0;
+    for (const s of steps.values()) {
+      for (const [key, n] of s.exact.at(-1).units) {
+        const p = latestOf(key) ?? price(key, now);
+        if (p !== null) goodsLatest += n * p;
+      }
+    }
+    goodsLatest = Math.round(goodsLatest);
+  }
+  return { points, goodsFrom, roughFrom, unpriced: unpricedKeys.size, held: heldKeys.size, goodsLatest };
 }
 
 // ---- files ----
@@ -222,9 +236,17 @@ export function netWorthReader({ wtfAccountDir, logDir, ledgerDir, getDb, gameDa
       const house = HOUSE_OF[faction];
       return house ? rollingMedian(q.all(Number(id), house, since).map((r) => [r.t, r.c])) : [];
     };
-    const r = netWorth({ logs, readings, ledger, priceOf, crafted: getCrafted(), now: Math.floor(Date.now() / 1000) });
+    const qLatest = db.prepare('SELECT cheapest15 c FROM prices WHERE item = ? AND house = ? AND t = ? AND cheapest15 > 0');
+    const latestT = {};
+    for (const [faction, house] of Object.entries(HOUSE_OF)) latestT[faction] = db.prepare('SELECT max(t) t FROM prices WHERE house = ?').get(house).t;
+    const latestOf = (k) => {
+      const [faction, id] = k.split(':');
+      const house = HOUSE_OF[faction];
+      return house && latestT[faction] ? (qLatest.get(Number(id), house, latestT[faction])?.c ?? null) : null;
+    };
+    const r = netWorth({ logs, readings, ledger, priceOf, latestOf, crafted: getCrafted(), now: Math.floor(Date.now() / 1000) });
     const value = {
-      ...r, logError, latestSnapshot: latest,
+      ...r, logError, latestSnapshot: latest, pricesAt: latestT.Alliance ?? null,
       files: files.map((f) => ({ account: f.account, t: f.t })),
       characters: logs.filter((c) => c.log.length).length,
     };

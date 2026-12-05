@@ -249,6 +249,10 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   gear). Not seen: sale gold still in a mailbox, gold in mail between characters. One-off items (patterns, BoE gear)
   are valued at whatever is listed (Pattern: Runed Stygian Belt 690g on 11-26): thin-market optimism, told to Josh.
   ~1 s first read, cached until a TSM file, the holdings log, the ledger or the newest snapshot changes.
+  **Goods at latest prices** tile (Josh, 2026-12-04, after asking why net worth looked low: the 7-day price lagged a
+  rising week by ~2,000g, 12%): `goodsLatest` = each account's latest holdings at the newest hourly snapshot's
+  cheapest15 (`latestOf`, per faction house), an item not listed then at its 7-day price; label "Goods at <time>
+  prices (+/- difference)". Display only: the chart, table and Net worth tile stay on the 7-day price.
 - CSS classes for its own views start with `m` (as the shuffle app's prefixes).
 - **Look** (Josh, 2026-11-13, "fine for now"): light theme with WoW touches. Money in coin colours (`moneyHtml` in
   shared.js: gold/silver/copper parts, padded `5g 04s 00c`), faction names in Alliance blue / Horde red (`factionHtml`),
