@@ -22,10 +22,14 @@ local Core = {}
 BavvbScanBookCore = Core
 
 -- Shares the product units that arrived (`delta`) among the crafts waiting for them: all to one craft, else evenly.
--- Returns the units per craft, or nil when nothing arrived (the crafts keep the recipe's amount).
+-- Returns the units per craft, or nil when nothing arrived (the crafts keep the recipe's amount). Under 1 a craft is
+-- impossible (every recipe makes at least 1): units of the product left the bags meanwhile (2026-12-05: elixirs posted
+-- mid-batch gave 0.1 each), so nil too.
 function Core.share(delta, n)
   if not delta or delta <= 0 or n <= 0 then return nil end
-  return delta / n
+  local each = delta / n
+  if each < 1 then return nil end
+  return each
 end
 
 function Core.prune(book, now)
@@ -124,6 +128,8 @@ local posts = {} -- posted, waiting for "auction created"
 local function posted(item, duration, quantity, unit, commodity)
   local id = C_Item and C_Item.GetItemID and select(2, pcall(C_Item.GetItemID, item)) or nil
   if type(id) ~= "number" then return end
+  -- posting a product while its crafts wait for the bags: those units leave, so the crafts' starting count drops too
+  if last[id] ~= nil then last[id] = last[id] - (quantity or 0) end
   local ok, dep
   if commodity then ok, dep = pcall(C_AuctionHouse.CalculateCommodityDeposit, id, duration, quantity)
   else ok, dep = pcall(C_AuctionHouse.CalculateItemDeposit, item, duration, quantity) end

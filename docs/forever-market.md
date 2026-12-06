@@ -280,8 +280,11 @@ classes `mcr-`). Josh's question: does preparing consumables in advance pay? Eve
 sale, per faction (Alliance / Horde switch). Sources: the ledger (AH buys and sales from the mail log; crafts, posts and
 vendor purchases from BavvbScan's crafting book, docs/bavvbscan.md) and the holdings log. Rules (agreed with Josh):
 costs first-in first-out per item and faction, all characters on both accounts pooled; queues start at the crafting
-book's first record; stock held then = each account's last TSM reading before it, moved on through the ledger, costed
-at the newest purchases that cover it, the rest at market when used; reagents with no recorded purchase (farmed,
+book's first record; stock held then = each account's last TSM reading before it, moved on through the ledger, priced
+at that hour's AH price (cheapest 15%; Josh, 2026-12-05: stock bought earlier is an investment, its gain or loss isn't
+crafting profit; before, it was costed at the newest purchases covering it, which priced the kits' Major Mana Potions
+from a 550-potion stockpile at November prices: 5g 59s a kit instead of ~7g), with no AH price at the newest purchases
+covering it, the rest at market when used; reagents with no recorded purchase (farmed,
 traded, guild bank) at that hour's cheapest 15% when used (no price = 0, flagged); product units sold from older stock
 counted apart, out of the figures; deposits lost = paid on posts - returned with sales (listings still up count);
 "Same reagents that day" = the latest craft's recipe at the sale hour's prices (vendor reagents at the last price paid
@@ -289,3 +292,7 @@ at a vendor), and "Crafting that day would make" = received - that. Descriptive 
 Mageblood Elixirs (87.9s each) and 10 Mystic Rugged Armor Kits (Simone).
 Refresh (Josh, 2026-12-05) first runs collector/ledger.mjs updateLedger (as the hourly sync; never writes a line twice), so
 /reload in game + Refresh shows new records at once; the header says how many were copied.
+Cost each now / Margin now (Josh, 2026-12-05, beside FIFO, never instead): the latest craft's recipe at the latest hourly
+prices (vendor reagents at the last vendor price), and the product's latest AH price x 0.95 minus that. Units made under 1
+(BavvbScan 2.4 records from posting mid-batch, 0.1 a craft) count as 1. Refresh needs a server started after b778797:
+an older one ignores refresh=1 (Josh's first "Refresh does nothing", 2026-12-05).

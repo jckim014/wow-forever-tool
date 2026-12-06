@@ -5,8 +5,9 @@
 // - Costs first-in first-out, one queue per item and faction: every character on both accounts pooled.
 // - The queues start when the crafting book started (`start`, its first record). Stock held then = the holdings log
 //   (TSM's counts, collector/holdings.mjs): each account's last reading before the start, moved on to the start through
-//   the ledger. Those units are costed at the latest purchases in the ledger that cover them; units beyond what the
-//   ledger saw bought are valued at market when used.
+//   the ledger. Those units are priced at the AH price at the start (cheapest 15%, that faction's house; Josh,
+//   2026-12-05: stock bought earlier is an investment, its gain or loss isn't crafting profit); with no AH price, at
+//   the latest purchases in the ledger that cover them; beyond those, at market when used.
 // - Anything used with no lot in the queue (farmed, traded, guild bank) is valued at market on the day it is used:
 //   the hourly price (cheapest 15%) on that faction's house at that time. No price = unknown cost (counted, shown).
 // - A product sale is costed from the product's own queue. Units that weren't made under recording (older stock)
@@ -14,11 +15,14 @@
 // - Deposits per item: paid on posts minus returned with sales (listings still up count as paid until they sell).
 // - "Same reagents that day": the product's recipe (its latest recorded craft) at the reagents' prices at the sale's
 //   time, for comparing with what the units actually cost. Vendor reagents at the last price paid at a vendor.
+// - "Cost each now" / "Margin now" (Josh, 2026-12-05): the same recipe at the latest prices (`now`), and the product's
+//   latest AH price after the AH cut minus that cost. Beside FIFO, never instead of it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readHoldingsLog } from '../collector/holdings.mjs';
 
 export const HOUSE_OF = { Alliance: 111, Horde: 114 };
+export const AH_CUT = 0.05;
 const BOOK = new Set(['craft', 'post', 'vendor']);
 
 /** Lots of one item: [{ units, unit (copper each, or null = value at market when used), src }]. */
@@ -57,6 +61,8 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
     buys.get(b.itemID).push(b);
   }
   for (const [id, held] of opening) {
+    const atStart = priceAt(id, start);
+    if (atStart != null) { queues.set(id, [{ units: held, unit: atStart, src: 'opening' }]); continue; }
     let left = held;
     const lots = [];
     for (const b of (buys.get(id) ?? []).sort((x, y) => y.t - x.t)) {
@@ -71,6 +77,18 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
 
   const lastVendor = new Map();
   const recipeOf = new Map(); // product -> { reagents, made } (latest craft)
+  // one unit of the product from its recipe at the prices at time t (vendor reagents at the last vendor price); null if
+  // any reagent has no price
+  const recipeCost = (rec, t) => {
+    if (!rec) return null;
+    let sum = 0;
+    for (const [id, n] of rec.reagents) {
+      const u = lastVendor.get(id) ?? priceAt(id, t);
+      if (u == null) return null;
+      sum += n * u;
+    }
+    return sum / rec.made;
+  };
   const products = new Map();
   const product = (id, name) => {
     if (!products.has(id)) products.set(id, { itemID: id, name: name ?? null, profession: null, crafts: 0, made: 0, craftCost: 0,
@@ -92,6 +110,9 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
       lastVendor.set(e.itemID, e.price / e.count);
       counts.vendor++;
     } else if (e.kind === 'craft' && e.product && e.made > 0) {
+      // BavvbScan 2.4 read units made from the bags; posting the product mid-batch gave impossible shares (0.1 a craft,
+      // 2026-12-05). Every recipe makes at least 1 (fixed in the addon 2.5).
+      const made = Math.max(1, e.made);
       let cost = 0, market = 0, unknown = 0;
       for (const [id, n] of e.reagents ?? []) {
         const r = takeFrom(q(id), n, () => priceAt(id, t));
@@ -100,10 +121,10 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
       const p = product(e.product, null);
       p.profession = e.profession ?? p.profession;
       p.recipeName = e.name ?? p.recipeName;
-      p.crafts++; p.made += e.made; p.craftCost += cost; p.craftMarket += market; if (unknown) p.craftUnknown++;
+      p.crafts++; p.made += made; p.craftCost += cost; p.craftMarket += market; if (unknown) p.craftUnknown++;
       counts.unknownUnits += unknown;
-      q(e.product).push({ units: e.made, unit: cost / e.made, src: 'craft' }); // an unknown reagent counts 0 (flagged)
-      recipeOf.set(e.product, { reagents: e.reagents ?? [], made: e.made });
+      q(e.product).push({ units: made, unit: cost / made, src: 'craft' }); // an unknown reagent counts 0 (flagged)
+      recipeOf.set(e.product, { reagents: e.reagents ?? [], made });
       counts.crafts++;
     } else if (e.kind === 'post' && e.status === 'ok' && e.itemID && products.has(e.itemID)) {
       products.get(e.itemID).deposits += e.deposit ?? 0;
@@ -122,22 +143,17 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
       const received = (e.received ?? 0) * share;
       const craftedCost = r.craftedCost;
       const rec = recipeOf.get(e.itemID);
-      let sameDay = null;
-      if (rec) {
-        sameDay = 0;
-        for (const [id, n] of rec.reagents) {
-          const u = lastVendor.get(id) ?? priceAt(id, t);
-          if (u == null) { sameDay = null; break; }
-          sameDay += n * u;
-        }
-        if (sameDay != null) sameDay = sameDay / rec.made * tracked;
-      }
+      const each = recipeCost(rec, t);
+      const sameDay = each == null ? null : each * tracked;
       p.sold += tracked; p.received += received; p.cost += craftedCost;
       p.sales.push({ t, units: tracked, received, cost: craftedCost, profit: received - craftedCost, sameDay, char: e.char });
     }
   }
   const out = [];
   for (const p of products.values()) {
+    p.costNow = recipeCost(recipeOf.get(p.itemID), now);
+    const sellNow = priceAt(p.itemID, now);
+    p.marginNow = p.costNow == null || sellNow == null ? null : sellNow * (1 - AH_CUT) - p.costNow;
     const lots = queues.get(p.itemID) ?? [];
     const held = lots.filter((l) => l.src === 'craft');
     p.held = held.reduce((s, l) => s + l.units, 0);

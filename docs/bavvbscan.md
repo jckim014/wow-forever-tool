@@ -235,7 +235,9 @@ those lines; the login check covers only the price sources.
 Josh wants to know whether preparing consumables in advance pays: costs, sales and profit per product. The mail ledger
 already had AH purchases and sales; `Book.lua` adds what it can't see, in `BavvbScanDB.book` (format "bavvbbook" v1,
 KEEP_DAYS 60, copied into the ledger by collector/ledger.mjs): craft (UNIT_SPELLCAST_SUCCEEDED for a Favorites.lua
-recipe; units made from the product's bag count, shared evenly when crafts overlap, else the recipe amount, madeSrc),
+recipe; units made from the product's bag count, shared evenly when crafts overlap, else the recipe amount, madeSrc;
+2.5: a post of the product while crafts wait lowers their starting count, and a share under 1 keeps the recipe amount:
+2.4 recorded 0.1 a craft when Josh posted elixirs mid-batch),
 post (hooks C_AuctionHouse.PostCommodity / PostItem, so Blizzard's window, TSM and Auctionator alike; deposit from
 CalculateCommodityDeposit / CalculateItemDeposit; status ok on AUCTION_HOUSE_AUCTION_CREATED, else "unconfirmed" after
 30 s), vendor (hooks BuyMerchantItem; units = bag increase, x the merchant's unit price). `/bscan book` lists the last

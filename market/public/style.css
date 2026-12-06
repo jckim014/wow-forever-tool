@@ -358,4 +358,5 @@ tr.pl-drop-after > td { box-shadow: inset 0 -3px 0 0 var(--muted); }
 .mcr-neg { color: var(--under); }
 .mcr-none { color: var(--muted); }
 .mcr-detail > td { padding: 4px 0 14px 18px; }
+.mcr-table .mcr-now { border-left: 1px solid var(--line-2); }
 .mcr-box .mtable { font-size: 13px; margin-top: 4px; }

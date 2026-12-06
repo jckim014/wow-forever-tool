@@ -75,19 +75,20 @@ function render() {
       <td>${units(p.made)}</td><td>${money(p.made ? p.craftCost / p.made : null)}</td>
       <td>${units(p.sold)}</td><td>${money(p.received)}</td><td>${money(p.cost)}</td><td>${money(p.depositsNet)}</td>
       <td>${p.sold ? signed(p.profit) : money(null)}</td><td>${signed(perUnit)}</td>
-      <td>${units(p.held)}</td><td>${money(p.heldCost)}</td><td>${money(p.heldWorth)}</td></tr>`;
-    return line + (open === p.itemID ? `<tr class="mcr-detail"><td colspan="12">${detail(p)}</td></tr>` : '');
+      <td>${units(p.held)}</td><td>${money(p.heldCost)}</td><td>${money(p.heldWorth)}</td>
+      <td class="mcr-now">${money(p.costNow)}</td><td>${signed(p.marginNow)}</td></tr>`;
+    return line + (open === p.itemID ? `<tr class="mcr-detail"><td colspan="14">${detail(p)}</td></tr>` : '');
   }).join('');
   const c = data.counts;
   box.innerHTML = `${head}
     <p class="mlead">Every craft on ${esc(faction)} characters since ${esc(when(data.start))}, followed to its sale. Costs: first in, first out per item, all characters pooled.</p>
     <div class="mtiles">${tiles}</div>
     <table class="mtable mcr-table">
-      <thead><tr><th class="mleft">Product</th><th>Made</th><th>Cost each</th><th>Sold</th><th>Received</th><th>Cost of sold</th><th>Deposits lost</th><th>Profit</th><th>Profit each</th><th>Held</th><th>Held at cost</th><th>Worth now</th></tr></thead>
-      <tbody>${rows || '<tr><td class="mleft" colspan="12">No crafts on this faction yet.</td></tr>'}</tbody>
+      <thead><tr><th class="mleft">Product</th><th>Made</th><th>Cost each</th><th>Sold</th><th>Received</th><th>Cost of sold</th><th>Deposits lost</th><th>Profit</th><th>Profit each</th><th>Held</th><th>Held at cost</th><th>Worth now</th><th class="mcr-now" title="The recipe's reagents at the latest hourly AH price (cheapest 15%); vendor reagents at your last vendor price">Cost each now</th><th title="The product's latest AH price after the 5% cut, minus Cost each now">Margin now</th></tr></thead>
+      <tbody>${rows || '<tr><td class="mleft" colspan="14">No crafts on this faction yet.</td></tr>'}</tbody>
     </table>
-    <p class="mnote">Click a product for its sales. Received = after the AH cut. Deposits lost = paid on posts minus returned with sales (listings still up count until they sell).
-    Stock held when recording started (${data.openingAt ? esc(when(data.openingAt)) : 'no TSM reading'}, from TSM) is costed at your latest purchases that cover it;
+    <p class="mnote">Click a product for its sales. Received = after the AH cut. Cost each now and Margin now: the recipe and the product at the latest prices, after the 5% cut. Deposits lost = paid on posts minus returned with sales (listings still up count until they sell).
+    Stock held when recording started (${esc(when(data.start))}; counts from TSM, ${data.openingAt ? esc(when(data.openingAt)) : 'no reading'}) is priced at that hour's AH price (cheapest 15%), or at your latest purchases if it had none;
     reagents with no recorded purchase are valued at that hour's price (cheapest 15%) when used. Records: ${c.crafts ?? 0} crafts, ${c.sales ?? 0} product sales, ${c.posts ?? 0} posts, ${c.vendor ?? 0} vendor purchases, ${c.buys ?? 0} AH purchases.
     Latest ledger entry ${data.latestLedger ? esc(when(data.latestLedger)) : '—'}. New records: /reload or log out in game, then Refresh here (the hourly sync also copies them).</p>`;
 }

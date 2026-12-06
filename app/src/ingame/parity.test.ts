@@ -1066,6 +1066,24 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       ['craft', 11, 2, 1, 'recipe', [[3, 3]], 'Xria', 'Alliance', 'b-Xria-'],
     ])
   })
+  it('craft: posting the product while crafts wait for the bags does not shrink the units made (2026-12-05: 0.1 a craft)', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local E = BAVVB_EVENT
+      BAVVB_BAGS = { [2] = 9 }
+      -- 10 crafts of recipe 11 (makes 1), 9 of the product posted before the bags catch up: 9 + 10 - 9 = 10 in the bags
+      for i = 1, 10 do E("UNIT_SPELLCAST_START", "player", "c" .. i, 11); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c" .. i, 11) end
+      C_AuctionHouse.PostCommodity({ id = 2 }, 2, 9, 1000)
+      BAVVB_BAGS[2] = 10; E("BAG_UPDATE_DELAYED")
+      -- a share under 1 with no post seen (units left some other way): the recipe's amount
+      E("UNIT_SPELLCAST_START", "player", "d1", 11); E("UNIT_SPELLCAST_SUCCEEDED", "player", "d1", 11)
+      E("UNIT_SPELLCAST_START", "player", "d2", 11); E("UNIT_SPELLCAST_SUCCEEDED", "player", "d2", 11)
+      BAVVB_BAGS[2] = 11; E("BAG_UPDATE_DELAYED")
+      E("PLAYER_LOGOUT")
+      local o = {}
+      for _, r in ipairs(BavvbScanDB.book.records) do if r.kind == "craft" then o[#o + 1] = { r.made, r.madeSrc } end end
+      return o`)
+    expect(out).toEqual([...Array(10).fill([1, 'bags']), [1, 'recipe'], [1, 'recipe']])
+  })
   it('post: deposit from the game, "ok" on auction created, "unconfirmed" without; vendor: units that arrived x unit price', () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
       local E = BAVVB_EVENT

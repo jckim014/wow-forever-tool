@@ -6,8 +6,8 @@ const T = 1796500000;
 const D = 13463, V = 8925, X = 999, F = 13511; // Dreamfoil, Crystal Vial, an herb never bought, the flask
 const A = (e) => ({ faction: 'Alliance', account: 'ACC', ...e });
 
-test('craftingBook: FIFO from opening stock, buys, vendor, market-valued herbs; sales, deposits, older stock', () => {
-  const priceAt = (id, t) => ({ [D]: 40, [X]: 100, [F]: 12000 })[id] ?? null;
+test('craftingBook: FIFO from opening stock (no AH price at the start: latest purchases), buys, vendor, market-valued herbs; sales, deposits, older stock', () => {
+  const priceAt = (id, t) => (id === D && t === T ? null : ({ [D]: 40, [X]: 100, [F]: 12000 })[id] ?? null);
   const entries = [
     A({ kind: 'buy', status: 'ok', itemID: D, count: 100, price: 3000, t: T + 1 }),            // 100 at 30
     A({ kind: 'vendor', itemID: V, count: 5, price: 2500, t: T + 2 }),                          // 5 at 500
@@ -40,6 +40,25 @@ test('craftingBook: FIFO from opening stock, buys, vendor, market-valued herbs; 
   // same reagents on the sale day: 60 x 40 + vial 500 (last vendor price) + 100 = 3000 a unit
   assert.deepEqual(p.sales.map((s) => [s.units, s.received, s.cost, s.sameDay]), [[1, 9500, 1800, 3000], [1, 9500, 1300, 3000]]);
   assert.equal(r.products.length, 1);
+});
+
+test('craftingBook: opening stock at its AH price at the start; cost each now and margin now at the latest prices', () => {
+  // Dreamfoil 25 at the start, 40 now; flask 12000 now
+  const priceAt = (id, t) => (id === D ? (t === T ? 25 : 40) : ({ [X]: 100, [F]: 12000 })[id] ?? null);
+  const entries = [
+    A({ kind: 'buy', status: 'ok', itemID: D, count: 100, price: 3000, t: T + 1 }),            // 100 at 30
+    A({ kind: 'vendor', itemID: V, count: 5, price: 2500, t: T + 2 }),                          // 5 at 500
+    A({ kind: 'craft', product: F, made: 1, reagents: [[D, 60], [V, 1], [X, 1]], t: T + 10 }),
+    A({ kind: 'craft', product: F, made: 1, reagents: [[D, 60], [V, 1], [X, 1]], t: T + 20 }),
+  ];
+  // 150 held at start, bought long ago at 10: priced at 25 (the AH at the start), not 10
+  const boughtBefore = [{ itemID: D, count: 200, price: 2000, t: T - 100 }];
+  const p = craftingBook({ entries, faction: 'Alliance', start: T, opening: new Map([[D, 150]]), boughtBefore, priceAt, now: T + 100 }).products[0];
+  // craft 1: 60 x 25 + 500 + 100 = 2100; craft 2: 60 x 25 + 500 + 100 = 2100 (90 of the 150 at start left after)
+  assert.equal(p.craftCost, 4200);
+  // now: 60 x 40 + vial 500 + 100 = 3000 a flask; margin = 12000 x 0.95 - 3000
+  assert.equal(p.costNow, 3000);
+  assert.equal(p.marginNow, 12000 * 0.95 - 3000);
 });
 
 test('craftingBook: an unsold craft stays held at its cost; worth now at the latest price', () => {
