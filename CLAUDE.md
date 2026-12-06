@@ -33,7 +33,8 @@ tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua);
                                 merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
-                                prices for TSM (PriceSource.lua + a private TSM patch in data/private/tsm-patch)
+                                prices for TSM (PriceSource.lua + a private TSM patch in data/private/tsm-patch);
+                                crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)
@@ -146,6 +147,8 @@ All money is in copper (1g = 10000). "Blank" means unknown/unpriced, never zero.
 item has a curated vendor buy price, else imported price if *Use imported prices* is on, else blank.
 - Vendor buy price = Wowhead `buy`, unless the user's `vendorBuyOverrides` has the item (`null` = no vendor sells it).
   Wowhead lists nominal buy prices for many items nobody sells, so this is curated by hand.
+  Wowhead's buy price for a vendor bundle of 5 (vials, drinks: buy exactly 20x sell) is divided by 5 in parse_pages.py
+  (Josh, 2026-12-05: Crystal Vial 5s each, not 25s; 16 items).
 **Price used for selling** (DE materials and crafted products): typed price, else imported price. Never a vendor price.
 **Imported price**: the chosen column (1, 2 or 3; default 3, Josh 2026-11-06, meant for Auctioneer's average of the
 cheapest 15%) for the item ID; 0 or blank counts as no price. Two sources (Josh, 2026-11-12, "meaning A"): the price

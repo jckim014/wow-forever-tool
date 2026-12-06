@@ -80,6 +80,9 @@ def item_fields(i):  # whitelist: never copy avgbuyout or any other market field
     d = {'id': i, 'name': v.get('name_enus') or f'Item {i}'}
     if je.get('sellprice') is not None: d['sell'] = je['sellprice']
     if je.get('buyprice') is not None: d['buy'] = je['buyprice']
+    # Wowhead gives the price of a vendor's bundle of 5 (vials, drinks): its buy price is then exactly 20x the sell price
+    # (a vendor buys back at a quarter of the unit price). Per unit = a fifth (Josh, 2026-12-05: Crystal Vial is 5s, not 25s).
+    if d.get('buy') and d.get('sell') and d['buy'] == 20 * d['sell']: d['buy'] = d['buy'] // 5
     c = crafted.get(i)
     if c:
         for src, dst in (('quality', 'quality'), ('classs', 'class'), ('level', 'ilvl')):
