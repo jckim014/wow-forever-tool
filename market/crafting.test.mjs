@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { craftingBook, openingStock } from './crafting.mjs';
+import { craftingBook, openingStock, tsmReturns } from './crafting.mjs';
 
 const T = 1796500000;
 const D = 13463, V = 8925, X = 999, F = 13511; // Dreamfoil, Crystal Vial, an herb never bought, the flask
@@ -82,4 +82,31 @@ test('openingStock: last reading before start per account, moved on through that
     { kind: 'buy', status: 'ok', faction: 'Alliance', account: 'OTHER', itemID: V, count: 5, t: T - 10 },
   ];
   assert.deepEqual([...openingStock(readings, ledger, 'Alliance', T)].sort(), [[D, 140], [V, 10]].sort());
+});
+
+test('tsmReturns: TSM cancels and expiries with the faction from TSM character keys; reposts per sale', () => {
+  const db = {
+    'r@Normal@internalData@csvCancelled': `itemString,stackSize,quantity,player,time
+i:${F},5,10,John Johnson,${T + 5}
+i:${F},1,1,Hordie Two,${T + 6}
+p:123,1,1,John Johnson,${T + 7}`,
+    'r@Normal@internalData@csvExpired': `itemString,stackSize,quantity,player,time
+i:${F}::12,2,2,John Johnson,${T + 8}
+i:${F},4,4,John Johnson,${T - 9}`,
+    'r@PvP@internalData@csvCancelled': `itemString,stackSize,quantity,player,time
+i:${F},1,99,Other,${T + 5}`,
+    'f@Alliance - Normal@internalData@x': 1,
+    [`s@John Johnson - Alliance - Normal@internalData@bagQuantity`]: {},
+    [`s@Hordie Two - Horde - Normal@internalData@bagQuantity`]: {},
+  };
+  const returns = tsmReturns([db]);
+  assert.deepEqual(returns.map((x) => [x.kind, x.itemID, x.count, x.faction]),
+    [['cancel', F, 10, 'Alliance'], ['cancel', F, 1, 'Horde'], ['expired', F, 2, 'Alliance'], ['expired', F, 4, 'Alliance']]);
+  // 4 made, 4 sold; since the start on Alliance: 10 cancelled + 2 expired (the expiry before the start is left out)
+  const entries = [
+    A({ kind: 'craft', product: F, made: 4, reagents: [[X, 1]], t: T + 1 }),
+    A({ kind: 'sale', status: 'ok', itemID: F, count: 4, received: 400, t: T + 20 }),
+  ];
+  const p = craftingBook({ entries, faction: 'Alliance', start: T, returns, priceAt: () => 1, now: T + 30 }).products[0];
+  assert.deepEqual([p.cancelled, p.expired, p.repostsPerSale], [10, 2, 3]);
 });

@@ -15,6 +15,10 @@
 // - Deposits per item: paid on posts minus returned with sales (listings still up count as paid until they sell).
 // - "Same reagents that day": the product's recipe (its latest recorded craft) at the reagents' prices at the sale's
 //   time, for comparing with what the units actually cost. Vendor reagents at the last price paid at a vendor.
+// - Reposts per sale (Josh, 2026-12-05: how many times an item has to be posted again before it sells): units of the
+//   product cancelled or expired since the start ÷ units sold since the start (older stock included on both sides: a
+//   property of the item's market). Cancels and expiries from TSM's own records (csvCancelled / csvExpired, realm
+//   "Normal"; tsmReturns below), which TSM writes on /reload or logout like BavvbScan.
 // - "Cost each now" / "Margin now" (Josh, 2026-12-05): the same recipe at the latest prices (`now`), and the product's
 //   latest AH price after the AH cut minus that cost. Beside FIFO, never instead of it.
 import fs from 'node:fs';
@@ -50,7 +54,7 @@ function takeFrom(lots, n, valueAt) {
  * = this faction's ok purchases before start; priceAt(id, t) -> copper or null; now (Unix s).
  * Returns { start, products: [...], counts }.
  */
-export function craftingBook({ entries, faction, start, opening = new Map(), boughtBefore = [], priceAt, now }) {
+export function craftingBook({ entries, faction, start, opening = new Map(), boughtBefore = [], returns = [], priceAt, now }) {
   const queues = new Map();
   const q = (id) => { if (!queues.has(id)) queues.set(id, []); return queues.get(id); };
   // opening stock: the newest purchases cover the units held; the rest is valued at market when used
@@ -92,7 +96,7 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
   const products = new Map();
   const product = (id, name) => {
     if (!products.has(id)) products.set(id, { itemID: id, name: name ?? null, profession: null, crafts: 0, made: 0, craftCost: 0,
-      craftMarket: 0, craftUnknown: 0, sold: 0, older: 0, received: 0, cost: 0, deposits: 0, returned: 0, sales: [] });
+      craftMarket: 0, craftUnknown: 0, sold: 0, older: 0, cancelled: 0, expired: 0, received: 0, cost: 0, deposits: 0, returned: 0, sales: [] });
     return products.get(id);
   };
   const counts = { crafts: 0, sales: 0, posts: 0, vendor: 0, buys: 0, unknownUnits: 0 };
@@ -161,6 +165,12 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
     const nowPrice = priceAt(p.itemID, now);
     p.heldWorth = nowPrice == null ? null : p.held * nowPrice;
     p.depositsNet = p.deposits - p.returned;
+    for (const x of returns) {
+      if (x.itemID !== p.itemID || x.faction !== faction || !(x.t >= start)) continue;
+      if (x.kind === 'cancel') p.cancelled += x.count; else if (x.kind === 'expired') p.expired += x.count;
+    }
+    const soldAll = p.sold + p.older;
+    p.repostsPerSale = soldAll > 0 ? (p.cancelled + p.expired) / soldAll : null;
     p.profit = p.received - p.cost - p.depositsNet;
     p.sales.sort((a, b) => b.t - a.t);
     out.push(p);
@@ -208,7 +218,37 @@ function readJsonl(dir) {
 }
 
 /** Reader for the server: ledger + holdings log + market.db prices -> craftingBook per faction. */
-export function craftingReader({ ledgerDir, logDir, getDb }) {
+/** TSM's cancel and expiry records (every account's TradeSkillMasterDB, one realm) -> [{ kind: 'cancel' | 'expired',
+ *  itemID, count, t, char, faction }]. The faction comes from TSM's own per-character keys ("s@Name - Faction - Realm@..."). */
+export function tsmReturns(dbs, realm = 'Normal') {
+  const out = [];
+  for (const db of dbs) {
+    const factionOf = new Map();
+    for (const k of Object.keys(db)) {
+      const m = /^s@(.+) - (Alliance|Horde) - (.+?)@/.exec(k);
+      if (m && m[3] === realm) factionOf.set(Buffer.from(m[1], 'latin1').toString('utf8'), m[2]);
+    }
+    for (const [kind, field] of [['cancel', 'csvCancelled'], ['expired', 'csvExpired']]) {
+      const csv = db[`r@${realm}@internalData@${field}`];
+      if (typeof csv !== 'string') continue;
+      const [head, ...lines] = csv.split(/\r?\n/);
+      const cols = head.split(',');
+      const at = (name) => cols.indexOf(name);
+      const [iItem, iQty, iPlayer, iTime] = [at('itemString'), at('quantity'), at('player'), at('time')];
+      for (const line of lines) {
+        const f = line.split(',');
+        const id = /^i:(\d+)/.exec(f[iItem] ?? '')?.[1];
+        const count = Number(f[iQty]), t = Number(f[iTime]);
+        if (!id || !(count > 0) || !(t > 0)) continue;
+        const char = Buffer.from(f[iPlayer] ?? '', 'latin1').toString('utf8');
+        out.push({ kind, itemID: Number(id), count, t, char, faction: factionOf.get(char) ?? null });
+      }
+    }
+  }
+  return out;
+}
+
+export function craftingReader({ ledgerDir, logDir, getDb, getTsmDbs = () => [] }) {
   return (faction = 'Alliance') => {
     if (!HOUSE_OF[faction]) throw new Error(`unknown faction ${faction}`);
     const ledger = readJsonl(ledgerDir);
@@ -229,7 +269,7 @@ export function craftingReader({ ledgerDir, logDir, getDb }) {
     const boughtBefore = ledger.filter((e) => e.kind === 'buy' && e.status === 'ok' && e.faction === faction && e.t < start)
       .map((e) => ({ itemID: Number(e.itemID), count: e.count, price: e.price, t: e.t }));
     const now = Math.floor(Date.now() / 1000);
-    const res = craftingBook({ entries: ledger, faction, start, opening: new Map([...opening].map(([k, v]) => [Number(k), v])), boughtBefore, priceAt, now });
+    const res = craftingBook({ entries: ledger, faction, start, opening: new Map([...opening].map(([k, v]) => [Number(k), v])), boughtBefore, returns: tsmReturns(getTsmDbs()), priceAt, now });
     const latestLedger = Math.max(...ledger.map((e) => e.t ?? e.t1 ?? 0));
     const lastReading = readings.filter((r) => r.t <= start).at(-1)?.t ?? null;
     return { ...res, faction, latestLedger, openingAt: lastReading };

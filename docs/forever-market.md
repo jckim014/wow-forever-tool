@@ -292,6 +292,11 @@ at a vendor), and "Crafting that day would make" = received - that. Descriptive 
 Mageblood Elixirs (87.9s each) and 10 Mystic Rugged Armor Kits (Simone).
 Refresh (Josh, 2026-12-05) first runs collector/ledger.mjs updateLedger (as the hourly sync; never writes a line twice), so
 /reload in game + Refresh shows new records at once; the header says how many were copied.
+Reposts per sale (Josh, 2026-12-05): units cancelled or expired ÷ units sold since the start (older stock on both
+sides), from TSM's own csvCancelled / csvExpired (realm "Normal", faction from TSM's per-character keys; `tsmReturns`),
+read straight from TradeSkillMaster.lua (updated on /reload or logout); the detail line projects it onto units held.
+Not copied into the ledger and not recorded by BavvbScan (offered as a safety copy, Josh declined: TSM's records do it).
+Cost of sold, Deposits lost and the sales' Your cost show in accounting parentheses: (70g 62s).
 Cost each now / Margin now (Josh, 2026-12-05, beside FIFO, never instead): the latest craft's recipe at the latest hourly
 prices (vendor reagents at the last vendor price), and the product's latest AH price x 0.95 minus that. Units made under 1
 (BavvbScan 2.4 records from posting mid-batch, 0.1 a craft) count as 1. Refresh needs a server started after b778797:

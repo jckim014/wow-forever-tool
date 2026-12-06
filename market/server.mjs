@@ -387,6 +387,7 @@ const readCrafting = craftingReader({
   ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
   logDir: process.env.FOREVER_HOLDINGS_DIR || path.join(dataRoot, 'holdings'),
   getDb,
+  getTsmDbs: readTsmDbs,
 });
 
 // ---- API ----
