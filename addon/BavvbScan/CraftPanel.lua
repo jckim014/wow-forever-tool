@@ -160,6 +160,30 @@ local function bagCount(id)
   if C_Item and C_Item.GetItemCount then n = C_Item.GetItemCount(id) elseif GetItemCount then n = GetItemCount(id) end
   return n or 0
 end
+-- Units of an item you hold (Josh, 2026-12-06: "(n)" after a product's name): TSM's own totals, so bags, bank and mail
+-- on every character TSM knows (this WoW account, plus synced ones) and units listed on the AH; TSM takes a sold auction
+-- off at the "buyer has been found" message, before the gold is collected. Without TSM: this character's bags and bank.
+local stockCache = {} -- item -> count; emptied when stock may have changed (bags, a post, a sale): scrolling asks TSM nothing
+local function stockCount(id)
+  if stockCache[id] then return stockCache[id] end
+  local n = 0
+  if TSM_API and TSM_API.GetPlayerTotals then
+    local ok, a, b, c, d = pcall(TSM_API.GetPlayerTotals, "i:" .. id)
+    if ok then n = (a or 0) + (b or 0) + (c or 0) + (d or 0) end
+  end
+  if n == 0 and not (TSM_API and TSM_API.GetPlayerTotals) then
+    if C_Item and C_Item.GetItemCount then n = C_Item.GetItemCount(id, true) or 0 elseif GetItemCount then n = GetItemCount(id, true) or 0 end
+  end
+  stockCache[id] = n
+  return n
+end
+-- a row's name with the stock of its product after it ("" in the name marks the place; none held = nothing shown)
+local function withStock(s)
+  local text = s.left or ""
+  if not s.stock then return text end
+  local n = stockCount(s.stock)
+  return (text:gsub("", n > 0 and (" (" .. n .. ")") or "", 1))
+end
 local function mailCount(id)
   if BavvbScanMailHeld then return (BavvbScanMailHeld(id)) end
   return 0
@@ -513,16 +537,81 @@ local COLUMNS = {
 local ARROWS = 48 -- two 22-wide arrow buttons and their gaps
 local CONTROLS = { crafts = 104, queue = 80 + ARROWS, shop = 0 } -- crafts: 12 px clear of the box's left border art (it clipped TSM)
 
+local function fillTip(tt, tip)
+  for n, line in ipairs(tip) do
+    if n == 1 then tt:SetText(type(line) == "table" and line[1] or line)
+    elseif type(line) == "table" then tt:AddDoubleLine(line[1], line[2], 0.9, 0.9, 0.9, 1, 1, 1)
+    else tt:AddLine(line, 0.9, 0.9, 0.9, true) end
+  end
+end
+
 local function setTip(owner, tip)
   if not tip then return end
   if type(tip) == "function" then tip = tip() end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-  for n, line in ipairs(tip) do
-    if n == 1 then GameTooltip:SetText(type(line) == "table" and line[1] or line)
-    elseif type(line) == "table" then GameTooltip:AddDoubleLine(line[1], line[2], 0.9, 0.9, 0.9, 1, 1, 1)
-    else GameTooltip:AddLine(line, 0.9, 0.9, 0.9, true) end
-  end
+  fillTip(GameTooltip, tip)
   GameTooltip:Show()
+end
+
+-- A row about an item (Josh, 2026-12-06): the game's own tooltip for the item (TSM adds its lines there as everywhere)
+-- with the /bsf breakdown right under it, as one column beside the mouse. The column is measured once both are filled
+-- and moved as a block so it stays on screen (2026-12-06: placed separately, a tall item tooltip was pushed down over
+-- the breakdown); taller than the screen, the breakdown goes beside the item tooltip instead. The breakdown hangs from
+-- the item tooltip, so it follows if the item tooltip grows (item data arriving late).
+local breakdownTip
+local GAP = 4
+local function hideTips()
+  GameTooltip:Hide()
+  if breakdownTip then breakdownTip:Hide() end
+end
+local function placeTips(bd)
+  local scale = UIParent:GetEffectiveScale()
+  local x, y = GetCursorPosition()
+  x, y = x / scale + 16, y / scale
+  local screen = UIParent:GetHeight()
+  local h1 = GameTooltip:GetHeight()
+  local h2 = bd and bd:GetHeight() or 0
+  GameTooltip:ClearAllPoints()
+  if bd then bd:ClearAllPoints() end
+  if not bd or h1 + GAP + h2 <= screen then
+    local column = h1 + (bd and GAP + h2 or 0)
+    -- the item tooltip's bottom a little above the mouse, so the breakdown starts near the mouse; then kept on screen
+    local top = math.max(math.min(y + h1 + 8, screen), column)
+    GameTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, top)
+    if bd then bd:SetPoint("TOPLEFT", GameTooltip, "BOTTOMLEFT", 0, -GAP) end
+  else
+    local top = math.max(math.min(y + h1 / 2, screen), math.max(h1, h2))
+    GameTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, top)
+    bd:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", GAP, 0)
+  end
+end
+-- /bsf tips (Josh, 2026-12-06: "I want to try back and forth"): off = the breakdown alone beside the row, as before
+function BavvbScanItemTipsToggle()
+  BavvbScanDB.itemTips = not BavvbScanDB.itemTips or nil
+  print("|cff33ff99BavvbScan|r: hovering a /bsf row now shows " .. (BavvbScanDB.itemTips
+    and "the game's item tooltip with the breakdown under it." or "the breakdown only, beside the row (as before).")
+    .. " Type /bsf tips to switch.")
+end
+
+local function setItemTips(owner, item, tip)
+  GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+  GameTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, 0) -- placed properly once measured
+  GameTooltip:SetHyperlink("item:" .. item)
+  GameTooltip:Show()
+  if type(tip) == "function" then tip = tip() end
+  local bd
+  if tip then
+    if not breakdownTip then
+      breakdownTip = CreateFrame("GameTooltip", "BavvbScanBreakdownTip", UIParent, "GameTooltipTemplate")
+      breakdownTip:SetClampedToScreen(true)
+    end
+    bd = breakdownTip
+    bd:SetOwner(owner, "ANCHOR_NONE")
+    bd:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+    fillTip(bd, tip)
+    bd:Show()
+  end
+  placeTips(bd)
 end
 
 local function makeRow(i, parent)
@@ -577,10 +666,11 @@ local function makeRow(i, parent)
   b.sel:Hide()
   b:SetScript("OnEnter", function(self)
     local s = self.spec
-    if s and (s.onClick or s.tip) then self.hl:Show() end
-    if s then setTip(self, s.tip) end
+    if s and (s.onClick or s.tip or s.item) then self.hl:Show() end
+    if s and s.item and BavvbScanDB.itemTips then setItemTips(self, s.item, s.tip)
+    elseif s then setTip(self, s.tip) end
   end)
-  b:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
+  b:SetScript("OnLeave", function(self) self.hl:Hide(); hideTips() end)
   b:SetScript("OnClick", function(self) if self.spec and self.spec.onClick then self.spec.onClick() end end)
   b:EnableMouseWheel(true)
   b:SetScript("OnMouseWheel", function(_, d) BavvbScanCraftScroll(-d * 3) end)
@@ -626,7 +716,7 @@ local function drawRow(b, s, cols, controls)
   b.name:ClearAllPoints()
   b.name:SetPoint("LEFT", b, "LEFT", left, 0)
   b.name:SetPoint("RIGHT", b, "RIGHT", right, 0)
-  b.name:SetText(s.left or "")
+  b.name:SetText(withStock(s))
   if s.rid and s.rid == selected then b.sel:Show() else b.sel:Hide() end
   -- a number box and/or a button on the right
   if s.box then
@@ -730,6 +820,16 @@ local function layout()
   else slider:Hide() end
 end
 
+-- redraw the visible rows (not a recalculation) once, a moment after stock changed
+local redrawPending
+local function redrawSoon(delay)
+  if redrawPending or not (panel and panel:IsShown()) then return end
+  redrawPending = true
+  C_Timer.After(delay, function() redrawPending = false; stockCache = {}; if panel and panel:IsShown() then layout() end end)
+end
+-- "A buyer has been found for your auction of %s." up to the item name
+local SOLD_PREFIX = ERR_AUCTION_SOLD_S and ERR_AUCTION_SOLD_S:match("^(.-)%%s") or nil
+
 function BavvbScanCraftScroll(delta)
   offset = offset + delta
   if panel and panel:IsShown() then layout() end
@@ -744,6 +844,7 @@ local function button(parent, w, text, fn)
   return b
 end
 
+local restoreHost -- compact mode (below): puts the profession window back to its own size
 local function makePanel()
   if panel then return panel end
   local p = CreateFrame("Frame", "BavvbScanFavPanel", UIParent)
@@ -753,11 +854,15 @@ local function makePanel()
   p:EnableMouse(true)
   p:SetMovable(true)
   p:RegisterForDrag("LeftButton")
-  p:SetScript("OnDragStart", function(self) if mode == "alone" then self:StartMoving() end end)
+  -- movable on its own and in compact mode (Josh, 2026-12-06); docked beside the profession window it follows that
+  p:SetScript("OnDragStart", function(self)
+    if mode == "alone" or (mode == "profession" and BavvbScanDB.compact) then self:StartMoving() end
+  end)
   p:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local x, y = self:GetLeft(), self:GetTop()
-    if x and y then BavvbScanDB.favPos = { x, y } end
+    if not (x and y) then return end
+    if mode == "alone" then BavvbScanDB.favPos = { x, y } else BavvbScanDB.compactPos = { x, y, self:GetHeight() } end
   end)
   p.bg = p:CreateTexture(nil, "BACKGROUND")
   p.bg:SetAllPoints()
@@ -780,7 +885,7 @@ local function makePanel()
   p.close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
   p.close:SetPoint("TOPRIGHT", 2, 2)
   p.close:SetScript("OnClick", function()
-    if mode == "profession" then closedFor = profession end
+    if mode == "profession" then closedFor = profession; restoreHost(ProfessionsFrame or TradeSkillFrame) end -- never left invisible
     p:Hide()
   end)
   -- tabs
@@ -795,6 +900,16 @@ local function makePanel()
   end
   p.prof = button(p, 150, "", nil) -- the profession shown, when on its own: click for the next
   p.prof:SetPoint("TOPRIGHT", -PAD, -50)
+  -- docked: Compact shrinks the profession window out of sight (still open, so crafting works) and puts /bsf in its place
+  p.compact = button(p, 150, "", function() BavvbScanCompactToggle() end)
+  p.compact:SetPoint("TOPRIGHT", -PAD, -50)
+  p.compact:SetScript("OnEnter", function(self)
+    setTip(self, BavvbScanDB.compact
+      and { "Full window", "Brings the profession window back and docks this window beside it again." }
+      or { "Compact", "Shrinks the profession window out of sight and puts this window in its place. The profession window stays open, so Craft next keeps working; clicking a recipe still selects it there.", "Click again (Full window) to bring it back. Kept until you switch it off." })
+  end)
+  p.compact:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  p.compact:Hide()
   -- the Crafts filters
   p.search = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
   p.search:SetSize(160, 20)
@@ -953,10 +1068,13 @@ local function recipeTip(r, used, book, knownNow)
     end
   end
   t[#t + 1] = { color(GOLD, "Cost"), money(r.cheapest) }
-  for _, e in ipairs(r.exits) do
-    local label = exitShort(e.name)
-    if e.name == "AH" and r.ahPrice then label = label .. color(GREY, "  (sells " .. money(r.ahPrice) .. " each)") end
-    t[#t + 1] = { (e == used and color(GOLD, "> ") or "   ") .. label .. (e.isBest and color(GOLD, " *") or ""), money(e.value) .. "  " .. profitText(e.profit) }
+  -- only the exit in use (Josh, 2026-12-06), labelled Profit to line up with Cost; the others are on the Exit cell
+  if used then
+    local at = exitShort(used.name)
+    if used.name == "AH" and r.ahPrice then at = at .. ", sells " .. money(r.ahPrice) .. " each" end
+    t[#t + 1] = { color(GOLD, "Profit") .. color(GREY, "  (" .. at .. ")"), profitText(used.profit) }
+  else
+    t[#t + 1] = { color(GOLD, "Profit"), color(GREY, "no exit") }
   end
   if #r.unpriced > 0 then t[#t + 1] = color(GREY, table.concat(r.unpriced, ", ") .. " unpriced") end
   local ours, tsm = Core.sold(BavvbScanApi, book.faction, r.product)
@@ -1122,10 +1240,10 @@ local function buildCrafts(fav, res)
       if e.isBest and e ~= used then exitTip[#exitTip + 1] = "Best: " .. e.name .. ", profit " .. profitText(e.profit) end
     end
     if #x.names > 1 then exitTip[#exitTip + 1] = color(GREY, "Click to switch (" .. table.concat(x.names, ", ") .. "). The queue uses the same exit.") end
-    local name = r.name
+    local name = r.name .. ""
     if known and not x.known then name = color(GREY, name) end
     if q then name = name .. color(GREY, "  (" .. q .. " queued)") end
-    specs[#specs + 1] = { key = "c:" .. rid, rid = rid, left = name, star = x.star,
+    specs[#specs + 1] = { key = "c:" .. rid, rid = rid, left = name, star = x.star, item = r.product, stock = r.product,
       starClick = function() stars[rid] = not stars[rid] or nil; BavvbScanFavRefresh() end,
       cells = { color(GREY, used and exitShort(used.name) or "-"),
         r.ahPrice and (x.spike and color(AMBER, money(r.ahPrice) .. " !") or priced(r.ahPrice, r.ahSource)) or color(GREY, "-"),
@@ -1196,8 +1314,8 @@ local function buildQueue(fav, res)
       end
       firstText = color(GREY, "  · make " .. table.concat(parts, ", ") .. " first")
     end
-    specs[#specs + 1] = { key = "q:" .. rid, rid = rid,
-      left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) .. firstText or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
+    specs[#specs + 1] = { key = "q:" .. rid, rid = rid, item = r and r.product, stock = r and r.product,
+      left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. "" .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) .. firstText or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
       cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can), each, profitText(c and c.profit and e.count * c.profit), "" },
       tip = r and function()
         local row = res.row(rid)
@@ -1291,7 +1409,7 @@ local function buildShop(fav, res)
     local cap = check.caps[l.item]
     if l.buy > 0 then buying = buying + 1 end
     local bags = math.min(bagCount(l.item), l.need)
-    specs[#specs + 1] = { left = reagentName(l), indent = 8,
+    specs[#specs + 1] = { left = reagentName(l), indent = 8, item = l.item,
       cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), cap and money(cap) or color(GREY, "none") },
       tip = { l.name, { "Bags", tostring(bagCount(l.item)) }, { "Mailbox (last visit)", tostring(mailCount(l.item)) },
         color(GREY, "Green: the bags hold all the queue needs. Red: some is still missing from the bags.") } }
@@ -1303,7 +1421,7 @@ local function buildShop(fav, res)
       cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), "" }, cellTip = { nil, nil, mailTip } }
     for _, l in ipairs(need.vendor) do
       local bags = math.min(bagCount(l.item), l.need)
-      specs[#specs + 1] = { left = reagentName(l), indent = 8,
+      specs[#specs + 1] = { left = reagentName(l), indent = 8, item = l.item,
         cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), "" } }
     end
   end
@@ -1417,6 +1535,7 @@ end
 function BavvbScanFavRefresh()
   if BavvbScanVendorSoon then BavvbScanVendorSoon() end -- the queue may have changed: update Buy for queue
   if not panel or not panel:IsShown() then return end
+  stockCache = {} -- a full refresh reads stock afresh too
   local fav = BavvbScanFavorites
   local t = tab()
   for _, b in ipairs(panel.tabs) do
@@ -1488,6 +1607,64 @@ end
 
 -- ---------- showing it ----------
 
+-- Compact mode (Josh, 2026-12-06: the AH, the profession window and /bsf don't fit on screen together, and he only
+-- looked at the profession window for stock, now the "(n)"). The profession window is moved just off the left edge of
+-- the screen at full size, not closed (that ends the crafting session) and not shrunk (2026-12-06: shrinking and growing
+-- it back broke the layout of its bottom bar). Its own anchors are kept and put back for Full window, on close and on
+-- /bsf's close, so it always opens where the game puts it. If the game re-places it (its panel layout), it goes off again.
+local hostPoints, hostClamped -- the profession window's anchors and clamping while it is moved away
+function restoreHost(host)
+  if not (host and hostPoints) then return end
+  pcall(function()
+    host:ClearAllPoints()
+    for _, pt in ipairs(hostPoints) do host:SetPoint((unpack or table.unpack)(pt)) end
+    if host.SetClampedToScreen then host:SetClampedToScreen(hostClamped) end
+  end)
+  hostPoints = nil
+end
+local function moveAway(host)
+  pcall(function()
+    if not hostPoints then
+      hostPoints = {}
+      for i = 1, (host:GetNumPoints() or 0) do hostPoints[i] = { host:GetPoint(i) } end
+      hostClamped = host.IsClampedToScreen and host:IsClampedToScreen() or false
+    end
+    if host.SetClampedToScreen then host:SetClampedToScreen(false) end
+    host:ClearAllPoints()
+    host:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -100, 0) -- just off the left edge: still shown, nothing to click
+  end)
+end
+local function placeDocked(p, host)
+  p:ClearAllPoints()
+  if BavvbScanDB.compact then
+    local pos = BavvbScanDB.compactPos
+    if pos then
+      p:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2])
+      p:SetHeight(pos[3] or H)
+    else
+      -- where the profession window was (its top-left corner, in this window's units)
+      local left, top = host:GetLeft(), host:GetTop()
+      local ratio = host:GetEffectiveScale() / p:GetEffectiveScale()
+      if left and top then p:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * ratio, top * ratio) else p:SetPoint("CENTER") end
+      p:SetHeight(math.max(360, host:GetHeight() * ratio))
+    end
+    moveAway(host)
+  else
+    restoreHost(host)
+    p:SetPoint("TOPLEFT", host, "TOPRIGHT", 52, 0) -- clear of the profession tabs on the window's right edge
+    p:SetHeight(math.max(360, host:GetHeight()))
+  end
+  p.compact:SetText(BavvbScanDB.compact and "Full window" or "Compact")
+  p.compact:Show()
+end
+-- the game's panel layout may put the profession window back on screen: while compact, it goes off again
+if hooksecurefunc and UpdateUIPanelPositions then
+  hooksecurefunc("UpdateUIPanelPositions", function()
+    local host = ProfessionsFrame or TradeSkillFrame
+    if hostPoints and host and host:IsShown() and BavvbScanDB.compact then hostPoints = nil; moveAway(host) end
+  end)
+end
+
 local function dock()
   local host = ProfessionsFrame or TradeSkillFrame
   if not host or not host:IsShown() then return end
@@ -1499,15 +1676,23 @@ local function dock()
   if mode == "alone" and panel and panel:IsShown() then BavvbScanFavRefresh() return end -- left where Josh put it
   local p = makePanel()
   mode = "profession"
-  p:ClearAllPoints()
-  p:SetPoint("TOPLEFT", host, "TOPRIGHT", 52, 0) -- clear of the profession tabs on the window's right edge
-  p:SetHeight(math.max(360, host:GetHeight()))
+  if not hostPoints then placeDocked(p, host) end -- already compact: stays where it is (a profession switch, a refresh)
   p:Show()
   BavvbScanFavRefresh()
 end
 
+function BavvbScanCompactToggle()
+  local host = ProfessionsFrame or TradeSkillFrame
+  BavvbScanDB.compact = not BavvbScanDB.compact or nil
+  if panel and mode == "profession" and host and host:IsShown() then
+    if not BavvbScanDB.compact then restoreHost(host) end
+    placeDocked(panel, host)
+  end
+end
+
 local function undock()
   closedFor = nil
+  restoreHost(ProfessionsFrame or TradeSkillFrame) -- it opens at full size next time
   if panel and mode == "profession" then panel:Hide() end
 end
 
@@ -1515,6 +1700,8 @@ end
 function BavvbScanFavToggle()
   local p = makePanel()
   if p:IsShown() and mode == "alone" then p:Hide() return end
+  if mode == "profession" then restoreHost(ProfessionsFrame or TradeSkillFrame) end
+  p.compact:Hide()
   mode = "alone"
   p:ClearAllPoints()
   local pos = BavvbScanDB.favPos
@@ -1583,8 +1770,12 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
       batchEnded(o, true)
       BavvbScanFavRefresh()
     end
+  elseif event == "CHAT_MSG_SYSTEM" or event == "AUCTION_HOUSE_AUCTION_CREATED" then
+    -- an auction sold or posted: TSM updates its counts on these too, so redraw the (n) a moment later
+    if event == "AUCTION_HOUSE_AUCTION_CREATED" or (type(a) == "string" and SOLD_PREFIX and a:find(SOLD_PREFIX, 1, true)) then redrawSoon(1) end
   elseif event == "BAG_UPDATE_DELAYED" then
     if notice and notice:IsShown() then C_Timer.After(0.2, noticeNext) end
+    if tab() == "crafts" then redrawSoon(0.5) end -- the Crafts rows' (n): just a redraw, no recalculation
     -- held counts and "can make" follow the bags (at most twice a second)
     if panel and panel:IsShown() and tab() ~= "crafts" and not bagsPending then
       bagsPending = true
@@ -1595,6 +1786,6 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
     C_Timer.After(0.1, function() pending = false; dock() end)
   end
 end)
-for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "ADDON_LOADED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "BAG_UPDATE_DELAYED" }) do
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "ADDON_LOADED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "BAG_UPDATE_DELAYED", "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_AUCTION_CREATED" }) do
   pcall(f.RegisterEvent, f, e)
 end

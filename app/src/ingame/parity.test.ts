@@ -460,8 +460,135 @@ describe('CraftPanel.lua runs', () => {
     expect(out.saved).toMatchObject({ learned: 2, matched: 2 })
     expect(out.tip.some((l: string) => l.startsWith('Cost = '))).toBe(true)
     expect(out.tip.some((l: string) => l.startsWith('Sold / day:'))).toBe(true)
+    // only the exit in use, as one Profit line under Cost (Josh, 2026-12-06)
+    expect(out.tip.filter((l: string) => l.startsWith('Profit')).length).toBe(1)
+    expect(out.tip.findIndex((l: string) => l.startsWith('Profit'))).toBe(out.tip.findIndex((l: string) => l.startsWith('Cost = ')) + 1)
+    expect(out.tip.some((l: string) => /^(> )?(Vendor|DE|AH)( *)? = /.test(l))).toBe(false)
     expect(out.opened).toEqual([10])
     if (process.env.BAVVB_PRINT) console.log([...out.known, '---', ...out.tip].join('\n'))
+  })
+
+  it('hover a recipe: the game\'s item tooltip with the breakdown under it, one column kept on screen; both hide on leave', () => {
+    const out = runLua(load, `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      function GetCursorPosition() return 400, 300 end -- at scale 2: x 200, y 150 (near the bottom)
+      UIParent.GetEffectiveScale = function() return 2 end
+      local screenH = 1080
+      UIParent.GetHeight = function() return screenH end
+      local at = {}
+      GameTooltip.SetHyperlink = function(self, l) self.link = l end
+      GameTooltip.GetHeight = function() return 300 end
+      GameTooltip.SetPoint = function(self, p, rel, rp, x, y) at.item = { p, rp, x, y } end
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local row = BAVVB_ROW("Bag")
+      -- /bsf tips off (the default): the breakdown alone in the game tooltip, no item tooltip
+      row.scripts.OnEnter(row)
+      local off = { link = GameTooltip.link, first = BAVVB_PLAIN(GameTooltip.text), extra = BavvbScanBreakdownTip ~= nil }
+      row.scripts.OnLeave(row)
+      BavvbScanItemTipsToggle() -- what /bsf tips calls
+      local on = BavvbScanDB.itemTips
+      row.scripts.OnEnter(row)
+      local tip = BavvbScanBreakdownTip
+      local shown = { item = GameTooltip.shown, link = GameTooltip.link, breakdown = tip and tip.shown, first = tip and BAVVB_PLAIN(tip.text) }
+      row.scripts.OnLeave(row)
+      local after = { item = GameTooltip.shown, breakdown = tip.shown }
+      -- the breakdown is 500 tall (stub): column 300 + 4 + 500 = 804
+      tip.SetPoint = function(self, p, rel, rp, x, y) at.bd = { p, rel == GameTooltip and "item" or "?", rp, x, y } end
+      row.scripts.OnEnter(row)
+      local column = { item = at.item, bd = at.bd }
+      screenH = 700 -- too short for a column: side by side
+      row.scripts.OnEnter(row)
+      return { off = off, on = on, shown = shown, after = after, product = BAVVB_ROW("Bag").spec.item, column = column, side = { item = at.item, bd = at.bd } }`)
+    expect(out.off).toMatchObject({ extra: false })
+    expect(out.off.link ?? null).toBe(null)
+    expect(out.off.first).toMatch(/^Bag/)
+    expect(out.on).toBe(true)
+    expect(out.shown).toMatchObject({ item: true, breakdown: true })
+    expect(out.shown.link).toBe(`item:${out.product}`)
+    expect(out.shown.first).toMatch(/^Bag/)
+    expect(out.after).toEqual({ item: false, breakdown: false })
+    // near the bottom: the column is lifted so the breakdown's bottom is on screen (top at 804), breakdown under the item
+    expect(out.column).toEqual({ item: ['TOPLEFT', 'BOTTOMLEFT', 216, 804], bd: ['TOPLEFT', 'item', 'BOTTOMLEFT', 0, -4] })
+    // screen 700: side by side, top at the taller one's height (500)
+    expect(out.side).toEqual({ item: ['TOPLEFT', 'BOTTOMLEFT', 216, 500], bd: ['TOPLEFT', 'item', 'TOPRIGHT', 4, 0] })
+  })
+
+  it('(n) after a product\'s name: TSM\'s totals (bags, bank, mail, AH, alts), else bags + bank; nothing when none', () => {
+    const out = runLua(load, `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local bag = BAVVB_ROW("Bag").spec.stock
+      local none = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
+      BAVVB_BAGS[bag] = 3; BavvbScanFavRefresh()
+      local own = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
+      local asked
+      TSM_API = { GetPlayerTotals = function(s) asked = s; return 2, 5, 1, 4 end }
+      BavvbScanFavRefresh()
+      local tsm = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
+      return { none = none, own = own, tsm = tsm, asked = asked, bag = bag }`)
+    expect(out.none).toBe('Bag')
+    expect(out.own).toBe('Bag (3)')
+    expect(out.tsm).toBe('Bag (12)')
+    expect(out.asked).toBe(`i:${out.bag}`)
+  })
+
+  it('compact mode: the profession window moves off screen (still open, full size), /bsf takes its place and can be dragged; back on Full window or close', () => {
+    const out = runLua(load, `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      local hp = { { "TOPLEFT", "UIParent", "TOPLEFT", 16, -116 } } -- the profession window's own anchor (names for the test)
+      local clamped = true
+      ProfessionsFrame.GetNumPoints = function() return #hp end
+      ProfessionsFrame.GetPoint = function(_, i) return (unpack or table.unpack)(hp[i]) end
+      ProfessionsFrame.ClearAllPoints = function() hp = {} end
+      ProfessionsFrame.SetPoint = function(_, a, rel, b, x, y) hp[#hp + 1] = { a, rel == UIParent and "UIParent" or rel, b, x, y } end
+      ProfessionsFrame.IsClampedToScreen = function() return clamped end
+      ProfessionsFrame.SetClampedToScreen = function(_, v) clamped = v end
+      ProfessionsFrame.GetEffectiveScale = function() return 1.2 end
+      ProfessionsFrame.GetLeft = function() return 300 end
+      ProfessionsFrame.GetTop = function() return 700 end
+      ProfessionsFrame.GetHeight = function() return 600 end
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local p = BavvbScanFavPanel
+      local at, h, moving
+      p.GetEffectiveScale = function() return 1 end
+      p.SetPoint = function(_, pt, rel, rp, x, y) at = { pt, rel == UIParent and "UIParent" or rel == ProfessionsFrame and "profession" or "?", rp, x, y } end
+      p.SetHeight = function(_, v) h = v end
+      p.GetHeight = function() return h end
+      p.StartMoving = function() moving = true end
+      p.GetLeft = function() return 50 end
+      p.GetTop = function() return 800 end
+      local docked = { button = p.compact.shown, label = p.compact.text }
+      p.scripts.OnDragStart(p)
+      local dragDocked = moving or false
+      BavvbScanCompactToggle()
+      local compact = { host = hp[1], clamped = clamped, at = at, h = h, label = p.compact.text, saved = BavvbScanDB.compact }
+      p.scripts.OnDragStart(p); p.scripts.OnDragStop(p)
+      local dragged = { moving = moving, pos = BavvbScanDB.compactPos }
+      BavvbScanCompactToggle()
+      local full = { host = hp[1], clamped = clamped, at = at, label = p.compact.text, saved = BavvbScanDB.compact or false }
+      BavvbScanCompactToggle()
+      local again = at
+      BAVVB_EVENT("TRADE_SKILL_CLOSE")
+      local closed = { host = hp[1], saved = BavvbScanDB.compact }
+      return { docked = docked, dragDocked = dragDocked, compact = compact, dragged = dragged, full = full, again = again, closed = closed }`)
+    expect(out.docked).toEqual({ button: true, label: 'Compact' })
+    expect(out.dragDocked).toBe(false) // docked beside the profession window: not draggable
+    // 300, 700 at the window's scale 1.2 -> 360, 840 in /bsf's units; height 600 x 1.2 = 720; the window off the left edge
+    expect(out.compact).toEqual({ host: ['TOPRIGHT', 'UIParent', 'TOPLEFT', -100, 0], clamped: false,
+      at: ['TOPLEFT', 'UIParent', 'BOTTOMLEFT', 360, 840], h: 720, label: 'Full window', saved: true })
+    expect(out.dragged).toEqual({ moving: true, pos: [50, 800, 720] })
+    // Full window: its own anchor and clamping back, /bsf docked beside it
+    expect(out.full).toEqual({ host: ['TOPLEFT', 'UIParent', 'TOPLEFT', 16, -116], clamped: true,
+      at: ['TOPLEFT', 'profession', 'TOPRIGHT', 52, 0], label: 'Compact', saved: false })
+    expect(out.again).toEqual(['TOPLEFT', 'UIParent', 'BOTTOMLEFT', 50, 800]) // compact again: where he dragged it
+    // closing the profession window while compact: its own anchor back; the setting stays on
+    expect(out.closed).toEqual({ host: ['TOPLEFT', 'UIParent', 'TOPLEFT', 16, -116], saved: true })
   })
 
   it('recipe IDs that don\'t match: every recipe shown, with a note', () => {

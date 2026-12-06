@@ -382,11 +382,15 @@ frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 
 SLASH_BAVVBSCAN1 = "/bscan"
 SLASH_BAVVBSCAN2 = "/bavvbscan"
--- /bsf: the crafting window, CraftPanel.lua (/bscan fav still works); /bsf gossip: NPCs whose window is skipped (Gossip.lua)
+-- /bsf: the crafting window, CraftPanel.lua (/bscan fav still works); /bsf gossip: NPCs whose window is skipped (Gossip.lua);
+-- /bsf tips: hovering a row shows the game's item tooltip too, or not (CraftPanel.lua)
 SLASH_BAVVBSCANFAV1 = "/bsf"
 SlashCmdList.BAVVBSCANFAV = function(msg)
-  if string.lower(strtrim(msg or "")) == "gossip" then
+  local m = string.lower(strtrim(msg or ""))
+  if m == "gossip" then
     if BavvbScanGossipList then BavvbScanGossipList() end
+  elseif m == "tips" then
+    if BavvbScanItemTipsToggle then BavvbScanItemTipsToggle() end
   elseif BavvbScanFavToggle then BavvbScanFavToggle() end
 end
 
