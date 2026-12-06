@@ -462,7 +462,9 @@ Open items to raise when relevant:
   changed since the previous report (reports/, baseline 2026-12-05 before raids), Alliance only; figures first, then
   discuss. His primary risk: raider demand falling off slowly and unseen.
 - **TSM patch** (2026-12-05): a TSM update replaces it; BavvbScan prints a red line at login (price sources only; the
-  tooltip labels aren't checked). Fix: `node data/private/tsm-patch/apply.mjs` + /reload (stops with an error if TSM
+  tooltip labels aren't checked). Fix: Josh's "Apply TSM patch" shortcut (Desktop and Documents\Forever Web App; also
+  runs the 11-18 Dashboard Activity Log fix, F:\World of Warcraft\TSM-DisableActivityLog.ps1), or
+  `node data/private/tsm-patch/apply.mjs` + /reload (stops with an error if TSM
   changed the lines it edits). Never commit or share it (TSM licence: personal-use changes only).
 - **Tears watch** (2026-12-04, Josh: time-sensitive, report quickly): Windows task "Tears supply watch" runs
   `data/private/tears-watch/watch.mjs` (v2) every 2 h at :10 until 12-12 (then deletes itself); report.txt there, toast
