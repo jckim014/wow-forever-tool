@@ -458,3 +458,16 @@ are normal background Node processes; don't stop them).
   (Josh: totals since the start go stale as prices move; he wants whether the craft pays, not overall profit),
   accounting parentheses, Margin now minus Deposits each, drag/hide rows (checked in headless Chrome on a test port).
   "Epics excluded?": no, Simone's crafts were saved 3 min after the hourly sync; Refresh copies them. Pushed ec2ffae.
+2026-12-06 (/bsf screen space + analysis talks): Josh's screen was crowded (AH + profession window + /bsf) and he used
+  the Blizzard window only for stock. Built (4515b5b): "(n)" stock after Crafts/Queue product names from
+  TSM_API.GetPlayerTotals (cached; sold auctions drop on the "buyer found" message), hover breakdown with only the chosen
+  exit as "Profit", the game item tooltip behind `/bsf tips` (he tried it, preferred the old tooltip: default off),
+  Compact mode. First compact shrank the profession window with SetScale and broke its bottom bar; now it moves the
+  window off screen (anchors restored) and /bsf drags (compactPos). Josh: compact and dragging work; Craft next from
+  compact untested. Analysis (Alliance, house 111): raid-goods basket fell to ~11-20 (new flask herbs settling), flat to
+  11-24, +3%/day to 11-30, +10%/day 11-30..12-02, then stalled; Fire, Earth, Flame Sac, Dark Rune slipping by 12-05.
+  Thanksgiving did not reduce supply (fresh units posted and AH listings rose; sales rose faster; Elemental Earth the
+  exception). Winners on current holdings: Blindweed +427g, Earth +412g, Flame Sac +313g; losers Marefoil, Shardtooth.
+  Dreamfoil held 1,290 at 20s 31c; John's 2,335 (37s 27c, in TSM's own buy log) went into ~610 Greater Arcane Elixirs
+  made before the crafting book started, so they are opening stock in the Crafting tab; Josh declined an estimated
+  back-fill.

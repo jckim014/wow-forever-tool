@@ -311,7 +311,8 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   `VendorBuy.lua`, pure logic in `FavCore.lua`): `/bsf` or docked beside the profession window. Tabs Crafts / Queue /
   Shopping, Craft next (makes a missing crafted reagent first, 2026-12-05), Buy for queue at merchants, Auctionator
   list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). A big BATCH DONE /
-  STOPPED notice with its own Craft next button when an order ends. Priced from the character's own
+  STOPPED notice with its own Craft next button when an order ends. Stock "(n)" after product names, `/bsf tips`
+  (item tooltip, default off) and a Compact mode (2026-12-06). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.
@@ -403,7 +404,16 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-05 late, last): Forever Market's Crafting tab reworked with Josh and pushed (ec2ffae);
+**Where we left off** (2026-12-06, last): /bsf made smaller for Josh's crowded screen (4515b5b, pushed): "(n)" stock
+after product names (TSM totals), one Profit line in the hover, `/bsf tips` item-tooltip switch (default off), Compact
+button (moves the profession window off screen; /bsf draggable). Josh checked compact and dragging; **Craft next from
+compact not yet confirmed: ask**. Analysis talks (Alliance): raid-goods prices accelerated 11-30 to 12-02 (basket
+~+10%/day) then stalled; Thanksgiving did not cut supply (fresh supply rose, demand rose faster; only Elemental Earth's
+supply dipped); biggest winners Blindweed, Elemental Earth, Small Flame Sac; held Dreamfoil 1,290 at avg 20s 31c
+(John's 2,335 at 37s 27c became ~610 Greater Arcane Elixirs sold). Crafts before the crafting book started (12-05
+18:21 PT) count as opening stock; Josh declined back-filling estimated GAE crafts.
+
+Before that (2026-12-05 late): Forever Market's Crafting tab reworked with Josh and pushed (ec2ffae);
 he checked every step. Refresh works (his server had predated it). BavvbScan 2.5 (in the WoW folder): crafts no longer
 recorded as 0.1 when the product is posted mid-batch. Crafting tab now: per unit sold in a period (Last 7 days default /
 30 days / All): Current stock | Revenue each | (Cost each) | (Deposits each) | Profit each | Reposts per sale (TSM's
