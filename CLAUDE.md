@@ -32,7 +32,8 @@ tools/auctionator_to_imports.py reference implementation of the Auctionator read
 tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until the app reaches parity
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua);
-                                merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua)
+                                merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
+                                prices for TSM (PriceSource.lua + a private TSM patch in data/private/tsm-patch)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)
@@ -306,7 +307,8 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
 - **In-game crafting window** (BavvbScan 2.x, Josh, 2026-12-03; `addon/BavvbScan/CraftPanel.lua`, `MailStock.lua`,
   `VendorBuy.lua`, pure logic in `FavCore.lua`): `/bsf` or docked beside the profession window. Tabs Crafts / Queue /
   Shopping, Craft next (makes a missing crafted reagent first, 2026-12-05), Buy for queue at merchants, Auctionator
-  list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). Priced from the character's own
+  list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). A big BATCH DONE /
+  STOPPED notice with its own Craft next button when an order ends. Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.

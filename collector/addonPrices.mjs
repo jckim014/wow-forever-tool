@@ -8,6 +8,9 @@
 // Since 2026-12-04 each faction also carries `week = { [id] = copper }`: the 7-day price (middle of the hourly cheapest
 // 15% over the last 7 days on that house; items with fewer than 24 hourly prices left out), so the crafting window can
 // flag a product whose price now is a spike (Josh: buyouts pushed the cheapest 15% far above normal).
+// Since 2026-12-05 each faction also carries `range = { [id] = "low:high" }`: the 14-day low and high (10th and 90th
+// percentile of the hourly cheapest 15% over 14 days; items with fewer than 48 hourly prices left out), for the TSM
+// price sources BSLow / BSHigh (PriceSource.lua; Josh wants the figures in TSM's tooltip).
 import fs from 'node:fs';
 import path from 'node:path';
 import { salesDoc } from './salesFile.mjs';
@@ -41,6 +44,10 @@ export function addonPricesLua(houses, now = Date.now()) {
     if (h.week) {
       out.push('  }, week = {');
       for (const [item, c] of Object.entries(h.week).sort((a, b) => a[0] - b[0])) out.push(`    [${item}] = ${Math.round(c)},`);
+    }
+    if (h.range) {
+      out.push('  }, range = {');
+      for (const [item, [lo, hi]] of Object.entries(h.range).sort((a, b) => a[0] - b[0])) out.push(`    [${item}] = "${Math.round(lo)}:${Math.round(hi)}",`);
     }
     out.push('  } },');
   }
@@ -80,6 +87,28 @@ export function weekPrices(db, house, t) {
   return out;
 }
 
+export const RANGE_DAYS = 14, RANGE_MIN_HOURS = 48, RANGE_LOW = 0.1, RANGE_HIGH = 0.9;
+
+/** Percentile of a sorted array, linear between neighbours. */
+export function percentile(sorted, p) {
+  const x = (sorted.length - 1) * p, i = Math.floor(x), f = x - i;
+  return i + 1 < sorted.length ? sorted[i] + f * (sorted[i + 1] - sorted[i]) : sorted[i];
+}
+
+/** The 14-day low and high per item on one house: 10th and 90th percentile of the hourly cheapest15 (> 0) since
+ * `t - 14 days`; items with fewer than RANGE_MIN_HOURS prices left out. -> { item: [low, high] } */
+export function rangePrices(db, house, t) {
+  const from = t - RANGE_DAYS * 86400;
+  const q = db.prepare('SELECT cheapest15 c FROM prices WHERE item = ? AND house = ? AND t > ? AND cheapest15 > 0');
+  const out = {};
+  for (const { item } of db.prepare('SELECT item FROM item_ids').all()) {
+    const v = q.all(item, house, from).map((r) => r.c).sort((a, b) => a - b);
+    if (v.length < RANGE_MIN_HOURS) continue;
+    out[item] = [percentile(v, RANGE_LOW), percentile(v, RANGE_HIGH)];
+  }
+  return out;
+}
+
 /** Newest snapshot's rows per faction from market.db (plus sold/day when a sales doc is given, and the 7-day price). */
 export function addonPricesFromDb(db, sales = null) {
   const sold = soldByFaction(sales);
@@ -91,6 +120,7 @@ export function addonPricesFromDb(db, sales = null) {
     houses[faction] = { house, t, rows };
     if (sold[faction]) houses[faction].sold = sold[faction];
     try { houses[faction].week = weekPrices(db, house, t); } catch { /* no week table: the window just shows no marks */ }
+    try { houses[faction].range = rangePrices(db, house, t); } catch { /* no range: TSM's BSLow / BSHigh stay blank */ }
   }
   return houses;
 }

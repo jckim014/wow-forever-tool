@@ -304,6 +304,7 @@ local function save()
     "Reload writes the file; then Refresh now in the app.")
   sound("READY_CHECK")
   if BavvbScanFavRefresh then BavvbScanFavRefresh() end -- the favorites panel uses the new scan at once
+  if BavvbScanPriceChanged then BavvbScanPriceChanged() end -- TSM's BS price sources too (PriceSource.lua)
   if BavvbScanShopCheck then BavvbScanShopCheck() end -- and names shopping-list recipes now under the margin
 end
 

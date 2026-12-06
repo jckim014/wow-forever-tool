@@ -53,3 +53,24 @@ test('weekPrices: middle of the hourly cheapest15 over 7 days, 24 prices at leas
   for (let h = 0; h < 30; h++) ins.run(3, 114, T - h * 3600, 7);        // other house
   assert.deepEqual(weekPrices(db, 111, T), { 1: 114.5 });
 });
+
+test('rangePrices: 10th and 90th percentile of the hourly cheapest15 over 14 days, 48 prices at least', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { rangePrices } = await import('./addonPrices.mjs');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE item_ids (item INTEGER PRIMARY KEY, first_t INTEGER); CREATE TABLE prices (item INTEGER, house INTEGER, t INTEGER, lowest INTEGER, median INTEGER, cheapest15 INTEGER, units INTEGER, listings INTEGER)');
+  const ins = db.prepare('INSERT INTO prices (item, house, t, cheapest15) VALUES (?, ?, ?, ?)');
+  const T = 20 * 86400;
+  db.exec('INSERT INTO item_ids VALUES (1, 0), (2, 0)');
+  for (let h = 0; h < 101; h++) ins.run(1, 111, T - h * 3600, 1000 + 10 * h); // 1000..2000: p10 = 1100, p90 = 1900
+  ins.run(1, 111, T - 15 * 86400, 1);                                         // older than 14 days: left out
+  for (let h = 0; h < 47; h++) ins.run(2, 111, T - h * 3600, 50);            // 47 prices: left out
+  assert.deepEqual(rangePrices(db, 111, T), { 1: [1100, 1900] });
+});
+
+test('addonPricesLua: the 14-day range in its own table after week, "low:high" in whole copper', () => {
+  const lua = addonPricesLua({
+    Alliance: { house: 111, t: 5, rows: [], week: { 2589: 9 }, range: { 13444: [100.4, 250.6], 2589: [5, 9] } },
+  }, 1000);
+  assert.match(lua, /\[2589\] = 9,\n  \}, range = \{\n    \[2589\] = "5:9",\n    \[13444\] = "100:251",\n  \} \},/);
+});

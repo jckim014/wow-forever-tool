@@ -341,6 +341,7 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
 const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf8')
 const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
 const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
+const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
 export const WOW_STUBS = `
 local frames = {}
 BAVVB_FRAMES = frames
@@ -660,6 +661,39 @@ describe('CraftPanel.lua runs', () => {
     expect(out.crafts).toEqual([[11, 3]])
   })
 
+  it('batch notice: BATCH DONE with the next order on its button after the bags update; BATCH STOPPED; hides on the next order', () => {
+    const out = runLua(load, `
+      C_Timer.After = function(d, fn) if d < 2 then fn() end end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanShop().recipes = { { id = 10, count = 2 } }
+      BAVVB_BAGS = { [3] = 12, [4] = 2 }
+      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
+      local P, N = BavvbScanFavPanel
+      local function state() N = BavvbScanCraftNotice return { N.shown, BAVVB_PLAIN(N.title.text), BAVVB_PLAIN(N.sub.text), BAVVB_PLAIN(N.go.text), N.go.disabled and "off" or "on", BAVVB_PLAIN(N.line.text) } end
+      local s = {}
+      P.craft.onClick()                                     -- Bolt x4 for Bag
+      for _ = 1, 4 do BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11) end
+      s.done = state()                                      -- bags not updated yet: nothing to craft
+      BAVVB_BAGS = { [2] = 4, [4] = 2 }
+      BAVVB_EVENT("BAG_UPDATE_DELAYED")
+      s.bags = state()
+      N.go.scripts.OnClick(N.go)                           -- Craft next from the notice: Bag x2, notice hides
+      s.hidden = N.shown
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10)
+      BAVVB_EVENT("UNIT_SPELLCAST_INTERRUPTED", "player", "c", 10)
+      s.stopped = state()
+      s.crafts = BAVVB_CRAFTS
+      return s`)
+    expect(out.done.slice(0, 3)).toEqual([true, 'BATCH DONE', '4 x Bolt made for Bag'])
+    expect(out.bags).toEqual([true, 'BATCH DONE', '4 x Bolt made for Bag', 'Craft next: Bag x2', 'on', 'Queue: 1 recipe, 2 crafts left'])
+    expect(out.hidden).toBe(false)
+    expect(out.stopped.slice(0, 3)).toEqual([true, 'BATCH STOPPED', '1 x Bag made of 2'])
+    expect(out.crafts).toEqual([[11, 4], [10, 2]])
+  })
+
   it('FavCore: Buy them prices every crafted reagent at its buy price, as Allow crafting off for all', () => {
     const edits: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12] }] } }
     const scan = readBavvbScan(new TextEncoder().encode(scanLua))
@@ -947,4 +981,36 @@ describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
     for (const l of alchemy.top) expect(l).not.toMatch(/^Transmute/) // transmutes left out of the list
     if (process.env.BAVVB_PRINT) console.log(JSON.stringify(out, null, 1))
   }, 120000)
+})
+
+// ---------- figures for other addons (PriceSource.lua: TSM's BS price sources) ----------
+describe('PriceSource.lua: BavvbScanPrice', () => {
+  const api = `BavvbScanApi = { Alliance = { house = 111, t = 1000, items = { [3] = "80:90:85", [8] = "300:310:305", [1] = "0:2:0" },
+    sold = { [3] = "12.5:4", [8] = "2.46:1" }, week = { [3] = 77 }, range = { [3] = "60:120" } } }`
+  const run = (code: string) => runLua([WOW_STUBS, CORE, scanLua, api, PRICESRC], code)
+  it('now / lowest: the newer of scan and API per item, else whichever has it; week, 14-day range, sold', () => {
+    const got = run(`
+      local function P(id, k) local v = BavvbScanPrice(id, k) if v == nil then return "nil" end return v end
+      local a = { P(3, "now"), P(3, "lowest"), P(8, "now"), P(8, "lowest"), P(1, "now"), P(999, "now"), P(3, "week"), P(3, "low14"), P(3, "high14"), P(3, "sold"), P(8, "week"), P("x", "now"), P(8, "sold") }
+      BavvbScanApi.Alliance.t = 3000 -- API newer than the scan (2000) now
+      BavvbScanPriceChanged()
+      local b = { P(3, "now"), P(3, "lowest") }
+      BAVVB_FACTION = "Horde"
+      local c = { P(3, "now") }
+      return { a = a, b = b, c = c }`)
+    // Cloth (3) from the scan ("20:2000,5:450,1:5000": lowest 90, cheapest 15% of units 95.2...), Herb (8) only in the API
+    const scanRow = readBavvbScan(new TextEncoder().encode(scanLua)).result.rows.find((r) => r.item === 3)!
+    expect(got.a.slice(0, 2)).toEqual([scanRow.p3, scanRow.p1])
+    expect(got.a.slice(2, 4)).toEqual([305, 300])
+    // Bag (1): scan has it; API "0:2:0" would be blank anyway
+    const bag = readBavvbScan(new TextEncoder().encode(scanLua)).result.rows.find((r) => r.item === 1)!
+    expect(got.a[4]).toBe(bag.p3)
+    expect(got.a.slice(5)).toEqual(['nil', 77, 60, 120, 13, 'nil', 'nil', 2.5])
+    expect(got.b).toEqual([85, 80])
+    expect(got.c).toEqual(['nil'])
+  })
+  it('listeners run when the figures change', () => {
+    const got = run(`local n = 0; BavvbScanPriceListen(function() n = n + 1 end); BavvbScanPriceChanged(); BavvbScanPriceChanged(); return { n }`)
+    expect(got).toEqual([2])
+  })
 })

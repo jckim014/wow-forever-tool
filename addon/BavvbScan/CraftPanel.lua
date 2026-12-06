@@ -40,6 +40,7 @@ local selected          -- recipe ID last sent to the profession window (highlig
 local busy              -- { rid, name, left, at } while an order started by Craft next is running
 local DEFAULT_LIST = "BavvbScan"
 local prices            -- the price book and costs (defined below)
+local batchEnded        -- the batch notice (defined below)
 local MAX_COUNT = 9999
 
 local GOLD, GREY, GREEN, RED = "ffd100", "8c8c8c", "40ff40", "ff5050"
@@ -376,7 +377,9 @@ end
 -- An order that stopped without a word from the game (no craft for 10 s and not casting) frees the button.
 local function staleCheck()
   if busy and now() - busy.at >= 10 and not (UnitCastingInfo and UnitCastingInfo("player")) then
+    local o = busy
     busy = nil
+    batchEnded(o, true)
     BavvbScanFavRefresh()
   end
 end
@@ -391,7 +394,8 @@ local function craftNext()
   else
     local ok, err = pcall(C_TradeSkillUI.CraftRecipe, nx.rid, nx.n)
     if ok then
-      busy = { rid = nx.rid, name = nx.name, left = nx.n, at = now(), sub = nx.sub }
+      busy = { rid = nx.rid, name = nx.name, left = nx.n, total = nx.n, at = now(), sub = nx.sub, forName = nx.forName }
+      if BavvbScanCraftNotice then BavvbScanCraftNotice:Hide() end
       selected = nx.rid
       note = "Crafting " .. nx.n .. " x " .. nx.name .. (nx.sub and (" for " .. nx.forName) or "") .. "."
       C_Timer.After(11, staleCheck)
@@ -400,6 +404,101 @@ local function craftNext()
     end
   end
   BavvbScanFavRefresh()
+end
+
+-- ---------- batch notice (Josh, 2026-12-05: he starts a batch, alt-tabs and misses its end) ----------
+-- When a Craft next order ends, a big panel over the middle of the screen like the scan's SCAN SAVED one: green BATCH
+-- DONE, or red BATCH STOPPED (interrupted, failed, or no word from the game), what was made, and a Craft next button
+-- for the next order (a click is the key press the game wants behind a craft). Ready-check sound (raid warning when
+-- stopped) and a flashing taskbar icon. Clicks pass through it except on its buttons; it closes with its X, when the
+-- next order starts, or when the profession window closes. Nothing is crafted without a click.
+local notice
+local function makeNotice()
+  if notice then return notice end
+  local b = CreateFrame("Frame", "BavvbScanCraftNotice", UIParent)
+  b:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  b:SetFrameStrata("DIALOG")
+  b:EnableMouse(false)
+  b.bg = b:CreateTexture(nil, "BACKGROUND")
+  b.bg:SetAllPoints()
+  b.edges = {}
+  for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" }, { "TOPLEFT", "BOTTOMLEFT", "v" }, { "TOPRIGHT", "BOTTOMRIGHT", "v" } }) do
+    local e = b:CreateTexture(nil, "BORDER")
+    e:SetPoint(side[1])
+    e:SetPoint(side[2])
+    if side[3] == "h" then e:SetHeight(10) else e:SetWidth(10) end
+    b.edges[#b.edges + 1] = e
+  end
+  local function text(size, flags)
+    local f = b:CreateFontString(nil, "OVERLAY")
+    f:SetFont(STANDARD_TEXT_FONT, size, flags)
+    f:SetJustifyH("CENTER")
+    return f
+  end
+  b.title = text(64, "THICKOUTLINE")
+  b.title:SetPoint("BOTTOM", b, "CENTER", 0, 30)
+  b.sub = text(30, "OUTLINE")
+  b.sub:SetPoint("TOP", b, "CENTER", 0, 10)
+  b.sub:SetTextColor(1, 1, 1)
+  b.line = text(22, "")
+  b.line:SetPoint("TOP", b.sub, "BOTTOM", 0, -24)
+  b.line:SetTextColor(0.85, 0.85, 0.85)
+  b.go = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+  b.go:SetSize(560, 44)
+  b.go:SetPoint("BOTTOM", 0, 40)
+  b.go:SetScript("OnClick", function() craftNext() end)
+  b.close = CreateFrame("Button", nil, b, "UIPanelCloseButton")
+  b.close:SetSize(48, 48)
+  b.close:SetPoint("TOPRIGHT", -10, -10)
+  b.close:SetScript("OnClick", function() b:Hide() end)
+  notice = b
+  return b
+end
+
+-- The notice's button and bottom line: the next order, or why there is none (bags change after the last craft, so
+-- the button is off for the first second, then this runs again, and on bag updates).
+local function noticeNext()
+  local b = notice
+  if not b or not b:IsShown() then return end
+  if busy then b:Hide(); return end -- an order started some other way
+  if b.wait then b.go:SetText("Craft next"); b.go:Disable(); b.line:SetText(""); return end
+  local fav = BavvbScanFavorites
+  local nx, why
+  if fav and fav.format == "bavvbfav" then nx, why = nextCraft(fav) else why = "no recipe file" end
+  local shop = BavvbScanShop()
+  if nx then
+    b.go:SetText("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or "") .. (nx.sub and ("  for " .. nx.forName) or ""))
+    b.go:Enable()
+    local crafts = 0
+    for _, e in ipairs(shop.recipes) do crafts = crafts + e.count end
+    b.line:SetText("Queue: " .. #shop.recipes .. (#shop.recipes == 1 and " recipe, " or " recipes, ") .. crafts .. " crafts left")
+  else
+    b.go:SetText("Craft next")
+    b.go:Disable()
+    b.line:SetText(#shop.recipes == 0 and "Queue done." or (why:gsub("^%l", string.upper)))
+  end
+end
+
+batchEnded = function(o, stopped)
+  local b = makeNotice()
+  local c = stopped and { 1, 0.25, 0.25 } or { 0.25, 1, 0.25 }
+  local w, h = UIParent:GetWidth() * 0.75, UIParent:GetHeight() * 0.7 -- measured each time: the UI scale can change
+  b:SetSize(w, h)
+  for _, f in ipairs({ b.title, b.sub, b.line }) do f:SetWidth(w - 80) end
+  b.bg:SetColorTexture(c[1] * 0.15, c[2] * 0.15, c[3] * 0.15, 0.85)
+  for _, e in ipairs(b.edges) do e:SetColorTexture(c[1], c[2], c[3], 1) end
+  b.title:SetTextColor(c[1], c[2], c[3])
+  b.title:SetText(stopped and "BATCH STOPPED" or "BATCH DONE")
+  local made = (o.total or 0) - math.max(0, o.left or 0)
+  b.sub:SetText(made .. " x " .. o.name .. " made" .. (stopped and (" of " .. (o.total or "?")) or "") .. (o.sub and (" for " .. o.forName) or ""))
+  b:Show()
+  -- the bags may not hold the last craft's product yet: the button waits a second, or it could offer the wrong craft
+  b.wait = true
+  noticeNext()
+  C_Timer.After(1, function() b.wait = nil; noticeNext() end)
+  local kit = SOUNDKIT and SOUNDKIT[stopped and "RAID_WARNING" or "READY_CHECK"]
+  if kit and PlaySound then pcall(PlaySound, kit, "Master") end
+  if FlashClientIcon then pcall(FlashClientIcon) end
 end
 
 -- ---------- frame ----------
@@ -1438,7 +1537,11 @@ local function crafted(spellID)
     end
     busy.lastOk = t
     busy.left, busy.at = busy.left - 1, t
-    if busy.left <= 0 then busy = nil else C_Timer.After(11, staleCheck) end
+    if busy.left <= 0 then
+      local o = busy
+      busy = nil
+      batchEnded(o, false)
+    else C_Timer.After(11, staleCheck) end
   end
   if forQueued then BavvbScanFavRefresh(); return end
   local shop = BavvbScanDB and BavvbScanDB.shop
@@ -1468,13 +1571,20 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
     end
   elseif event == "TRADE_SKILL_CLOSE" then
     busy = nil
+    if notice then notice:Hide() end
     undock()
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     if a == "player" and type(c) == "number" then crafted(c) end
   elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
     -- the order stopped (moved, cancelled, no reagents): the button is free again
-    if a == "player" and busy and c == busy.rid then busy = nil; BavvbScanFavRefresh() end
+    if a == "player" and busy and c == busy.rid then
+      local o = busy
+      busy = nil
+      batchEnded(o, true)
+      BavvbScanFavRefresh()
+    end
   elseif event == "BAG_UPDATE_DELAYED" then
+    if notice and notice:IsShown() then C_Timer.After(0.2, noticeNext) end
     -- held counts and "can make" follow the bags (at most twice a second)
     if panel and panel:IsShown() and tab() ~= "crafts" and not bagsPending then
       bagsPending = true

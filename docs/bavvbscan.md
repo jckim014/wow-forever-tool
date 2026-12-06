@@ -110,6 +110,12 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   no reagent is crafted, as Allow crafting off for all, so the whole window's costs, profits, list and max prices use
   buy prices (an unlisted reagent leaves the recipe unpriced); subtitle shows "crafted reagents bought". Not checked
   in game yet.
+  **Batch notice** (Josh, 2026-12-05: he alt-tabs during a batch and misses its end): when a Craft next order ends, a
+  big panel like SCAN SAVED (`BavvbScanCraftNotice`, 75% x 70% of the screen, clicks pass through): green BATCH DONE /
+  red BATCH STOPPED (interrupted, failed, 10 s without a word), "N x <item> made [of M] [for <recipe>]", and a Craft
+  next button for the next order (off for the first second: the bags may not hold the last product yet; rechecked on
+  BAG_UPDATE_DELAYED), plus the queue left. Ready-check sound (raid warning when stopped) and FlashClientIcon. Hides on
+  its X, on the next order, on TRADE_SKILL_CLOSE. Sound while alt-tabbed needs WoW's "Sound in Background" on.
   **Spike marker** (Josh, 2026-12-04: buyouts lifted product prices far above normal and made recipes look
   profitable): a product whose AH price used is 1.5x (`FavCore.SPIKE`) its 7-day price or more (`FavCore.week`, from
   ApiPrices.lua's week table; `FavCore.spike`) shows amber with " !" in the Crafts AH cell (WoW's font has no triangle)
@@ -201,12 +207,33 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Favorites.lua and ApiPrices.lua are generated
   and not in the repo: copying the repo's addon folder over the WoW copy leaves them alone.
 
+## Prices for TSM (2.3, 2026-12-05)
+
+Josh wants TSM's features with his own prices (TSM's Forever data is pooled by realm type: "Normal-Alliance" etc.,
+not his house). `PriceSource.lua`: `BavvbScanPrice(itemID, key)` with keys now (cheapest 15%, newer of this
+character's /bscan and the hourly API on its faction, as the app's "meaning A"), lowest, week (7-day), low14 / high14
+(10th / 90th percentile of the hourly cheapest 15% over 14 days: ApiPrices.lua `range`, written by
+`collector/addonPrices.mjs` rangePrices, 48 hours at least), sold (our sold/day; a count). `BavvbScanPriceListen` /
+`BavvbScanPriceChanged` (called after a saved /bscan) let TSM drop its cached values.
+TSM side: a personal-use patch kept only in `data/private/tsm-patch/` (TSM licence: personal modifications allowed;
+distributing them, or instructions for them, is not, so never in this public repo): it registers BSNow, BSLowest,
+BSWeek, BSLow, BSHigh, BSSold as TSM price sources (module "External", PRICE_DB). `apply.mjs` installs it (copies
+one file into TSM, adds one line to LibTSMApp.xml; safe to rerun); a TSM update removes it, and BavvbScan then prints a
+red line at login (checks `TSM_API.GetPriceSourceKeys` for "bsnow"). Tooltip: TSM shows only user-made Custom Sources
+there, each with its own tick box (TSM keys and Custom Source names: lowercase letters only; Josh types the
+strings in lowercase, e.g. `bslow`, and matching is case-insensitive), so Josh makes one Custom Source per figure he wants (e.g. name `bs14low`, value
+`BSLow`; BSSold with format "number"). Checked headless on his real files (2026-12-05); not yet in game.
+Tooltip labels (Josh, 2026-12-05): the patch also edits TSM's Tooltip\Internal\General\CustomSources.lua so a
+Custom Source whose value is one BS source is labelled with that figure's name ("14-day low", "Sold per day") and any
+other Custom Source with its own name, instead of "Custom Source (name)". apply.mjs stops with an error if TSM changes
+those lines; the login check covers only the price sources.
+
 ## Addon upkeep and copy log
 
 - Addon upkeep: the copy in `F:\World of Warcraft\_forever_\Interface\AddOns\BavvbScan\` is refreshed by hand after
   any change to `addon/BavvbScan/` (a `/reload` loads it, even new files and .toc changes:
   Josh, 2026-11-14; no restart needed).
-  Copied 2026-12-05 (FavCore.lua + CraftPanel.lua: Craft next makes crafted reagents first, Crafted reagents make/buy switch, held crafted reagents on the list). Copied 2026-12-04 night (FavCore.lua + CraftPanel.lua: spike marker; CraftPanel.lua again after the sold/day tooltip revert, = 8254bac; ApiPrices.lua rewritten by hand with the week table), Copied 2026-12-04 (CraftPanel.lua: crafting time lines), with 2.2 (Gossip.lua new, BavvbScan.lua, toc) and (VendorBuy.lua + CraftPanel.lua: Buy for queue re-checks after opening and on queue changes); earlier 2026-12-04 (CraftPanel.lua: Crafts right margin 92 -> 104 so the Add box no longer clips TSM). Copied 2026-12-03 with 2.1 (toc, CraftPanel.lua, new VendorBuy.lua; CraftPanel.lua again in the evening, = 7f1a318, and late evening, = f495b53; again for the whole-queue Total expected cost) and 2.0 (crafting window: toc, BavvbScan.lua, FavCore.lua, MailStock.lua, CraftPanel.lua; Favorites.lua written by hand); 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
+  Copied 2026-12-05 with 2.3 (PriceSource.lua new, BavvbScan.lua, toc: prices for TSM). Copied 2026-12-05 (FavCore.lua + CraftPanel.lua: Craft next makes crafted reagents first, Crafted reagents make/buy switch, held crafted reagents on the list; CraftPanel.lua again with the batch notice). Copied 2026-12-04 night (FavCore.lua + CraftPanel.lua: spike marker; CraftPanel.lua again after the sold/day tooltip revert, = 8254bac; ApiPrices.lua rewritten by hand with the week table), Copied 2026-12-04 (CraftPanel.lua: crafting time lines), with 2.2 (Gossip.lua new, BavvbScan.lua, toc) and (VendorBuy.lua + CraftPanel.lua: Buy for queue re-checks after opening and on queue changes); earlier 2026-12-04 (CraftPanel.lua: Crafts right margin 92 -> 104 so the Add box no longer clips TSM). Copied 2026-12-03 with 2.1 (toc, CraftPanel.lua, new VendorBuy.lua; CraftPanel.lua again in the evening, = 7f1a318, and late evening, = f495b53; again for the whole-queue Total expected cost) and 2.0 (crafting window: toc, BavvbScan.lua, FavCore.lua, MailStock.lua, CraftPanel.lua; Favorites.lua written by hand); 2026-11-26 (FavPanel.lua: listing price on rows; later FavCore.lua + FavPanel.lua: exit per row with click switch); 2026-11-24 with 1.5 (margin, max prices, exit switch, /bsf: FavCore, FavPanel, BavvbScan.lua, toc; plus the Session line in FavCore/FavPanel, committed 2026-11-25) and 1.4 (shopping list: FavCore.lua, FavPanel.lua, toc); 2026-11-23 with 1.3 (favorites panel: FavCore.lua, FavPanel.lua, toc lists the two generated files); 2026-11-11 with the scan panel; 2026-11-14 with Sales.lua (1.1), 2026-11-15 with 1.2 (matching fixes), last copy 2026-11-16 (every character records, short chat line). A fengari harness for Sales.lua (mock mailbox, gold, bags; 156 checks; rebuilt 2026-11-15
   as 10 matching scenarios / 31 checks on BavvbScanSalesCore with a CreateFrame stub) lived in the scratchpad and is
   gone; rebuild it the same way before changing Sales.lua. To check the page on Josh's real files without a browser:
   a throwaway script in app/src/trades running readMailLog + mergeLogs + plan via `npx vite-node` (delete after). `.gitignore` ignores `*.lua` (SavedVariables copies) with an
