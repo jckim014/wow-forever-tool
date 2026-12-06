@@ -9,9 +9,13 @@
 --             queued amount filled in. "Craft next" (Josh, 2026-12-03, reversing "never craft"): one press starts one
 --             order, the whole count of the first queued recipe of the open profession that the bags allow
 --             (C_TradeSkillUI.CraftRecipe, as Create All; TSM's Craft Next does the same). Nothing repeats or chains
---             by itself: the next recipe waits for the next press.
+--             by itself: the next recipe waits for the next press. A queued recipe short of a reagent the list
+--             crafts (an oil from its fish) gets that reagent made first, by the same one-press-one-order rule
+--             (Josh, 2026-12-05; FavCore.makeFirst); such an order doesn't count down the queue.
 --   Shopping  reagents for the whole queue, less what this character holds (bags + mailbox at its last visit), with
---             max prices, and Make list in Auctionator (Auctionator.API.v1.CreateShoppingList).
+--             max prices, and Make list in Auctionator (Auctionator.API.v1.CreateShoppingList). Crafted reagents:
+--             "make them" (the model's cheapest path, default) or "buy them" (shop.buyMade: nothing is crafted, for
+--             the whole window's costs and profits too; Josh, 2026-12-05).
 -- Docks to the right of the profession window; /bsf opens it on its own (movable; a profession switch at the top).
 -- Saved: BavvbScanDB.stars[rid], known[GUID][profession], shop (queue, list name, margin, exits), craftSort,
 -- craftFilter, craftTab, craftProf, favPos. Anything the Forever client may not offer is called through pcall and
@@ -35,6 +39,7 @@ local clearArmed, makeArmed
 local selected          -- recipe ID last sent to the profession window (highlighted)
 local busy              -- { rid, name, left, at } while an order started by Craft next is running
 local DEFAULT_LIST = "BavvbScan"
+local prices            -- the price book and costs (defined below)
 local MAX_COUNT = 9999
 
 local GOLD, GREY, GREEN, RED = "ffd100", "8c8c8c", "40ff40", "ff5050"
@@ -229,7 +234,9 @@ local function professionOpen()
 end
 
 -- The first queued recipe of the open profession that this character knows and the bags allow now (as many as they
--- allow, up to the queued count), else nil and why.
+-- allow, up to the queued count), else nil and why. Going down the queue, a recipe the bags don't allow yet but whose
+-- missing crafted reagent (FavCore.makeFirst) the bags can make here comes back as that reagent's craft instead
+-- (sub = true, forName = the queued recipe), enough to cover the queued count.
 local function nextCraft(fav)
   local shop = BavvbScanShop()
   if #shop.recipes == 0 then return nil, "the queue is empty" end
@@ -237,7 +244,8 @@ local function nextCraft(fav)
   if not prof then return nil, "open the profession window to craft" end
   local known = knownFor(prof)
   local useKnown = known and known.matched > 0
-  local here = 0
+  local inter = prices(fav).inter
+  local here, elsewhere = 0, nil
   for _, e in ipairs(shop.recipes) do
     local r = fav.recipes[e.id]
     if r and r.profession == prof and (not useKnown or known.ids[e.id]) then
@@ -245,6 +253,14 @@ local function nextCraft(fav)
       local can = Core.canMake(fav, e.id, bagCount)
       if can >= 1 then
         return { rid = e.id, name = r.name, n = math.min(can, e.count), count = e.count, rest = #shop.recipes - 1 }
+      end
+      for _, m in ipairs(Core.makeFirst(fav, inter, shop.recipes, e.id, held)) do
+        if m.profession == prof and (not useKnown or known.ids[m.recipe]) then
+          local n = math.min(m.crafts, Core.canMake(fav, m.recipe, bagCount))
+          if n >= 1 then
+            return { rid = m.recipe, name = m.recipeName, n = n, count = m.crafts, sub = true, forName = r.name, rest = #shop.recipes }
+          end
+        elseif m.profession ~= prof and not elsewhere then elsewhere = m end
       end
     end
   end
@@ -263,6 +279,7 @@ local function nextCraft(fav)
       if #parts > 0 then return nil, color(GOLD, "Reagents in your mailbox: " .. table.concat(parts, ", ")) end
     end
   end
+  if elsewhere then return nil, color(GOLD, "Make " .. elsewhere.name .. " first (" .. elsewhere.profession .. ")") end
   return nil, "not enough reagents in your bags: see Shopping"
 end
 
@@ -374,9 +391,9 @@ local function craftNext()
   else
     local ok, err = pcall(C_TradeSkillUI.CraftRecipe, nx.rid, nx.n)
     if ok then
-      busy = { rid = nx.rid, name = nx.name, left = nx.n, at = now() }
+      busy = { rid = nx.rid, name = nx.name, left = nx.n, at = now(), sub = nx.sub }
       selected = nx.rid
-      note = "Crafting " .. nx.n .. " x " .. nx.name .. "."
+      note = "Crafting " .. nx.n .. " x " .. nx.name .. (nx.sub and (" for " .. nx.forName) or "") .. "."
       C_Timer.After(11, staleCheck)
     else
       note = color(RED, "The game refused the craft: " .. tostring(err))
@@ -793,16 +810,16 @@ end
 -- hourly file or recipe file after /reload, another faction), so clicks, sorting and bag changes don't recost
 -- hundreds of recipes. res.row(rid) gives a recipe's row.
 local cache = {}
-local function prices(fav)
+function prices(fav)
   local faction = UnitFactionGroup("player")
   local scan = BavvbScanDB.scan
   local api = BavvbScanApi and BavvbScanApi[faction]
   local key = table.concat({ tostring(fav), tostring(fav.at), faction or "", tostring(scan), tostring(scan and scan.time),
-    tostring(BavvbScanApi), tostring(api and api.t) }, "|")
+    tostring(BavvbScanApi), tostring(api and api.t), tostring(BavvbScanShop().buyMade) }, "|")
   if cache.key == key then return cache.res end
   local res = { faction = faction, rows = {} }
   res.book = Core.priceBook(fav, scan, BavvbScanApi, faction)
-  res.inter = Core.intermediates(fav, res.book.price)
+  res.inter = Core.intermediates(fav, res.book.price, BavvbScanShop().buyMade)
   res.row = function(rid)
     local r = res.rows[rid]
     if not r then r = Core.recipe(fav, res.book.price, res.inter, rid); res.rows[rid] = r end
@@ -853,7 +870,7 @@ end
 -- The queue's shopping list and profit check (FavCore: shopping, checkList).
 local function shopping(fav, res)
   local shop = BavvbScanShop()
-  return Core.shopping(fav, res.inter, shop.recipes), Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
+  return Core.shopping(fav, res.inter, shop.recipes, held), Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
 end
 
 local function underMargin(check)
@@ -1070,8 +1087,18 @@ local function buildQueue(fav, res)
     local sp = r and c and c.exit == "AH" and Core.spike(res.row(rid), Core.week(BavvbScanApi, res.faction, r.product)) or nil
     local each = profitText(c and c.profit)
     if sp then each = color(AMBER, "! ") .. each end
+    -- crafted reagents still to make for it (Craft next makes them first)
+    local first = (r and can < e.count) and Core.makeFirst(fav, res.inter, shop.recipes, rid, held) or {}
+    local firstText = ""
+    if #first > 0 then
+      local parts = {}
+      for _, m in ipairs(first) do
+        parts[#parts + 1] = qtyText(m.short) .. " " .. m.name .. (m.profession ~= r.profession and (" (" .. m.profession .. ")") or "")
+      end
+      firstText = color(GREY, "  · make " .. table.concat(parts, ", ") .. " first")
+    end
     specs[#specs + 1] = { key = "q:" .. rid, rid = rid,
-      left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
+      left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) .. firstText or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
       cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can), each, profitText(c and c.profit and e.count * c.profit), "" },
       tip = r and function()
         local row = res.row(rid)
@@ -1079,6 +1106,10 @@ local function buildQueue(fav, res)
         local t = recipeTip(row, used, res.book, true)
         t[#t] = color(GREY, "Click: open it in the profession window with " .. e.count .. " filled in, then press Create All.")
         if c and c.flagged then t[#t + 1] = color(RED, "Under your " .. money(shop.margin) .. " margin at today's prices.") end
+        for _, m in ipairs(first) do
+          t[#t + 1] = color(GREY, "Make " .. qtyText(m.short) .. " " .. m.name .. " first: " .. m.crafts .. " x " .. m.recipeName
+            .. (m.profession ~= r.profession and (" (" .. m.profession .. ")") or " (Craft next does this)") .. ".")
+        end
         spikeLines(t, sp)
         return t
       end or nil,
@@ -1107,6 +1138,16 @@ local function buildShop(fav, res)
   specs[#specs + 1] = { key = "margin", left = "Keep at least" .. color(GREY, "  ·  silver per craft, after the AH cut"),
     tip = { "Margin", "Each recipe must make at least this much per craft at its exit. Max prices keep it there; a recipe under it shows red in the queue and is named after each /bscan." },
     box = { get = function() return math.floor(shop.margin / 100) end, set = function(n) shop.margin = math.max(0, math.floor(n or 0)) * 100 end } }
+  specs[#specs + 1] = { key = "buyMade",
+    left = "Crafted reagents" .. color(GREY, "  ·  " .. (shop.buyMade and "buy them ready-made" or "make them when cheaper")),
+    btn = { text = shop.buyMade and "Make them" or "Buy them", width = 90, onClick = function()
+      shop.buyMade = not shop.buyMade or nil
+      note = shop.buyMade and "Crafted reagents: buying them ready-made." or "Crafted reagents: making them when that is cheaper."
+      BavvbScanFavRefresh()
+    end },
+    tip = { "Crafted reagents", "Make them (default): where crafting a reagent (an oil, a bar) is cheaper than buying it, the list buys its ingredients and Craft next makes it first.",
+      "Buy them: nothing is crafted; the list buys the reagents themselves, and every cost, profit and max price in this window uses their buy price.",
+      color(GREY, "Same as switching Allow crafting off for every reagent in the shuffle app, here only.") } }
   local sess = Core.session(check, shop.recipes, shop.margin)
   specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at today's prices" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
     cells = { "", "", "", "", profitText(sess.expected) },
@@ -1175,7 +1216,7 @@ function BavvbScanVendorNeeds()
   local fav = BavvbScanFavorites
   if not fav or fav.format ~= "bavvbfav" or #BavvbScanShop().recipes == 0 then return {} end
   local res = prices(fav)
-  local need = Core.toBuy(Core.shopping(fav, res.inter, BavvbScanShop().recipes), held)
+  local need = Core.toBuy(Core.shopping(fav, res.inter, BavvbScanShop().recipes, held), held)
   local out = {}
   for _, l in ipairs(need.vendor) do
     if l.buy > 0 then out[#out + 1] = { item = l.item, name = l.name, buy = l.buy } end
@@ -1291,7 +1332,8 @@ function BavvbScanFavRefresh()
       panel.craft:SetText(color(GREY, "Crafting " .. busy.name .. "... " .. busy.left .. " left"))
       panel.craft:Disable()
     elseif nx then
-      panel.craft:SetText("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or ""))
+      panel.craft:SetText("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or "")
+        .. (nx.sub and color(GREY, "  for " .. nx.forName) or ""))
       panel.craft:Enable()
     else
       -- why there's nothing to craft, on the button itself (the space beside it is too narrow for a list of reagents)
@@ -1335,6 +1377,7 @@ function BavvbScanFavRefresh()
   local parts = {}
   if note then parts[1] = note end
   if what then parts[#parts + 1] = what end
+  if BavvbScanShop().buyMade then parts[#parts + 1] = color(AMBER, "crafted reagents bought") end
   if t == "shop" and BavvbScanMailHeld then
     local _, at, partial = BavvbScanMailHeld(0)
     parts[#parts + 1] = at and ("mail as of " .. clock(at) .. (partial and " (more mail than shown)" or "")) or "mailbox not seen yet"
@@ -1382,8 +1425,10 @@ function BavvbScanFavToggle()
   BavvbScanFavRefresh()
 end
 
--- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID).
+-- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID). A crafted
+-- reagent made by Craft next for a queued recipe (busy.sub) doesn't.
 local function crafted(spellID)
+  local forQueued = busy and busy.rid == spellID and busy.sub
   if busy and busy.rid == spellID then
     local t = now()
     if busy.lastOk and t - busy.lastOk < 60 then -- the gap since the previous craft of this order
@@ -1395,6 +1440,7 @@ local function crafted(spellID)
     busy.left, busy.at = busy.left - 1, t
     if busy.left <= 0 then busy = nil else C_Timer.After(11, staleCheck) end
   end
+  if forQueued then BavvbScanFavRefresh(); return end
   local shop = BavvbScanDB and BavvbScanDB.shop
   if not shop or not shop.recipes then return end
   for i, e in ipairs(shop.recipes) do

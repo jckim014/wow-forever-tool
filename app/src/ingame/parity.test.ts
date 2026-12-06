@@ -616,6 +616,71 @@ describe('CraftPanel.lua runs', () => {
     expect(out.recipes).toEqual([{ id: 12, count: 2 }])
   })
 
+  it('Craft next makes a crafted reagent first (not counted off the queue); Shopping counts held ones; Buy them switch', () => {
+    const out = runLua(load, `
+      local timers = {}
+      C_Timer.After = function(d, fn) if d < 1 then fn() else timers[#timers + 1] = fn end end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      -- Bag x2 needs 4 Bolt (crafted: 3 Cloth each) + 2 Thread; bags: 9 Cloth (enough for 3 Bolt), 2 Thread
+      BavvbScanShop().recipes = { { id = 10, count = 2 } }
+      BAVVB_BAGS = { [3] = 9, [4] = 2 }
+      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
+      local P = BavvbScanFavPanel
+      local s = { button = {} }
+      local function btn() s.button[#s.button + 1] = BAVVB_PLAIN(P.craft.text) end
+      btn()                                                  -- Bolt x3 of 4, for Bag
+      s.queue = BAVVB_TEXT()
+      P.craft.onClick()
+      for _ = 1, 3 do BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11) end
+      s.afterSub = BavvbScanDB.shop.recipes[1].count       -- still 2
+      BAVVB_BAGS = { [2] = 3, [3] = 0, [4] = 2 }
+      BavvbScanFavRefresh(); btn()                           -- Bag x1 of 2 (3 Bolt = one Bag)
+      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+      s.shop = BAVVB_TEXT()                                  -- Bolt 3 held, Cloth for the last Bolt
+      BAVVB_ROW("Crafted reagents").spec.btn.onClick()       -- Buy them
+      s.shopBuy = BAVVB_TEXT()
+      BavvbScanDB.craftTab = "queue"
+      BAVVB_BAGS = { [3] = 9, [4] = 2 }
+      BavvbScanFavRefresh(); btn()                           -- nothing to make: Bolt is bought now
+      s.crafts = BAVVB_CRAFTS
+      return s`)
+    expect(out.button[0]).toBe('Craft next: Bolt x3 of 4  for Bag')
+    expect(out.queue.find((l: string) => l.startsWith('Bag'))).toMatch(/^Bag {2}\S* {2}· make 4 Bolt first/)
+    expect(out.afterSub).toBe(2)
+    expect(out.button[1]).toBe('Craft next: Bag x1 of 2')
+    expect(out.shop.find((l: string) => l.startsWith('Bolt')).split(' | ').slice(1, 5)).toEqual(['3', '3', '0', '0'])
+    expect(out.shop.find((l: string) => l.startsWith('Cloth')).split(' | ').slice(1, 5)).toEqual(['3', '0', '0', '3'])
+    expect(out.shopBuy[0]).toContain('crafted reagents bought')
+    expect(out.shopBuy.find((l: string) => l.startsWith('Bolt')).split(' | ').slice(1, 5)).toEqual(['4', '3', '0', '1'])
+    expect(out.shopBuy.some((l: string) => l.startsWith('Cloth'))).toBe(false)
+    expect(out.button[2]).toBe('Not enough reagents in your bags: see Shopping')
+    expect(out.crafts).toEqual([[11, 3]])
+  })
+
+  it('FavCore: Buy them prices every crafted reagent at its buy price, as Allow crafting off for all', () => {
+    const edits: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12] }] } }
+    const scan = readBavvbScan(new TextEncoder().encode(scanLua))
+    const e2: Edits = { ...edits, allowCrafting: { 2: false }, imports: scan.result.rows, importsInfo: { source: 'BavvbScan', at: new Date().toISOString(), count: 1, dataAt: new Date(scan.scanTime * 1000).toISOString() } }
+    const off = compute(game, config, e2, apiFromLua(apiLua, 'Alliance'))
+    const fav = exportLua(buildExport(game, compute(game, config, { ...e2, allowCrafting: {} }, apiFromLua(apiLua, 'Alliance')), { ...e2, allowCrafting: {} }, [band]), 0)
+    const got = runLua([CORE, fav, scanLua, apiLua], `
+      local book = BavvbScanFavCore.priceBook(BavvbScanFavorites, BavvbScanDB.scan, BavvbScanApi, "Alliance")
+      local inter = BavvbScanFavCore.intermediates(BavvbScanFavorites, book.price, true)
+      local made = BavvbScanFavCore.intermediates(BavvbScanFavorites, book.price)
+      local bag = BavvbScanFavCore.recipe(BavvbScanFavorites, book.price, inter, 10)
+      local list = BavvbScanFavCore.shopping(BavvbScanFavorites, inter, { { id = 10, count = 2 } })
+      return { cheapest = bag.cheapest, off = bag.lines[1].craft.off, source = inter[2].source, madeSource = made[2].source, first = #BavvbScanFavCore.makeFirst(BavvbScanFavorites, inter, { { id = 10, count = 2 } }, 10, function() return 0 end), list = list.buy }`)
+    expect(got.madeSource).toBe('Craft')
+    expect(got.source).toBe('Buy')
+    expect(got.off).toBe('setting')
+    same(got.cheapest, off.recipes.find((r) => r.recipe.id === 10)!.cheapest, 'Bag cheapest with Bolt bought')
+    expect(got.first).toBe(0)
+    expect(got.list).toEqual([{ item: 2, name: 'Bolt', qty: 4 }])
+  })
+
   it('crafting time: measured gap between crafts replaces the cast time; the batch counts down with the cast', () => {
     const out = runLua(load, `
       C_Timer.After = function(d, fn) if d < 1 then fn() end end

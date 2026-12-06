@@ -121,7 +121,10 @@ local function has(list, v)
 end
 
 -- Every craftable reagent's buy / craft / best cost and source ("Craft" / "Buy"), as the app's intermediates.
-function C.intermediates(fav, price)
+-- `buyMade` (the window's "Crafted reagents: buy them" switch, Josh 2026-12-05): no reagent is crafted, as if Allow
+-- crafting were off for all of them, so costs, profits, the list and its max prices all use the buy price; such rows
+-- carry bought = true.
+function C.intermediates(fav, price, buyMade)
   local out = {}
   local function resolve(id)
     local r = out[id]
@@ -130,7 +133,7 @@ function C.intermediates(fav, price)
     local rec = fav.recipes[row.recipe]
     local buy = price(id).reagent
     local craft
-    if row.craft then
+    if row.craft and not buyMade then
       local sum, priced = 0, true
       for j, g in ipairs(rec.reagents) do
         local unit
@@ -143,7 +146,7 @@ function C.intermediates(fav, price)
     if craft == nil then best = buy elseif buy == nil then best = craft else best = math.min(buy, craft) end
     local source
     if best ~= nil then source = (craft ~= nil and (buy == nil or craft < buy)) and "Craft" or "Buy" end
-    out[id] = { buy = buy, craft = craft, best = best, source = source }
+    out[id] = { buy = buy, craft = craft, best = best, source = source, bought = (buyMade and row.craft) or nil }
     return best
   end
   for id in pairs(fav.inter) do resolve(id) end
@@ -196,7 +199,7 @@ function C.recipe(fav, price, inter, rid)
       local each = potentialCraft(fav, inter, price, id)
       line.craft = { recipe = mrec.name, profession = mrec.profession, made = mrec.made, used = crafted,
         cost = each and qty * each or nil,
-        off = (not r.chains) and "recipe" or (not maker.craft) and "item" or nil, lines = {} }
+        off = (not r.chains) and "recipe" or (not maker.craft) and "item" or (inter[id] and inter[id].bought) and "setting" or nil, lines = {} }
       for j, s in ipairs(mrec.reagents) do
         local subRow = (not has(maker.breaks, j)) and inter[s[1]] or nil
         local subUnit
@@ -323,6 +326,34 @@ function C.canMake(fav, rid, have)
   return n or 0
 end
 
+-- Crafted reagents to make before `rid` can be crafted (Craft next makes them first, Josh 2026-12-05): each of its
+-- reagents that the list crafts (C.shopping's rule: source Craft and some queued recipe in `entries` has Use chains
+-- on) and that `have(item)` doesn't cover for the queued count. Returns { { item, name, short = units missing,
+-- recipe = maker's recipe ID, recipeName, profession, crafts = maker crafts to cover it } }, in reagent order.
+function C.makeFirst(fav, inter, entries, rid, have)
+  local out = {}
+  local r = fav.recipes[rid]
+  if not r then return out end
+  local count, chained = 0, {}
+  for _, e in ipairs(entries) do
+    local q = fav.recipes[e.id]
+    if e.id == rid then count = e.count or 0 end
+    if q and q.chains and (e.count or 0) > 0 then for _, g in ipairs(q.reagents) do chained[g[1]] = true end end
+  end
+  for _, g in ipairs(r.reagents) do
+    local maker, row = fav.inter[g[1]], inter[g[1]]
+    if maker and row and row.source == "Craft" and chained[g[1]] then
+      local short = g[2] * count - math.max(0, have(g[1]) or 0)
+      local m = fav.recipes[maker.recipe]
+      if short > 0 and m then
+        out[#out + 1] = { item = g[1], name = (fav.items[g[1]] or {}).name or ("Item " .. g[1]), short = short,
+          recipe = maker.recipe, recipeName = m.name, profession = m.profession, crafts = math.ceil(short / m.made - 1e-9) }
+      end
+    end
+  end
+  return out
+end
+
 -- The list (C.shopping's buy / vendor lines) less what is already held: need = units for the queue (rounded up),
 -- held = units in hand (`have(item)`, capped at need), buy = need - held. Lines left with nothing to buy stay, so the
 -- window can show them as covered.
@@ -359,7 +390,9 @@ end
 -- some chosen recipe has Use chains on) is replaced by its maker's ingredients for ceil(needed / made) crafts (one
 -- level, as the app); anything a vendor sells is left off and listed apart. Returns { buy = { {item, name, qty} },
 -- vendor = { ... }, unknown = { recipe IDs not in Favorites.lua } }, in the app's order.
-function C.shopping(fav, inter, entries)
+-- `have(item)` (optional; the window passes bags + mail, Josh 2026-12-05): units of a crafted reagent already held are
+-- listed as the reagent itself (so they show as covered) and only the rest is replaced by ingredients.
+function C.shopping(fav, inter, entries, have)
   local need, order, chained, unknown = {}, {}, {}, {}
   for _, e in ipairs(entries) do
     local r = fav.recipes[e.id]
@@ -384,8 +417,10 @@ function C.shopping(fav, inter, entries)
     local row, maker = inter[id], fav.inter[id]
     if maker and row and row.source == "Craft" and chained[id] then
       local mrec = fav.recipes[maker.recipe]
-      local crafts = math.ceil(need[id] / mrec.made)
-      for _, s in ipairs(mrec.reagents) do add(s[1], crafts * s[2]) end
+      local got = have and math.min(need[id], math.max(0, have(id) or 0)) or 0
+      if got > 0 then add(id, got) end
+      local crafts = math.ceil((need[id] - got) / mrec.made - 1e-9)
+      if crafts > 0 then for _, s in ipairs(mrec.reagents) do add(s[1], crafts * s[2]) end end
     else
       add(id, need[id])
     end

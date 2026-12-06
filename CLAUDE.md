@@ -305,7 +305,8 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   ticks that differ from the default, list name); no effect on any calculation.
 - **In-game crafting window** (BavvbScan 2.x, Josh, 2026-12-03; `addon/BavvbScan/CraftPanel.lua`, `MailStock.lua`,
   `VendorBuy.lua`, pure logic in `FavCore.lua`): `/bsf` or docked beside the profession window. Tabs Crafts / Queue /
-  Shopping, Craft next, Buy for queue at merchants, Auctionator list with max prices. Priced from the character's own
+  Shopping, Craft next (makes a missing crafted reagent first, 2026-12-05), Buy for queue at merchants, Auctionator
+  list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.
