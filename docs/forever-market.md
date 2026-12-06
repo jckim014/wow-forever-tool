@@ -296,7 +296,22 @@ Reposts per sale (Josh, 2026-12-05): units cancelled or expired ÷ units sold si
 sides), from TSM's own csvCancelled / csvExpired (realm "Normal", faction from TSM's per-character keys; `tsmReturns`),
 read straight from TradeSkillMaster.lua (updated on /reload or logout); the detail line projects it onto units held.
 Not copied into the ledger and not recorded by BavvbScan (offered as a safety copy, Josh declined: TSM's records do it).
-Cost of sold, Deposits lost and the sales' Your cost show in accounting parentheses: (70g 62s).
+Columns (Josh, 2026-12-05, after "a little unwieldy"): Product | Current stock (units crafted, not sold: bags, bank,
+mail, listed) | Revenue each | (Cost each) | (Deposits each) | Profit each | Reposts per sale | divider | Cost each now |
+Margin now | Worth now. Per unit sold in the period: Revenue = received ÷ crafted units sold; Cost = their FIFO cost ÷
+the same; Deposits = deposits lost (paid on posts - returned with sales, so cancels and expiries lose theirs) ÷ all units
+sold (older stock too); Profit each = Revenue - Cost - Deposits. Costs in accounting parentheses: (7g 06s). Made, Sold,
+Received, Cost of sold and Held at cost were removed (Josh: he wants whether the craft pays, not his overall profit;
+units sold are in each row's detail line). Margin now = latest price x 0.95 - Cost each now - the period's Deposits
+each (like for like with Profit each; no sales in the period = no friction figure, marked *). Worth now = current
+stock x latest price x 0.95.
+Period switch Last 7 days (default) / Last 30 days / All (per browser): sales, deposits, cancels and expiries from the
+period only; FIFO still runs from the start, so a sale is costed from its own batch. Josh's concern: totals since the
+start go stale as prices move. Offered for later: a per-raid-week view (one line per week in the detail).
+Rows: drag by the ⠿ grip to reorder, ✕ hides a row (records stay; "Hidden:" list under the table brings it back;
+hidden rows are left out of the tiles); order and hidden rows per browser (localStorage). Checked in headless Chrome.
+Every character on both accounts is pooled per faction (Simone's crafts included); records reach the tab after a
+/reload or logout and then Refresh or the hourly sync.
 Cost each now / Margin now (Josh, 2026-12-05, beside FIFO, never instead): the latest craft's recipe at the latest hourly
 prices (vendor reagents at the last vendor price), and the product's latest AH price x 0.95 minus that. Units made under 1
 (BavvbScan 2.4 records from posting mid-batch, 0.1 a craft) count as 1. Refresh needs a server started after b778797:

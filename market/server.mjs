@@ -445,7 +445,8 @@ const api = {
           itemsFile: path.join(dataRoot, 'items.json') }).added;
       } catch (e) { copyError = e.message; }
     }
-    const r = readCrafting(params.get('faction') || 'Alliance');
+    const days = Number(params.get('days'));
+    const r = readCrafting(params.get('faction') || 'Alliance', days > 0 ? days : null);
     r.copied = copied;
     r.copyError = copyError;
     getItems();

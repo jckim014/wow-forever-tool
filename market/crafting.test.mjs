@@ -35,7 +35,10 @@ test('craftingBook: FIFO from opening stock (no AH price at the start: latest pu
   assert.equal(p.received, 9500 + 9500);
   assert.equal(p.cost, 3100);
   assert.equal(p.depositsNet, 25);
-  assert.equal(p.profit, 19000 - 3100 - 25);
+  // per unit: revenue 9500, cost 1550, deposits 25 over all 3 units sold (1 older) = 8.33; profit for the 2 crafted
+  assert.deepEqual([p.revenueEach, p.costEach, p.depositsEach], [9500, 1550, 25 / 3]);
+  assert.equal(p.profitEach, 9500 - 1550 - 25 / 3);
+  assert.equal(p.profit, 2 * (9500 - 1550 - 25 / 3));
   assert.equal(p.held, 0);
   // same reagents on the sale day: 60 x 40 + vial 500 (last vendor price) + 100 = 3000 a unit
   assert.deepEqual(p.sales.map((s) => [s.units, s.received, s.cost, s.sameDay]), [[1, 9500, 1800, 3000], [1, 9500, 1300, 3000]]);
@@ -58,14 +61,15 @@ test('craftingBook: opening stock at its AH price at the start; cost each now an
   assert.equal(p.craftCost, 4200);
   // now: 60 x 40 + vial 500 + 100 = 3000 a flask; margin = 12000 x 0.95 - 3000
   assert.equal(p.costNow, 3000);
-  assert.equal(p.marginNow, 12000 * 0.95 - 3000);
+  assert.equal(p.marginNow, 12000 * 0.95 - 3000); // no sales: no friction figure, counted 0
+  assert.equal(p.frictionKnown, false);
 });
 
-test('craftingBook: an unsold craft stays held at its cost; worth now at the latest price', () => {
+test('craftingBook: an unsold craft stays held at its cost; worth now at the latest price after the AH cut', () => {
   const r = craftingBook({ entries: [A({ kind: 'craft', product: F, made: 2, reagents: [[X, 3]], t: T + 1 })], faction: 'Alliance', start: T,
     priceAt: (id) => (id === X ? 100 : id === F ? 500 : null), now: T + 5 });
   const p = r.products[0];
-  assert.deepEqual([p.held, p.heldCost, p.heldWorth, p.profit], [2, 300, 1000, 0]);
+  assert.deepEqual([p.held, p.heldCost, p.heldWorth, p.profit], [2, 300, 950, 0]);
 });
 
 test('openingStock: last reading before start per account, moved on through that account\'s buys and sales', () => {
@@ -109,4 +113,20 @@ i:${F},1,99,Other,${T + 5}`,
   ];
   const p = craftingBook({ entries, faction: 'Alliance', start: T, returns, priceAt: () => 1, now: T + 30 }).products[0];
   assert.deepEqual([p.cancelled, p.expired, p.repostsPerSale], [10, 2, 3]);
+});
+
+test('craftingBook: the period counts sales, deposits and cancels from `from` only; FIFO still runs from the start', () => {
+  const entries = [
+    A({ kind: 'craft', product: F, made: 1, reagents: [[X, 1]], t: T + 1 }),   // costs 100
+    A({ kind: 'craft', product: F, made: 1, reagents: [[X, 2]], t: T + 2 }),   // costs 200
+    A({ kind: 'post', status: 'ok', itemID: F, count: 1, deposit: 40, t: T + 3 }),
+    A({ kind: 'sale', status: 'ok', itemID: F, count: 1, received: 1000, t: T + 4 }),  // before the period
+    A({ kind: 'post', status: 'ok', itemID: F, count: 1, deposit: 10, t: T + 11 }),
+    A({ kind: 'sale', status: 'ok', itemID: F, count: 1, received: 900, t: T + 12 }),  // in the period: the 2nd craft
+  ];
+  const returns = [{ kind: 'cancel', itemID: F, count: 3, t: T + 5, faction: 'Alliance' }, { kind: 'expired', itemID: F, count: 1, t: T + 13, faction: 'Alliance' }];
+  const p = craftingBook({ entries, faction: 'Alliance', start: T, from: T + 10, returns, priceAt: (id) => (id === X ? 100 : 1), now: T + 20 }).products[0];
+  assert.deepEqual([p.sold, p.revenueEach, p.costEach, p.depositsEach, p.profitEach, p.repostsPerSale], [1, 900, 200, 10, 690, 1]);
+  // margin now: 1 (latest price) x 0.95 - cost now (recipe of the latest craft: 2 x 100) - deposits each 10
+  assert.equal(p.marginNow, 0.95 - 200 - 10);
 });

@@ -19,8 +19,14 @@
 //   product cancelled or expired since the start ÷ units sold since the start (older stock included on both sides: a
 //   property of the item's market). Cancels and expiries from TSM's own records (csvCancelled / csvExpired, realm
 //   "Normal"; tsmReturns below), which TSM writes on /reload or logout like BavvbScan.
+// - Period (Josh, 2026-12-05: totals since the start go stale as prices move): sales, posts' deposits, cancels and
+//   expiries count only from `from` (default: last 7 days on the page); FIFO still runs over everything since the start,
+//   so a sale in the period is costed from the batch it came from. Current stock and the "now" figures ignore it.
+// - Per unit (Josh, 2026-12-05: is the craft itself profitable?): Revenue = received ÷ crafted units sold, Cost = their
+//   FIFO cost ÷ the same, Deposits = deposits lost ÷ all units sold (older stock too: it was posted alongside), Profit =
+//   Revenue - Cost - Deposits.
 // - "Cost each now" / "Margin now" (Josh, 2026-12-05): the same recipe at the latest prices (`now`), and the product's
-//   latest AH price after the AH cut minus that cost. Beside FIFO, never instead of it.
+//   latest AH price after the AH cut minus that cost minus the period's Deposits each (reposting friction). Beside FIFO, never instead of it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readHoldingsLog } from '../collector/holdings.mjs';
@@ -54,7 +60,7 @@ function takeFrom(lots, n, valueAt) {
  * = this faction's ok purchases before start; priceAt(id, t) -> copper or null; now (Unix s).
  * Returns { start, products: [...], counts }.
  */
-export function craftingBook({ entries, faction, start, opening = new Map(), boughtBefore = [], returns = [], priceAt, now }) {
+export function craftingBook({ entries, faction, start, opening = new Map(), boughtBefore = [], returns = [], priceAt, now, from = start }) {
   const queues = new Map();
   const q = (id) => { if (!queues.has(id)) queues.set(id, []); return queues.get(id); };
   // opening stock: the newest purchases cover the units held; the rest is valued at market when used
@@ -131,12 +137,12 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
       recipeOf.set(e.product, { reagents: e.reagents ?? [], made });
       counts.crafts++;
     } else if (e.kind === 'post' && e.status === 'ok' && e.itemID && products.has(e.itemID)) {
-      products.get(e.itemID).deposits += e.deposit ?? 0;
+      if (t >= from) products.get(e.itemID).deposits += e.deposit ?? 0;
       counts.posts++;
     } else if (e.kind === 'sale' && e.status === 'ok' && e.itemID && e.count > 0) {
       const lots = q(e.itemID);
       const r = takeFrom(lots, e.count, () => priceAt(e.itemID, t));
-      if (!products.has(e.itemID)) continue; // a reagent sold raw: only its queue moves
+      if (!products.has(e.itemID) || t < from) continue; // a reagent sold raw, or a sale before the period: only the queue moves
       const p = products.get(e.itemID);
       p.returned += e.deposit ?? 0;
       counts.sales++;
@@ -157,26 +163,33 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
   for (const p of products.values()) {
     p.costNow = recipeCost(recipeOf.get(p.itemID), now);
     const sellNow = priceAt(p.itemID, now);
-    p.marginNow = p.costNow == null || sellNow == null ? null : sellNow * (1 - AH_CUT) - p.costNow;
     const lots = queues.get(p.itemID) ?? [];
     const held = lots.filter((l) => l.src === 'craft');
     p.held = held.reduce((s, l) => s + l.units, 0);
     p.heldCost = held.reduce((s, l) => s + l.units * (l.unit ?? 0), 0);
     const nowPrice = priceAt(p.itemID, now);
-    p.heldWorth = nowPrice == null ? null : p.held * nowPrice;
+    p.heldWorth = nowPrice == null ? null : p.held * nowPrice * (1 - AH_CUT); // after the cut, like Received (Josh, 2026-12-05)
     p.depositsNet = p.deposits - p.returned;
     for (const x of returns) {
-      if (x.itemID !== p.itemID || x.faction !== faction || !(x.t >= start)) continue;
+      if (x.itemID !== p.itemID || x.faction !== faction || !(x.t >= Math.max(start, from))) continue;
       if (x.kind === 'cancel') p.cancelled += x.count; else if (x.kind === 'expired') p.expired += x.count;
     }
     const soldAll = p.sold + p.older;
     p.repostsPerSale = soldAll > 0 ? (p.cancelled + p.expired) / soldAll : null;
-    p.profit = p.received - p.cost - p.depositsNet;
+    p.revenueEach = p.sold > 0 ? p.received / p.sold : null;
+    p.costEach = p.sold > 0 ? p.cost / p.sold : null;
+    p.depositsEach = soldAll > 0 ? p.depositsNet / soldAll : null;
+    p.profitEach = p.sold > 0 ? p.revenueEach - p.costEach - p.depositsEach : null;
+    p.profit = p.sold > 0 ? p.profitEach * p.sold : 0 - p.depositsNet; // the period's total for the crafted units sold
+    // like for like with Profit each (Josh, 2026-12-05): the period's deposits per unit sold (reposting friction) come
+    // off too; with no sales in the period there is no friction figure and it counts 0 (frictionKnown false)
+    p.frictionKnown = p.depositsEach != null;
+    p.marginNow = p.costNow == null || sellNow == null ? null : sellNow * (1 - AH_CUT) - p.costNow - (p.depositsEach ?? 0);
     p.sales.sort((a, b) => b.t - a.t);
     out.push(p);
   }
   out.sort((a, b) => b.profit - a.profit || b.made - a.made);
-  return { start, products: out, counts };
+  return { start, from, products: out, counts };
 }
 
 /** Units per itemID on one faction at `start`: each account's last holdings reading before start, moved on to start
@@ -249,7 +262,7 @@ export function tsmReturns(dbs, realm = 'Normal') {
 }
 
 export function craftingReader({ ledgerDir, logDir, getDb, getTsmDbs = () => [] }) {
-  return (faction = 'Alliance') => {
+  return (faction = 'Alliance', days = null) => {
     if (!HOUSE_OF[faction]) throw new Error(`unknown faction ${faction}`);
     const ledger = readJsonl(ledgerDir);
     const bookLines = ledger.filter((e) => BOOK.has(e.kind));
@@ -269,7 +282,8 @@ export function craftingReader({ ledgerDir, logDir, getDb, getTsmDbs = () => [] 
     const boughtBefore = ledger.filter((e) => e.kind === 'buy' && e.status === 'ok' && e.faction === faction && e.t < start)
       .map((e) => ({ itemID: Number(e.itemID), count: e.count, price: e.price, t: e.t }));
     const now = Math.floor(Date.now() / 1000);
-    const res = craftingBook({ entries: ledger, faction, start, opening: new Map([...opening].map(([k, v]) => [Number(k), v])), boughtBefore, returns: tsmReturns(getTsmDbs()), priceAt, now });
+    const from = days > 0 ? Math.max(start, now - days * 86400) : start;
+    const res = craftingBook({ entries: ledger, faction, start, opening: new Map([...opening].map(([k, v]) => [Number(k), v])), boughtBefore, returns: tsmReturns(getTsmDbs()), priceAt, now, from });
     const latestLedger = Math.max(...ledger.map((e) => e.t ?? e.t1 ?? 0));
     const lastReading = readings.filter((r) => r.t <= start).at(-1)?.t ?? null;
     return { ...res, faction, latestLedger, openingAt: lastReading };
