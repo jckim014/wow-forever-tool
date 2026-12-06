@@ -403,23 +403,25 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-05 evening, last): tools for Josh's alchemy "prepare ahead, sell into raid night" plan,
-pushed; checked in game by Josh except Craft next's reagent-first step and the Crafting tab's Refresh. /bsf: Craft
-next makes a missing crafted reagent first (oils), Shopping's
-"Crafted reagents: make / buy" switch, held crafted reagents counted, BATCH DONE / STOPPED notice. BavvbScan 2.3:
-his prices in TSM (PriceSource.lua; private TSM patch in data/private/tsm-patch: sources bsnow, bslowest, bsweek,
-bslow, bshigh, bssold, letters only, and tooltip labels; he set up Custom Sources, names sort the lines). 2.4: crafting
-book (Book.lua: crafts, auction posts with deposit, vendor buys) copied into the ledger; Forever Market's Crafting tab
-(FIFO per item and faction, opening stock from the holdings log; Refresh copies new records first; Refresh not yet
-tried by him, his Market needs one restart to get it). Vendor bundle-of-5 prices divided by 5 (Crystal Vial 5s).
-Warning-signs check built (Open items; baseline report before raids). Talks: the weekday cycle isn't in the
-pre-launch data (no premise test until raids run); flask margins are thin (1-3g) and track herb cost; his thesis
-reframed as alchemy changing the buyer (professional -> raider) with the edge = herb-price gap vs day-of crafters;
-points of failure discussed and his answers recorded in data/private/warning-signs/README.txt. Josh wants figures,
-not filters or advice, for trading decisions (memory). **After 12-09**: warning checks; PvE vs PvP test (rerun
+**Where we left off** (2026-12-05 late, last): Forever Market's Crafting tab reworked with Josh and pushed (ec2ffae);
+he checked every step. Refresh works (his server had predated it). BavvbScan 2.5 (in the WoW folder): crafts no longer
+recorded as 0.1 when the product is posted mid-batch. Crafting tab now: per unit sold in a period (Last 7 days default /
+30 days / All): Current stock | Revenue each | (Cost each) | (Deposits each) | Profit each | Reposts per sale (TSM's
+cancels + expiries ÷ units sold) | Cost each now | Margin now (minus Deposits each, like for like) | Worth now (after
+the cut); FIFO kept, stock held when recording started priced at that hour's AH price (his 550-potion stockpile had
+made kits look 1.5g cheaper); rows drag to reorder and hide. Full rules: docs/forever-market.md. Declined: a ledger
+copy of TSM's cancel/expiry records (Market reads TSM's file directly). Market restarts: I stop the server myself
+after server-side changes and tell him; he restarts it (memory).
+
+Before that (2026-12-05 evening): tools for Josh's alchemy "prepare ahead, sell into raid night" plan: /bsf Craft next
+makes a missing crafted reagent first (not yet confirmed in game), make/buy switch, BATCH notice; BavvbScan 2.3 prices
+in TSM (private patch in data/private/tsm-patch); 2.4 crafting book into the ledger; vendor bundle-of-5 prices / 5;
+warning-signs check (baseline before raids). Talks: no weekday cycle before launch; flask margins thin (1-3g) and track
+herb cost; thesis = alchemy changes the buyer to raiders, edge = herb-price gap vs day-of crafters; his answers in
+data/private/warning-signs/README.txt. **After 12-09**: warning checks; PvE vs PvP test (rerun
 data/private/pvp-comparison: if PvE raid goods rise toward PvP, the gap was raid prep); offer to score his investment
-calls (data/private/investment-calls.md) and a crate report; around mid-December offer the Crafting tab's margin
-series and per-raid-week view (noted, not built).
+calls (data/private/investment-calls.md) and a crate report; around mid-December offer the Crafting tab's per-raid-week
+view (one line per week in a row's detail; noted, not built).
 
 Before that (2026-12-04/05): analysis sessions on his bets (investment-calls.md Revisions: sell half of Earth and
 Fire, Dreamfoil hold, new gold tentatively 40% Tears / 40% Blindweed / 20% Dark Rune) and PvE vs NA PvP (gap = demand

@@ -447,3 +447,14 @@ are normal background Node processes; don't stop them).
   points of failure talked through, his answers recorded; warning-signs check (data/private/warning-signs, phrase
   "warning check", baseline 2026-12-05_1859). Commit/push blocked twice by the auto-mode permission check when Josh
   hadn't asked for that commit; done once he said so.
+2026-12-05 (late, Crafting tab with Josh): "Refresh does nothing" = his Market server started 3 min before Refresh was
+  added (restarted). "Not recording correctly": BavvbScan 2.4 shared the bag increase over waiting crafts, and elixirs
+  posted mid-batch gave 0.1 a craft (41 of 50 made); 2.5 lowers the start count by posts and refuses shares under 1;
+  Market counts old < 1 records as 1 (4f88c47; copied to the WoW folder, cf42d71). Kit cost looked low: FIFO took Major
+  Mana Potions from his 550-unit stockpile at November prices (5g 59s vs ~6g 89s paid that batch); Josh kept FIFO and
+  chose opening stock at the AH price at the start + Cost each now / Margin now. Cancels/expiries: TSM's csvCancelled /
+  csvExpired already hold them back to 11-04 (checked against tonight's 21 cancels), so Market reads them; a BavvbScan
+  recorder and a ledger copy were not built (Josh declined). Columns reworked to per unit sold with a period switch
+  (Josh: totals since the start go stale as prices move; he wants whether the craft pays, not overall profit),
+  accounting parentheses, Margin now minus Deposits each, drag/hide rows (checked in headless Chrome on a test port).
+  "Epics excluded?": no, Simone's crafts were saved 3 min after the hourly sync; Refresh copies them. Pushed ec2ffae.
