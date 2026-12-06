@@ -18,6 +18,8 @@ import { tsmDbReader, groupEntries, SUFFIX_NAMES } from './tsmGroups.mjs';
 import { scanReader } from './bscan.mjs';
 import { holdingsReader, writeAccepted } from './holdings.mjs';
 import { netWorthReader } from './networth.mjs';
+import { craftingReader } from './crafting.mjs';
+import { updateLedger } from '../collector/ledger.mjs';
 
 // TSM region sale data (TSM desktop app's file), re-read when TSM rewrites it. null when the file is missing.
 const tsmFile = process.env.FOREVER_TSM_FILE || 'F:\\World of Warcraft\\_forever_\\Interface\\AddOns\\TradeSkillMaster_AppHelper\\AppData.lua';
@@ -380,6 +382,13 @@ const readNetWorth = netWorthReader({
   getDb,
 });
 
+// ---- Crafting tab: products from reagents to sale, from the ledger and the crafting book (crafting.mjs) ----
+const readCrafting = craftingReader({
+  ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
+  logDir: process.env.FOREVER_HOLDINGS_DIR || path.join(dataRoot, 'holdings'),
+  getDb,
+});
+
 // ---- API ----
 const api = {
   '/api/status': () => {
@@ -425,6 +434,24 @@ const api = {
   '/api/plan': () => ({ plan: readPlan(), file: planFile }),
   '/api/holdings': () => readHoldings(),
   '/api/networth': () => readNetWorth(),
+  '/api/crafting': (params) => {
+    // Refresh (Josh, 2026-12-05): copy new records from every account's BavvbScan.lua into the ledger first, as the
+    // hourly sync does (collector/ledger.mjs; lines are never written twice), so a /reload shows up at once.
+    let copied = null, copyError = null;
+    if (params.get('refresh') === '1') {
+      try {
+        copied = updateLedger({ wtfAccountDir: wtfAccounts, ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
+          itemsFile: path.join(dataRoot, 'items.json') }).added;
+      } catch (e) { copyError = e.message; }
+    }
+    const r = readCrafting(params.get('faction') || 'Alliance');
+    r.copied = copied;
+    r.copyError = copyError;
+    getItems();
+    const byId = new Map(items.map((it) => [it.id, it]));
+    for (const p of r.products) { const it = byId.get(p.itemID); p.name = it?.name ?? null; p.quality = it?.quality ?? null; }
+    return r;
+  },
   '/api/price-sources': () => priceSources(),
   '/api/prices': (params) => pricesByName((params.get('names') ?? '').split('|').filter(Boolean).slice(0, 500)),
   '/api/faction': (params) => faction(params.get('days')),

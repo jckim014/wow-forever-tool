@@ -124,7 +124,7 @@ background files his other tools read. **Full details: `docs/collector.md`** (re
 A separate local app on Josh's PC (`market/`, no build step, Node http + node:sqlite, 127.0.0.1:5310) for price
 trends, faction arbitrage, plans and holdings. Started from the Chrome bookmark `forever-market://open`, exits 10 min
 after the last open tab. Tabs (on screen / code name): Price history / trends, Faction / faction, Cycles / timing,
-Method check / check, Plan / plan, Portfolio / portfolio, Net worth / networth. Houses shown: 111 and 114 only.
+Method check / check, Plan / plan, Portfolio / portfolio, Net worth / networth, Crafting / crafting. Houses shown: 111 and 114 only.
 **Full details: `docs/forever-market.md`** (each tab's rules and Josh's decisions; read it before changing Market).
 - Tests: `node --test market/*.test.mjs`. After editing `market/public/*.js`, check each with
   `node --input-type=module --check < file` (tests don't load them). Restart the server after server changes (an old

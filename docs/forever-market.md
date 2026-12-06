@@ -273,3 +273,19 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   Light coin colours #a87b00 / #6c7079 / #a8561e: Josh first found them hard to see, tried a darker set (#8a6200 /
   #5b5f68 / #93461a, semibold money), went back, and settled: "coin colors are fine now" (2026-11-13).
 
+## Crafting tab (2026-12-05)
+
+Code name "crafting" (`market/crafting.mjs`, tested in crafting.test.mjs; `/api/crafting?faction=`; `public/crafting.js`,
+classes `mcr-`). Josh's question: does preparing consumables in advance pay? Every crafted product from reagents to
+sale, per faction (Alliance / Horde switch). Sources: the ledger (AH buys and sales from the mail log; crafts, posts and
+vendor purchases from BavvbScan's crafting book, docs/bavvbscan.md) and the holdings log. Rules (agreed with Josh):
+costs first-in first-out per item and faction, all characters on both accounts pooled; queues start at the crafting
+book's first record; stock held then = each account's last TSM reading before it, moved on through the ledger, costed
+at the newest purchases that cover it, the rest at market when used; reagents with no recorded purchase (farmed,
+traded, guild bank) at that hour's cheapest 15% when used (no price = 0, flagged); product units sold from older stock
+counted apart, out of the figures; deposits lost = paid on posts - returned with sales (listings still up count);
+"Same reagents that day" = the latest craft's recipe at the sale hour's prices (vendor reagents at the last price paid
+at a vendor), and "Crafting that day would make" = received - that. Descriptive only. First data 2026-12-05: 5 Greater
+Mageblood Elixirs (87.9s each) and 10 Mystic Rugged Armor Kits (Simone).
+Refresh (Josh, 2026-12-05) first runs collector/ledger.mjs updateLedger (as the hourly sync; never writes a line twice), so
+/reload in game + Refresh shows new records at once; the header says how many were copied.

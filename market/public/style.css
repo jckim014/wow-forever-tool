@@ -346,3 +346,16 @@ tr.pl-drop-after > td { box-shadow: inset 0 -3px 0 0 var(--muted); }
 .nw-table td, .nw-table th { padding-left: 18px; }
 .nw-tag { font-size: 11px; color: var(--faint); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 4px; }
 .nw .mtile { min-width: 150px; }
+
+/* Crafting tab (crafting.js): products from reagents to sale */
+.mcr-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.mcr-refresh { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line-2); background: var(--box); color: var(--strong); border-radius: 3px; cursor: pointer; }
+.mcr-table { margin-top: 14px; font-size: 14px; }
+.mcr-row { cursor: pointer; }
+.mcr-row:hover td, .mcr-row.on td { background: var(--panel-2); }
+.mcr-sub { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.mcr-pos { color: var(--over); }
+.mcr-neg { color: var(--under); }
+.mcr-none { color: var(--muted); }
+.mcr-detail > td { padding: 4px 0 14px 18px; }
+.mcr-box .mtable { font-size: 13px; margin-top: 4px; }

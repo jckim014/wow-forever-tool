@@ -8,6 +8,7 @@ import { initTiming, showTiming } from './timing.js';
 import { showPlan } from './plan.js';
 import { showPortfolio } from './portfolio.js';
 import { showNetWorth } from './networth.js';
+import { showCrafting } from './crafting.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -76,17 +77,19 @@ function showView(v) {
   $('#view-plan').hidden = v !== 'plan';
   $('#view-portfolio').hidden = v !== 'portfolio';
   $('#view-networth').hidden = v !== 'networth';
+  $('#view-crafting').hidden = v !== 'crafting';
   if (v === 'check') showCheck();
   if (v === 'faction') showFaction();
   if (v === 'timing') showTiming();
   if (v === 'plan') showPlan();
   if (v === 'portfolio') showPortfolio();
   if (v === 'networth') showNetWorth();
+  if (v === 'crafting') showCrafting();
   try { localStorage.setItem('forever-market:view', v); } catch { /* per-browser convenience */ }
 }
 for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => showView(b.dataset.view));
 // A link with #item=<id> (e.g. from the shuffle app) always opens Price history on that item.
-try { const v = localStorage.getItem('forever-market:view'); showView(!location.hash.includes('item=') && ['faction', 'timing', 'check', 'plan', 'portfolio', 'networth'].includes(v) ? v : 'trends'); } catch { /* default */ }
+try { const v = localStorage.getItem('forever-market:view'); showView(!location.hash.includes('item=') && ['faction', 'timing', 'check', 'plan', 'portfolio', 'networth', 'crafting'].includes(v) ? v : 'trends'); } catch { /* default */ }
 
 // ---- search ----
 let selected = Number(new URLSearchParams(location.hash.slice(1)).get('item')) || null;

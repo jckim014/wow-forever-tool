@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { craftingBook, openingStock } from './crafting.mjs';
+
+const T = 1796500000;
+const D = 13463, V = 8925, X = 999, F = 13511; // Dreamfoil, Crystal Vial, an herb never bought, the flask
+const A = (e) => ({ faction: 'Alliance', account: 'ACC', ...e });
+
+test('craftingBook: FIFO from opening stock, buys, vendor, market-valued herbs; sales, deposits, older stock', () => {
+  const priceAt = (id, t) => ({ [D]: 40, [X]: 100, [F]: 12000 })[id] ?? null;
+  const entries = [
+    A({ kind: 'buy', status: 'ok', itemID: D, count: 100, price: 3000, t: T + 1 }),            // 100 at 30
+    A({ kind: 'vendor', itemID: V, count: 5, price: 2500, t: T + 2 }),                          // 5 at 500
+    A({ kind: 'craft', product: F, made: 1, reagents: [[D, 60], [V, 1], [X, 1]], profession: 'Alchemy', name: 'Flask', t: T + 10 }),
+    A({ kind: 'craft', product: F, made: 1, reagents: [[D, 60], [V, 1], [X, 1]], profession: 'Alchemy', name: 'Flask', t: T + 20 }),
+    A({ kind: 'post', status: 'ok', itemID: F, count: 2, deposit: 50, t: T + 30 }),
+    A({ kind: 'post', status: 'unconfirmed', itemID: F, count: 2, deposit: 50, t: T + 31 }),    // not charged
+    A({ kind: 'sale', status: 'ok', itemID: F, count: 1, received: 9500, deposit: 25, t: T + 40, char: 'John' }),
+    A({ kind: 'sale', status: 'ok', itemID: F, count: 2, received: 19000, deposit: 0, t: T + 50, char: 'John' }), // 1 crafted + 1 older
+    A({ kind: 'sale', status: 'ok', itemID: D, count: 10, received: 400, t: T + 60 }),           // herb sold raw: queue only
+    { kind: 'craft', faction: 'Horde', product: F, made: 1, reagents: [[D, 60]], t: T + 15 },   // other faction: ignored
+    A({ kind: 'buy', status: 'ok', itemID: D, count: 999, price: 1, t: T - 10 }),               // before start: ignored here
+  ];
+  // held at start: 150 Dreamfoil = the newest 150 bought before (100 at 20 + 50 of the 100 at 10)
+  const boughtBefore = [{ itemID: D, count: 100, price: 1000, t: T - 100 }, { itemID: D, count: 100, price: 2000, t: T - 50 }];
+  const r = craftingBook({ entries, faction: 'Alliance', start: T, opening: new Map([[D, 150]]), boughtBefore, priceAt, now: T + 100 });
+  const p = r.products.find((x) => x.itemID === F);
+  // craft 1: 50 at 10 + 10 at 20 = 700, vial 500, herb X at market 100 -> 1300; craft 2: 60 at 20 = 1200 + 500 + 100 = 1800
+  assert.equal(p.crafts, 2);
+  assert.equal(p.made, 2);
+  assert.equal(p.craftCost, 3100);
+  assert.equal(p.craftMarket, 200);
+  assert.equal(p.sold, 2);
+  assert.equal(p.older, 1);
+  assert.equal(p.received, 9500 + 9500);
+  assert.equal(p.cost, 3100);
+  assert.equal(p.depositsNet, 25);
+  assert.equal(p.profit, 19000 - 3100 - 25);
+  assert.equal(p.held, 0);
+  // same reagents on the sale day: 60 x 40 + vial 500 (last vendor price) + 100 = 3000 a unit
+  assert.deepEqual(p.sales.map((s) => [s.units, s.received, s.cost, s.sameDay]), [[1, 9500, 1800, 3000], [1, 9500, 1300, 3000]]);
+  assert.equal(r.products.length, 1);
+});
+
+test('craftingBook: an unsold craft stays held at its cost; worth now at the latest price', () => {
+  const r = craftingBook({ entries: [A({ kind: 'craft', product: F, made: 2, reagents: [[X, 3]], t: T + 1 })], faction: 'Alliance', start: T,
+    priceAt: (id) => (id === X ? 100 : id === F ? 500 : null), now: T + 5 });
+  const p = r.products[0];
+  assert.deepEqual([p.held, p.heldCost, p.heldWorth, p.profit], [2, 300, 1000, 0]);
+});
+
+test('openingStock: last reading before start per account, moved on through that account\'s buys and sales', () => {
+  const readings = [
+    { t: T - 500, account: 'ACC', items: { [`Alliance:${D}`]: { 'John|bag': 50 } } },
+    { t: T - 200, account: 'ACC', items: { [`Alliance:${D}`]: { 'John|bag': 100, 'John|auction': 20 }, [`Horde:${D}`]: { 'Xh|bag': 9 } } },
+    { t: T + 50, account: 'ACC', items: { [`Alliance:${D}`]: { 'John|bag': 1 } } }, // after start: not used
+    { t: T - 300, account: 'OTHER', items: { [`Alliance:${V}`]: { 'Simone|bank': 5 } } },
+  ];
+  const ledger = [
+    A({ kind: 'buy', status: 'ok', itemID: D, count: 30, t: T - 100 }),
+    A({ kind: 'sale', status: 'ok', itemID: D, count: 10, t: T - 90 }),
+    A({ kind: 'buy', status: 'ok', itemID: D, count: 7, t: T - 300 }),                    // before the reading: in it already
+    { kind: 'buy', status: 'ok', faction: 'Alliance', account: 'OTHER', itemID: V, count: 5, t: T - 10 },
+  ];
+  assert.deepEqual([...openingStock(readings, ledger, 'Alliance', T)].sort(), [[D, 140], [V, 10]].sort());
+});
