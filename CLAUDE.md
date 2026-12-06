@@ -403,34 +403,29 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-05, last): analysis only, no code. PvE vs NA PvP (111/114 vs 110/113) on ~230 raid
-consumables and reagents; scripts and README in `data/private/pvp-comparison/` (rerun after 12-09). Findings: general
-price level equal (+4%, houses same size), so gaps are item-specific. Three tiers: PvP-fight consumables and their
-single-use inputs 2-3x and stable (Free Action, Swiftness, Rum, Shadow Oil -> Grave Moss); raid goods ~1.2x (grew from
-~1.09 in 3 weeks) with PvP trading 10-80% more of them; bulk/farmed ~1.0x, mining goods cheaper on PvP (Thorium 0.77).
-Major Mana is 1.27x on both factions (craftable from crate herbs: supply expands, PvP has more stock); Dark Rune
-1.57x A / 1.37x H (single source, PvP stock 0.74x, same sales). Rule offered: gap = demand difference x how hard supply
-is to expand. Across all 15 houses Dark Rune doesn't track the PvP fingerprint (so mostly per-realm Scholomance supply).
-Tears' PvP gap has eased (3-day 1.18, 0.96 on 12-04). **Test after 12-09**: if PvE raid goods rise toward PvP, the gap
-was early raid prep; if it holds, it is PvP-fight use and PvP is no preview for those items.
+**Where we left off** (2026-12-05 evening, last): tools for Josh's alchemy "prepare ahead, sell into raid night" plan,
+pushed; checked in game by Josh except Craft next's reagent-first step and the Crafting tab's Refresh. /bsf: Craft
+next makes a missing crafted reagent first (oils), Shopping's
+"Crafted reagents: make / buy" switch, held crafted reagents counted, BATCH DONE / STOPPED notice. BavvbScan 2.3:
+his prices in TSM (PriceSource.lua; private TSM patch in data/private/tsm-patch: sources bsnow, bslowest, bsweek,
+bslow, bshigh, bssold, letters only, and tooltip labels; he set up Custom Sources, names sort the lines). 2.4: crafting
+book (Book.lua: crafts, auction posts with deposit, vendor buys) copied into the ledger; Forever Market's Crafting tab
+(FIFO per item and faction, opening stock from the holdings log; Refresh copies new records first; Refresh not yet
+tried by him, his Market needs one restart to get it). Vendor bundle-of-5 prices divided by 5 (Crystal Vial 5s).
+Warning-signs check built (Open items; baseline report before raids). Talks: the weekday cycle isn't in the
+pre-launch data (no premise test until raids run); flask margins are thin (1-3g) and track herb cost; his thesis
+reframed as alchemy changing the buyer (professional -> raider) with the edge = herb-price gap vs day-of crafters;
+points of failure discussed and his answers recorded in data/private/warning-signs/README.txt. Josh wants figures,
+not filters or advice, for trading decisions (memory). **After 12-09**: warning checks; PvE vs PvP test (rerun
+data/private/pvp-comparison: if PvE raid goods rise toward PvP, the gap was raid prep); offer to score his investment
+calls (data/private/investment-calls.md) and a crate report; around mid-December offer the Crafting tab's margin
+series and per-raid-week view (noted, not built).
 
-Before that (2026-12-04 night): long analysis session on Josh's bets before the 12-09 raid launch.
-Decided (recorded in `data/private/investment-calls.md` Revisions, dated 12-04): calls re-stated as chance / good price
-/ fail price (not multiples of what he paid); elementals (Earth, Fire) re-called to 20-25% after Blizzard's ~35% raid HP
-buff (flat-absorb protection potions matter less); **sell half of Earth and Fire** over the next days; **Dreamfoil:
-hold**; pooled new gold **tentatively 40% Tears / 40% Blindweed / 20% Dark Rune** (final split pending from him);
-Dark Rune re-called to 50-60% of the 5g -> 10g path; Small Flame Sac kept; Stranglekelp, Shardtooth, Grave Moss in
-"cold storage"; a process note for the scoring. Findings that matter (prices + stock only; trading = directional):
-Blindweed tight on both realms/factions; Tears and Dark Rune pile up stock at flat prices on his realm but are tight on
-NA PvP (110/113; Tears went from 0.83x to 1.31x PvE in two weeks, Dark Rune ~1.4-1.6x from the start); Major Mana
-follows PvP a few days behind; Dreamfoil ran ahead of its products on his realm, not on PvP. Built the same day:
-Tears watch (scheduled, until 12-12), Net worth "goods at latest prices" tile, /bsf spike marker, crafting time, NPC
-dialogue skip (2.2), Buy for queue fix. A sold/day overcount claim was tested on his TSM records, failed, and its app
-changes were reverted (8254bac). **After 12-09: offer to score his investment calls** (and the crate report for a
-post-launch fall in crate-item supply). The exit-strategy talk happened (income drip from the holdings with least room
-left; judge against the next use of the gold). Earlier 12-03/12-04: BavvbScan 2.1 crafting window, Faction tab from
-/bscan, Shopping Total = whole queue; AH posting/cancelling in BavvbScan not built (Auctionator's Cancelling tab
-instead). He now has an Alchemy crafter. The WoW folder still holds the unused FavPanel.lua (not in the toc).
+Before that (2026-12-04/05): analysis sessions on his bets (investment-calls.md Revisions: sell half of Earth and
+Fire, Dreamfoil hold, new gold tentatively 40% Tears / 40% Blindweed / 20% Dark Rune) and PvE vs NA PvP (gap = demand
+difference x how hard supply is to expand); Tears watch, Net worth tile, /bsf spike marker, crafting time, NPC dialogue
+skip; a sold/day overcount claim failed on his TSM records and was reverted (8254bac). The WoW folder still holds the
+unused FavPanel.lua (not in the toc).
 
 Shuffle app: Favorites and API prices shipped and live. Josh uses them with real scans and comes back with
 iterations. BavvbScan is the price source for up-to-the-minute prices; its scan panel is in use
@@ -461,6 +456,14 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **Warning-signs check** (Josh, 2026-12-05): when he says "warning check" (or "check for warning signs" and the like),
+  run `data/private/warning-signs/check.mjs` (README.txt there: method, reading guide, his points-of-failure answers),
+  after copying new ledger records (Market's Crafting Refresh or collector/ledger.mjs updateLedger). Lead with what
+  changed since the previous report (reports/, baseline 2026-12-05 before raids), Alliance only; figures first, then
+  discuss. His primary risk: raider demand falling off slowly and unseen.
+- **TSM patch** (2026-12-05): a TSM update replaces it; BavvbScan prints a red line at login (price sources only; the
+  tooltip labels aren't checked). Fix: `node data/private/tsm-patch/apply.mjs` + /reload (stops with an error if TSM
+  changed the lines it edits). Never commit or share it (TSM licence: personal-use changes only).
 - **Tears watch** (2026-12-04, Josh: time-sensitive, report quickly): Windows task "Tears supply watch" runs
   `data/private/tears-watch/watch.mjs` (v2) every 2 h at :10 until 12-12 (then deletes itself); report.txt there, toast
   on a signal and a morning summary. v2 uses only price and units listed (3 full Pacific days vs the 3 before): Tears

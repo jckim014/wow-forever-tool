@@ -433,3 +433,17 @@ are normal background Node processes; don't stop them).
   ~1.2x (rising), bulk ~1.0x, mining cheaper on PvP. Major Mana 1.27x both factions vs Dark Rune 1.57x/1.37x, explained
   by supply elasticity (craftable from crate herbs vs Scholomance-only). All-15-house check: small houses noisy; Dark Rune
   doesn't follow the PvP fingerprint. Follow-up test after 12-09 recorded in CLAUDE.md.
+2026-12-05 (evening, long build session for the alchemy plan): /bsf Craft next makes a missing crafted reagent first
+  (FavCore.makeFirst; still one order per press; that order doesn't count the queue down), Shopping's
+  "Crafted reagents: make / buy" switch (a calculation change Josh approved; buy = no crafting in the window's costs),
+  held crafted reagents listed as covered (5e1d3ce); BATCH DONE / STOPPED notice with a Craft next button (Josh: works).
+  BavvbScan 2.3 (fb24ae5): BavvbScanPrice for TSM + 14-day range (10th/90th percentile) in ApiPrices.lua; TSM patch kept
+  private (licence) in data/private/tsm-patch (sources renamed to letters only after Josh found digits invalid;
+  tooltip labels patched too; sold/day rounded). 2.4 (aedf976): crafting book (crafts, posts, vendor buys) into the
+  ledger, checked in game. Vendor bundle-of-5 rule (17d0d1e; Crystal Vial 5s; my claim that /bsf used 25s was wrong:
+  his save file already had 5s). Forever Market Crafting tab (b778797): FIFO per item and faction, opening stock from
+  the holdings log, Refresh copies the ledger first. Analysis: no weekday cycle before launch; flask margins 1-3g
+  tracking herb cost; thesis = alchemy changes the buyer to raiders, edge = herb-price gap vs day-of crafters;
+  points of failure talked through, his answers recorded; warning-signs check (data/private/warning-signs, phrase
+  "warning check", baseline 2026-12-05_1859). Commit/push blocked twice by the auto-mode permission check when Josh
+  hadn't asked for that commit; done once he said so.

@@ -108,14 +108,15 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   **Crafted reagents switch** (Josh, 2026-12-05; a calculation change he approved, addon only): Shopping tab row
   "Crafted reagents: make them when cheaper / buy them ready-made" (`shop.buyMade`). Buy = `C.intermediates(..., true)`:
   no reagent is crafted, as Allow crafting off for all, so the whole window's costs, profits, list and max prices use
-  buy prices (an unlisted reagent leaves the recipe unpriced); subtitle shows "crafted reagents bought". Not checked
-  in game yet.
+  buy prices (an unlisted reagent leaves the recipe unpriced); subtitle shows "crafted reagents bought". Checked
+  in game by Josh (2026-12-05: "seems to be working"). Craft next making reagents first: not reported on separately yet.
   **Batch notice** (Josh, 2026-12-05: he alt-tabs during a batch and misses its end): when a Craft next order ends, a
   big panel like SCAN SAVED (`BavvbScanCraftNotice`, 75% x 70% of the screen, clicks pass through): green BATCH DONE /
   red BATCH STOPPED (interrupted, failed, 10 s without a word), "N x <item> made [of M] [for <recipe>]", and a Craft
   next button for the next order (off for the first second: the bags may not hold the last product yet; rechecked on
   BAG_UPDATE_DELAYED), plus the queue left. Ready-check sound (raid warning when stopped) and FlashClientIcon. Hides on
-  its X, on the next order, on TRADE_SKILL_CLOSE. Sound while alt-tabbed needs WoW's "Sound in Background" on.
+  its X, on the next order, on TRADE_SKILL_CLOSE. Sound while alt-tabbed needs WoW's "Sound in Background" on. Checked
+  in game by Josh (2026-12-05: "seems to be working").
   **Spike marker** (Josh, 2026-12-04: buyouts lifted product prices far above normal and made recipes look
   profitable): a product whose AH price used is 1.5x (`FavCore.SPIKE`) its 7-day price or more (`FavCore.week`, from
   ApiPrices.lua's week table; `FavCore.spike`) shows amber with " !" in the Crafts AH cell (WoW's font has no triangle)
@@ -222,7 +223,8 @@ one file into TSM, adds one line to LibTSMApp.xml; safe to rerun); a TSM update 
 red line at login (checks `TSM_API.GetPriceSourceKeys` for "bsnow"). Tooltip: TSM shows only user-made Custom Sources
 there, each with its own tick box (TSM keys and Custom Source names: lowercase letters only; Josh types the
 strings in lowercase, e.g. `bslow`, and matching is case-insensitive), so Josh makes one Custom Source per figure he wants (e.g. name `bs14low`, value
-`BSLow`; BSSold with format "number"). Checked headless on his real files (2026-12-05); not yet in game.
+`BSLow`; BSSold with format "number"). Checked headless on his real files and set up in game by Josh (2026-12-05; Custom Source names are sorted
+alphabetically in the tooltip, so he orders them by name, e.g. anow, blowest, ...).
 Tooltip labels (Josh, 2026-12-05): the patch also edits TSM's Tooltip\Internal\General\CustomSources.lua so a
 Custom Source whose value is one BS source is labelled with that figure's name ("14-day low", "Sold per day") and any
 other Custom Source with its own name, instead of "Custom Source (name)". apply.mjs stops with an error if TSM changes
@@ -239,7 +241,8 @@ CalculateCommodityDeposit / CalculateItemDeposit; status ok on AUCTION_HOUSE_AUC
 30 s), vendor (hooks BuyMerchantItem; units = bag increase, x the merchant's unit price). `/bscan book` lists the last
 five. Decided with Josh: costs first-in first-out per item and faction across all characters and both accounts; items
 with no purchase record (farmed, traded, guild bank, held before recording) valued at market on the day used; every
-craft on every character recorded. The Forever Market view that does the FIFO is the next step. Not yet seen in game.
+craft on every character recorded. Checked in game by Josh (2026-12-05: 5 Greater Mageblood crafts and posts, a
+vendor buy, Simone's kits on the other account). The FIFO view is Forever Market's Crafting tab (docs/forever-market.md).
 
 ## Addon upkeep and copy log
 
