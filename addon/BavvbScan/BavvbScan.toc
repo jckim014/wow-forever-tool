@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: BavvbScan
-## Notes: Full auction house scans on request (/bscan), a log of auction sales collected at the mailbox, and a crafting window with live costs, a queue and an Auctionator shopping list (/bsf); buys the queue's vendor items at a merchant; skips chosen NPC dialogue windows; gives its prices to TSM (BSNow etc.).
+## Notes: Full auction house scans on request (/bscan), a log of auction sales collected at the mailbox, and a crafting window with live costs, a queue and an Auctionator shopping list (/bsf); buys the queue's vendor items at a merchant; skips chosen NPC dialogue windows; gives its prices to TSM (BSNow etc.); records crafts, auction posts and vendor purchases for the crafting ledger.
 ## Author: Bavvb
-## Version: 2.3
+## Version: 2.4
 ## SavedVariables: BavvbScanDB
 
 FavCore.lua
@@ -11,6 +11,7 @@ ApiPrices.lua
 PriceSource.lua
 BavvbScan.lua
 Sales.lua
+Book.lua
 MailStock.lua
 CraftPanel.lua
 VendorBuy.lua

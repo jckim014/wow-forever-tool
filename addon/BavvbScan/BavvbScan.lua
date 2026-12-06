@@ -402,9 +402,11 @@ SlashCmdList.BAVVBSCAN = function(msg)
     status()
   elseif msg == "sales" and BavvbScanSalesStatus then
     BavvbScanSalesStatus()
+  elseif msg == "book" and BavvbScanBookStatus then
+    BavvbScanBookStatus()
   elseif (msg == "mail" or msg == "mail on" or msg == "mail off") and BavvbScanMailSwitch then
     BavvbScanMailSwitch(msg:match("^mail (%a+)$"))
   else
-    say("/bscan scans the auction house (keep it open); /bscan status shows the last scan and when the next is allowed; /bscan demo shows the scan panel; /bsf opens the crafting window (live costs and profits, a queue and a shopping list); /bscan sales shows the latest recorded sales; /bscan mail shows whether this character records its mail (on / off to change).")
+    say("/bscan scans the auction house (keep it open); /bscan status shows the last scan and when the next is allowed; /bscan demo shows the scan panel; /bsf opens the crafting window (live costs and profits, a queue and a shopping list); /bscan sales shows the latest recorded sales; /bscan book shows the latest crafts, auction posts and vendor purchases recorded; /bscan mail shows whether this character records its mail (on / off to change).")
   end
 end

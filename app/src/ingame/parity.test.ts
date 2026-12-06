@@ -342,6 +342,7 @@ const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf
 const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
 const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
 const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
+const BOOK = readFileSync(resolve(ROOT, 'addon/BavvbScan/Book.lua'), 'utf8')
 export const WOW_STUBS = `
 local frames = {}
 BAVVB_FRAMES = frames
@@ -1012,5 +1013,80 @@ describe('PriceSource.lua: BavvbScanPrice', () => {
   it('listeners run when the figures change', () => {
     const got = run(`local n = 0; BavvbScanPriceListen(function() n = n + 1 end); BavvbScanPriceChanged(); BavvbScanPriceChanged(); return { n }`)
     expect(got).toEqual([2])
+  })
+})
+
+// ---------- the crafting book (Book.lua): crafts, auction posts, vendor purchases ----------
+describe('Book.lua records crafts, posts and vendor purchases', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  const result = compute(game, config, edits, null)
+  const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
+  const HOOKS = `
+    function hooksecurefunc(t, name, fn)
+      if type(t) == "string" then local old = _G[t]; _G[t] = function(...) local r = old(...); name(...); return r end
+      else local old = t[name]; t[name] = function(...) local r = old(...); fn(...); return r end end
+    end
+    function UnitName() return "Xria" end
+    function GetRealmName() return "R" end
+    C_Item.GetItemID = function(loc) return loc.id end
+    C_AuctionHouse = { PostCommodity = function() end, PostItem = function() end,
+      CalculateCommodityDeposit = function(id, d, q) return 15 * q * d end, CalculateItemDeposit = function(loc, d, q) return 99 end }
+    BAVVB_MERCHANT = { [1] = { id = 4, price = 100, stack = 1 }, [2] = { id = 3, price = 50, stack = 5 } }
+    function GetMerchantItemID(i) return BAVVB_MERCHANT[i].id end
+    C_MerchantFrame = { GetItemInfo = function(i) local m = BAVVB_MERCHANT[i] return { price = m.price, stackCount = m.stack } end }
+    BAVVB_ARRIVING = {} -- purchases reach the bags later, as in the game
+    function BuyMerchantItem(i, q) local m = BAVVB_MERCHANT[i]; BAVVB_ARRIVING[#BAVVB_ARRIVING + 1] = { m.id, (q or 1) * m.stack } end
+    function BAVVB_ARRIVE() for _, a in ipairs(BAVVB_ARRIVING) do BAVVB_BAGS[a[1]] = (BAVVB_BAGS[a[1]] or 0) + a[2] end BAVVB_ARRIVING = {} end
+  `
+  it('craft: units made from the bags (shared when crafts overlap), else the recipe amount; reagents per craft', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local E = BAVVB_EVENT
+      BAVVB_BAGS = { [7] = 0 }
+      -- Potion (13) makes 1-3 (recipe amount 2): first craft makes 3
+      E("UNIT_SPELLCAST_START", "player", "c1", 13)
+      E("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 13)
+      E("BAG_UPDATE_DELAYED")                       -- reagents taken, product not yet there: keeps waiting
+      BAVVB_BAGS[7] = 3; E("BAG_UPDATE_DELAYED")
+      -- two crafts before the bags catch up: 1 + 3 = 4 units -> 2 each
+      E("UNIT_SPELLCAST_START", "player", "c2", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c2", 13)
+      E("UNIT_SPELLCAST_START", "player", "c3", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c3", 13)
+      BAVVB_BAGS[7] = 7; E("BAG_UPDATE_DELAYED")
+      -- a craft whose product never shows up (bags moved): recipe amount at logout
+      E("UNIT_SPELLCAST_START", "player", "c4", 11); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c4", 11)
+      E("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 99999) -- not a recipe: ignored
+      E("UNIT_SPELLCAST_SUCCEEDED", "target", "y", 13)    -- someone else: ignored
+      E("PLAYER_LOGOUT")
+      local o = {}
+      for _, r in ipairs(BavvbScanDB.book.records) do o[#o + 1] = { r.kind, r.recipe, r.product, r.made, r.madeSrc, r.reagents, r.char, r.faction, r.id:sub(1, 7) } end
+      return o`)
+    expect(out).toEqual([
+      ['craft', 13, 7, 3, 'bags', [[8, 2]], 'Xria', 'Alliance', 'b-Xria-'],
+      ['craft', 13, 7, 2, 'bags', [[8, 2]], 'Xria', 'Alliance', 'b-Xria-'],
+      ['craft', 13, 7, 2, 'bags', [[8, 2]], 'Xria', 'Alliance', 'b-Xria-'],
+      ['craft', 11, 2, 1, 'recipe', [[3, 3]], 'Xria', 'Alliance', 'b-Xria-'],
+    ])
+  })
+  it('post: deposit from the game, "ok" on auction created, "unconfirmed" without; vendor: units that arrived x unit price', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local E = BAVVB_EVENT
+      C_AuctionHouse.PostCommodity({ id = 13510 }, 2, 5, 290000)
+      E("AUCTION_HOUSE_AUCTION_CREATED", 1)
+      C_AuctionHouse.PostItem({ id = 4444 }, 1, 1, nil, 50000)
+      BAVVB_T = BAVVB_T + 31
+      BAVVB_BAGS = {}
+      BuyMerchantItem(1, 3)    -- 3 Thread at 1s
+      BuyMerchantItem(2)       -- 5 Cloth for 50c
+      BAVVB_ARRIVE(); E("BAG_UPDATE_DELAYED")
+      E("PLAYER_LOGOUT")
+      local o = {}
+      local function z(x) if x == nil then return "-" end return x end
+      for _, r in ipairs(BavvbScanDB.book.records) do o[#o + 1] = { r.kind, r.itemID, r.count, r.unit, z(r.deposit), z(r.status), z(r.price), z(r.duration) } end
+      return o`)
+    expect(out).toEqual([
+      ['post', 13510, 5, 290000, 150, 'ok', '-', 2],
+      ['vendor', 4, 3, 100, '-', '-', 300, '-'],
+      ['vendor', 3, 5, 10, '-', '-', 50, '-'],
+      ['post', 4444, 1, 50000, 99, 'unconfirmed', '-', 1],
+    ])
   })
 })

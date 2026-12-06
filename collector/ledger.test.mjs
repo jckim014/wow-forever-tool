@@ -39,6 +39,24 @@ test('entriesFrom: sales, purchases (kind), visits; account added', () => {
   assert.throws(() => entriesFrom({ BavvbScanDB: { sales: { format: 'bavvbsales', version: 2 } } }, 'ACC'), /v2/);
 });
 
+test('entriesFrom: the crafting book (craft / post / vendor), with or without a sales log', () => {
+  const book = { format: 'bavvbbook', version: 1, next: 4, records: [
+    { id: 'b-Xria-1-1', kind: 'craft', t: T, recipe: 17636, product: 13511, made: 1, madeSrc: 'bags', reagents: [[13463, 30], [13467, 10]] },
+    { id: 'b-Xria-1-2', kind: 'post', t: T + 1, itemID: 13511, item: 'Flask of Distilled Wisdom', count: 5, unit: 290000, deposit: 1500, status: 'ok' },
+    { id: 'b-Xria-1-3', kind: 'vendor', t: T + 2, itemID: 8925, count: 5, unit: 2500, price: 12500 },
+    { id: 'b-Xria-1-4', kind: 'other', t: T + 3 },
+  ] };
+  const lua = (o) => {
+    if (Array.isArray(o)) return `{${o.map((x) => lua(x)).join(', ')}}`;
+    if (o && typeof o === 'object') return `{${Object.entries(o).map(([k, v]) => `["${k}"] = ${lua(v)}`).join(', ')}}`;
+    return typeof o === 'string' ? `"${o}"` : String(o);
+  };
+  const e = entriesFrom(parseSavedVariables(`BavvbScanDB = ${lua({ book })}`), 'ACC');
+  assert.deepEqual(e.map((x) => [x.kind, x.id, x.account]), [['craft', 'b-Xria-1-1', 'ACC'], ['post', 'b-Xria-1-2', 'ACC'], ['vendor', 'b-Xria-1-3', 'ACC']]);
+  assert.deepEqual(e[0].reagents, [[13463, 30], [13467, 10]]);
+  assert.throws(() => entriesFrom({ BavvbScanDB: { book: { format: 'bavvbbook', version: 2 } } }, 'ACC'), /v2/);
+});
+
 test('monthOf, uniqueNames, keysIn', () => {
   assert.match(monthOf(T), /^2026-11$/);
   const m = uniqueNames({ 1: { name: 'Linen Cloth' }, 2: { name: 'Twin' }, 3: { name: 'twin' }, 4: { missing: true } });

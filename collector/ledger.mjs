@@ -102,13 +102,22 @@ export function parseSavedVariables(text) {
 
 // ---- pure parts ----
 
-/** The sales log in one parsed BavvbScan.lua -> ledger entries (without itemID lookups). */
+/** The sales log and the crafting book in one parsed BavvbScan.lua -> ledger entries (without itemID lookups). */
 export function entriesFrom(saved, account) {
-  const s = saved?.BavvbScanDB?.sales;
-  if (!s || typeof s !== 'object') return [];
-  if (s.format !== 'bavvbsales' || s.version !== 1) throw new Error(`${account}: sales log format ${s.format} v${s.version}, expected bavvbsales v1`);
   const list = (x) => (Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : []);
   const out = [];
+  // crafting book (addon/BavvbScan/Book.lua, 2026-12-05): kind craft / post / vendor as recorded
+  const b = saved?.BavvbScanDB?.book;
+  if (b && typeof b === 'object') {
+    if (b.format !== 'bavvbbook' || b.version !== 1) throw new Error(`${account}: crafting book format ${b.format} v${b.version}, expected bavvbbook v1`);
+    for (const r of list(b.records)) {
+      if (!r || !r.id || typeof r.t !== 'number' || !BOOK_KINDS.has(r.kind)) continue;
+      out.push({ ...r, reagents: list(r.reagents).map((g) => list(g)), account });
+    }
+  }
+  const s = saved?.BavvbScanDB?.sales;
+  if (!s || typeof s !== 'object') return out;
+  if (s.format !== 'bavvbsales' || s.version !== 1) throw new Error(`${account}: sales log format ${s.format} v${s.version}, expected bavvbsales v1`);
   for (const r of list(s.records)) {
     if (!r || !r.id || typeof r.t !== 'number') continue;
     out.push({ ...r, kind: r.kind === 'buy' ? 'buy' : 'sale', account });
@@ -119,6 +128,8 @@ export function entriesFrom(saved, account) {
   }
   return out;
 }
+
+export const BOOK_KINDS = new Set(['craft', 'post', 'vendor']);
 
 export const entryTime = (e) => (e.kind === 'visit' ? e.t0 : e.t);
 export const entryKey = (e) => `${e.account}|${e.id}`;
@@ -164,6 +175,13 @@ kind "sale": an auction sold. t = when its gold reached the character (Unix seco
 kind "buy": an auction won. t = when its items reached the bags; item, itemID, count, price = paid for those units;
   status "ok" or "noitem"; mailCount / mailPrice = the whole won mail (one mail can be emptied over several visits).
 kind "visit": one mailbox opening: t0 / t1, goldIn, sales, received, buys, spent and checks.
+Since 2026-12-05 also the crafting book (addon/BavvbScan/Book.lua), on every character with BavvbScan enabled:
+kind "craft": t = finished; recipe (spell ID), name, profession, product (item ID), made (units: from the bags when
+  madeSrc "bags", else the recipe's amount, madeSrc "recipe"), reagents = [[itemID, units], ...] used by this craft.
+kind "post": an auction posted (any addon or Blizzard's window); itemID, item, count, unit (price per unit, or per
+  item for gear), duration (1/2/3), deposit (the game's figure), status "ok" (auction created) or "unconfirmed".
+  Deposits come back with a sale (the sale's deposit field), so lost deposits = posted - returned.
+kind "vendor": a merchant purchase; itemID, item, count (units that reached the bags), unit, price (paid).
 All entries: char (first word of the name), full (name as shown), guid, faction, realm, account (WoW account folder).
 Money is in copper (1g = 10000). Buyer and seller names are never recorded.
 `;
