@@ -405,7 +405,18 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-06 night, last): Forever Market's Crafting tab got a profession switch, collapsible
+**Where we left off** (2026-12-07, last): **price-gap chart** for Josh's alchemy "collect cheap, sell at a short peak"
+pattern, private (`data/private/raid-cycles/`, README.txt there; not in the repo). `gaps.mjs` writes and opens
+`gaps.html`: per alchemy product in his crafting book, hourly cost to make one vs sale price after cut (Alliance 111),
+cost dips (one dot per dip; solid = a profitable 6-hour sell window came within 7 days), sell moments shaded (6-hour
+median 10%+ above +-3.5 days), "listed near this cost" in crafts. Settings in config.json "gaps" (Josh agreed 6 h /
+7 days / 10%, "may be modified"). Josh: "this is what I wanted". He wants a picture of the gaps, not a verdict: the
+noise is the opportunity; dip length hardly matters (quantity does); sell side needs ~4-8 h around raid day.
+`cycles.mjs` (verdict-style weekly report) is superseded, kept. Pre-raid data only so far; rerun after raid weeks.
+Also: /bsf max prices explained (a flagged recipe under the margin, or with an unpriced reagent, sets no caps; the
+THOROCKTHEBOLD account's /bsf margin is 10g per craft, the other account 10s).
+
+Before that (2026-12-06 night): Forever Market's Crafting tab got a profession switch, collapsible
 profession sections (header = profit and stock at cost) and click-to-sort columns with "↺ Your order" (4ae2eb3, pushed;
 display only, details in docs/forever-market.md).
 
@@ -482,6 +493,9 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **Price-gap chart** (2026-12-07): after 2-3 raid weeks (from 12-09), offer a rerun of
+  `data/private/raid-cycles/gaps.mjs` with fresh data. Possible next steps, not offered as a push: move it into Forever
+  Market as a tab; a better quantity measure than the cheapest 15% of listings (Supreme Power showed ~8 crafts).
 - **Warning-signs check** (Josh, 2026-12-05): when he says "warning check" (or "check for warning signs" and the like),
   run `data/private/warning-signs/check.mjs` (README.txt there: method, reading guide, his points-of-failure answers),
   after copying new ledger records (Market's Crafting Refresh or collector/ledger.mjs updateLedger). Lead with what

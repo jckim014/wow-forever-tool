@@ -493,3 +493,11 @@ are normal background Node processes; don't stop them).
   clickable headers close/open a section (per browser), click-to-sort columns inside each section (blanks last; dragging
   off while sorted, "↺ Your order" restores). Josh approved the plan (sections, sort remembered) and checked both steps.
   Page-only change: no Market restart.
+2026-12-07 (analysis tool, private): /bsf max prices explained (flagged recipes under the margin or with an unpriced
+  reagent set no caps; THOROCKTHEBOLD's margin is 10g). Then a raid-week cycle tool for the alchemy plan in
+  data/private/raid-cycles/: first a verdict-style weekly report (cycles.mjs; a week-median reference made every
+  product "buy Tuesday 00-06", a trend artifact, fixed with a rolling +-3.5-day median). Josh: he wants a picture of the
+  gaps, not a checker; the noise is the opportunity. Built gaps.mjs + gaps.template.html -> gaps.html: cost to make vs
+  sale after cut, dips (one per stretch, judged against the best 6-hour sell window in the next 7 days), sell moments
+  shaded (+10% over +-3.5 days), crafts' worth listed near the dip cost. Josh: "this is what I wanted". Pre-raid data
+  only. Correction made in talk: I had said raids were already open (today was 12-07).
