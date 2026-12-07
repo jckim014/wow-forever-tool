@@ -308,6 +308,11 @@ stock x latest price x 0.95.
 Period switch Last 7 days (default) / Last 30 days / All (per browser): sales, deposits, cancels and expiries from the
 period only; FIFO still runs from the start, so a sale is costed from its own batch. Josh's concern: totals since the
 start go stale as prices move. Offered for later: a per-raid-week view (one line per week in the detail).
+Profession switch and column sort (Josh, 2026-12-06): All / one button per profession with crafts on the faction (filters
+rows and tiles); under All, one section per profession with its profit and stock at cost. Clicking a column sorts
+(money largest first, Product A-Z; again reverses; blanks last) inside each section; while sorted, dragging is off and
+"↺ Your order" brings the dragged order back (like the shuffle app's Favorites). Dragging only moves a row within its
+profession. Clicking a profession header closes or opens its section (▸/▾; tiles and the header totals still count it). Profession, sort and closed sections are remembered per browser. Display only.
 Rows: drag by the ⠿ grip to reorder, ✕ hides a row (records stay; "Hidden:" list under the table brings it back;
 hidden rows are left out of the tiles); order and hidden rows per browser (localStorage). Checked in headless Chrome.
 Every character on both accounts is pooled per faction (Simone's crafts included); records reach the tab after a

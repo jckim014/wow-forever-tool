@@ -16,6 +16,15 @@ const ORDER_KEY = 'forever-market:crafting-order', HIDDEN_KEY = 'forever-market:
 const loadList = (k) => { try { return (JSON.parse(localStorage.getItem(k) ?? '[]') ?? []).map(Number); } catch { return []; } };
 const saveList = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* per browser */ } };
 let order = loadList(ORDER_KEY), hidden = new Set(loadList(HIDDEN_KEY));
+// profession switch and column sort (Josh, 2026-12-06), per browser. Under All the rows sit in one section per
+// profession; a column sort applies inside each section and turns dragging off until "Your order"
+const PROF_KEY = 'forever-market:crafting-prof', SORT_KEY = 'forever-market:crafting-sort';
+let prof = (() => { try { return localStorage.getItem(PROF_KEY) || 'All'; } catch { return 'All'; } })();
+let sort = (() => { try { const v = JSON.parse(localStorage.getItem(SORT_KEY) ?? 'null'); return v && v.k ? v : null; } catch { return null; } })();
+const saveSort = () => { try { if (sort) localStorage.setItem(SORT_KEY, JSON.stringify(sort)); else localStorage.removeItem(SORT_KEY); } catch { /* per browser */ } };
+// closed profession sections (Josh, 2026-12-06), per browser; closing only hides the rows: tiles and totals still count them
+const CLOSED_KEY = 'forever-market:crafting-closed';
+let closed = (() => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]')); } catch { return new Set(); } })();
 let dragged = null;
 let data = null, open = null, wired = false, loading = false;
 
@@ -31,6 +40,22 @@ export async function showCrafting() {
   const box = $('#crafting');
   if (!wired) {
     box.addEventListener('click', (ev) => {
+      const sk = ev.target.closest('[data-cr-sort]');
+      if (sk) {
+        const k = sk.dataset.crSort;
+        sort = sort?.k === k ? { k, dir: -sort.dir } : { k, dir: k === 'name' ? 1 : -1 };
+        saveSort(); render(); return;
+      }
+      const grp = ev.target.closest('[data-cr-group]');
+      if (grp) {
+        const x = grp.dataset.crGroup;
+        if (closed.has(x)) closed.delete(x); else closed.add(x);
+        try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closed])); } catch { /* per browser */ }
+        render(); return;
+      }
+      if (ev.target.closest('[data-cr-own]')) { sort = null; saveSort(); render(); return; }
+      const pf = ev.target.closest('[data-cr-prof]');
+      if (pf) { prof = pf.dataset.crProf; try { localStorage.setItem(PROF_KEY, prof); } catch { /* per browser */ } open = null; render(); return; }
       const f = ev.target.closest('[data-cr-faction]');
       if (f) { faction = f.dataset.crFaction; try { localStorage.setItem(FACTION_KEY, faction); } catch { /* per browser */ } data = null; open = null; load(); return; }
       const hide = ev.target.closest('[data-cr-hide]');
@@ -47,7 +72,7 @@ export async function showCrafting() {
     // drag a row by its grip onto another row: it takes that row's place
     box.addEventListener('dragstart', (ev) => {
       const row = ev.target.closest?.('[data-cr-item]');
-      if (!row) return;
+      if (!row || sort) { if (row) ev.preventDefault(); return; }
       dragged = Number(row.dataset.crItem);
       ev.dataTransfer.effectAllowed = 'move';
       try { ev.dataTransfer.setData('text/plain', String(dragged)); } catch { /* some browsers */ }
@@ -59,14 +84,14 @@ export async function showCrafting() {
       if (!row) return;
       ev.preventDefault();
       box.querySelectorAll('.mcr-over').forEach((el) => el.classList.remove('mcr-over'));
-      if (Number(row.dataset.crItem) !== dragged) row.classList.add('mcr-over');
+      if (Number(row.dataset.crItem) !== dragged && row.dataset.crProf === profOfId(dragged)) row.classList.add('mcr-over');
     });
     box.addEventListener('drop', (ev) => {
       const row = dragged != null && ev.target.closest('[data-cr-item]');
       if (!row) return;
       ev.preventDefault();
       const target = Number(row.dataset.crItem);
-      if (target === dragged) return;
+      if (target === dragged || row.dataset.crProf !== profOfId(dragged)) return;
       const shown = sorted(data.products).map((p) => p.itemID);
       const movingDown = shown.indexOf(dragged) < shown.indexOf(target); // down: lands after the target, up: before it
       const ids = shown.filter((id) => id !== dragged);
@@ -102,6 +127,23 @@ async function load(refresh = false) {
 }
 
 const nameOf = (p) => p.name ?? p.recipeName ?? `Item ${p.itemID}`;
+const profOf = (p) => p.profession ?? 'Other';
+const profOfId = (id) => profOf(data.products.find((p) => p.itemID === id) ?? {});
+// sortable columns: [key, value of a product]; a blank figure always goes last
+const SORTS = {
+  name: (p) => nameOf(p).toLowerCase(), held: (p) => p.held, revenueEach: (p) => p.revenueEach, costEach: (p) => p.costEach,
+  depositsEach: (p) => p.depositsEach, profitEach: (p) => p.profitEach, repostsPerSale: (p) => p.repostsPerSale,
+  costNow: (p) => p.costNow, marginNow: (p) => p.marginNow, heldWorth: (p) => p.heldWorth,
+};
+function bySort(ps) {
+  if (!sort || !SORTS[sort.k]) return ps;
+  const get = SORTS[sort.k];
+  return ps.map((p, i) => [p, get(p), i]).sort((a, b) => {
+    if (a[1] == null || b[1] == null) return (a[1] == null) - (b[1] == null) || a[2] - b[2];
+    const c = typeof a[1] === 'string' ? a[1].localeCompare(b[1]) : a[1] - b[1];
+    return c * sort.dir || a[2] - b[2];
+  }).map(([p]) => p);
+}
 // Josh's order first; products not placed yet after them, in the server's order (most profit first)
 function sorted(products) {
   const pos = new Map(order.map((id, i) => [id, i]));
@@ -116,13 +158,18 @@ function render() {
   const copied = data.copyError ? `<span class="mcr-neg">Couldn't copy new records: ${esc(data.copyError)}</span>`
     : data.copied != null ? `<span class="mcr-sub">${data.copied ? `${data.copied} new record${data.copied === 1 ? '' : 's'} copied from the game` : 'No new records in the game files (/reload or log out first)'}</span>` : '';
   const per = `<div class="seg" role="group" aria-label="Period">${PERIODS.map(([d, l]) => `<button data-cr-days="${d}" class="${d === days ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-  const head = `<div class="mcr-head">${seg}${per}<button class="mcr-refresh" data-cr-refresh title="Copies new records from the game's saved files (after a /reload or logout), then reads them">Refresh</button>${copied}</div>`;
+  const profs = [...new Set(data.products.map(profOf))].sort();
+  if (prof !== 'All' && !profs.includes(prof)) prof = 'All'; // a profession with no crafts on this faction
+  const pseg = profs.length > 1 ? `<div class="seg" role="group" aria-label="Profession">${['All', ...profs].map((x) => `<button data-cr-prof="${esc(x)}" class="${x === prof ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>` : '';
+  const own = sort ? '<button class="mcr-refresh" data-cr-own title="Back to the order you dragged the rows into">↺ Your order</button>' : '';
+  const head = `<div class="mcr-head">${seg}${per}${pseg}${own}<button class="mcr-refresh" data-cr-refresh title="Copies new records from the game's saved files (after a /reload or logout), then reads them">Refresh</button>${copied}</div>`;
   if (!data.start) {
     box.innerHTML = `${head}<p class="mempty">No crafting records yet. BavvbScan records crafts, auction posts and vendor purchases from version 2.4; they reach this page after a /reload (or logout) and the next hourly sync.</p>`;
     return;
   }
-  const ps = sorted(data.products);
-  const hiddenHere = data.products.filter((p) => hidden.has(p.itemID));
+  const inProf = (p) => prof === 'All' || profOf(p) === prof;
+  const ps = sorted(data.products).filter(inProf);
+  const hiddenHere = data.products.filter((p) => hidden.has(p.itemID) && inProf(p));
   const sum = (k) => ps.reduce((s, p) => s + (p[k] ?? 0), 0);
   const periodText = days ? `last ${days} days` : 'since recording started';
   const tiles = [
@@ -130,25 +177,48 @@ function render() {
     [money(sum('received')), 'Received from sales', periodText],
     [money(sum('heldCost')), 'Current stock, at cost', ps.some((p) => p.heldWorth != null) ? `worth ${moneyHtml(Math.round(sum('heldWorth')))} at today's prices, after the cut` : ''],
   ].map(([v, l, s]) => `<div class="mtile"><div class="mtile-v">${v}</div><div class="mtile-l">${l}${s ? `<br><span>${s}</span>` : ''}</div></div>`).join('');
-  const rows = ps.map((p) => {
-    const line = `<tr class="mcr-row${open === p.itemID ? ' on' : ''}" data-cr-item="${p.itemID}" draggable="true">
-      <td class="mleft"><span class="mcr-grip" title="Drag to move">⠿</span>${esc(nameOf(p))} <span class="mcr-sub">${esc(p.profession ?? '')}</span><button class="mcr-hide" data-cr-hide="${p.itemID}" title="Hide this row (its records stay; show it again below the table)">✕</button></td>
+  const grouped = prof === 'All' && profs.length > 1;
+  const rowHtml = (p) => {
+    const line = `<tr class="mcr-row${open === p.itemID ? ' on' : ''}" data-cr-item="${p.itemID}" data-cr-prof="${esc(profOf(p))}" draggable="${sort ? 'false' : 'true'}">
+      <td class="mleft">${sort ? '' : '<span class="mcr-grip" title="Drag to move">⠿</span>'}${esc(nameOf(p))}${grouped || prof !== 'All' ? '' : ` <span class="mcr-sub">${esc(p.profession ?? '')}</span>`}<button class="mcr-hide" data-cr-hide="${p.itemID}" title="Hide this row (its records stay; show it again below the table)">✕</button></td>
       <td>${units(p.held)}</td>
       <td class="mcr-unit">${money(p.revenueEach)}</td><td>${paren(p.costEach)}</td><td>${paren(p.depositsEach)}</td><td>${signed(p.profitEach)}</td>
       <td>${reposts(p.repostsPerSale)}</td>
       <td class="mcr-now">${money(p.costNow)}</td><td${p.marginNow != null && !p.frictionKnown ? ' title="No sales in this period, so no deposits figure: none taken off"' : ''}>${signed(p.marginNow)}${p.marginNow != null && !p.frictionKnown ? '<span class="mcr-sub">*</span>' : ''}</td><td>${money(p.heldWorth)}</td></tr>`;
     return line + (open === p.itemID ? `<tr class="mcr-detail"><td colspan="10">${detail(p)}</td></tr>` : '');
-  }).join('');
+  };
+  const rows = grouped
+    ? profs.map((x) => {
+      const g = ps.filter((p) => profOf(p) === x);
+      if (!g.length) return '';
+      const gs = (k) => g.reduce((s, p) => s + (p[k] ?? 0), 0);
+      const shut = closed.has(x);
+      return `<tr class="mcr-group" data-cr-group="${esc(x)}" title="${shut ? 'Open' : 'Close'} this section"><td class="mleft" colspan="10"><span class="mcr-caret">${shut ? '▸' : '▾'}</span>${esc(x)} <span class="mcr-sub">${g.length} product${g.length === 1 ? '' : 's'} · profit ${signed(gs('profit'))} · stock ${money(gs('heldCost'))} at cost</span></td></tr>`
+        + (shut ? '' : bySort(g).map(rowHtml).join(''));
+    }).join('')
+    : bySort(ps).map(rowHtml).join('');
+  const th = (k, label, cls, title) => `<th class="${cls}" title="${esc(title)}"><button class="mcr-sort" data-cr-sort="${k}">${label}${sort?.k === k ? (sort.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
   const c = data.counts;
   box.innerHTML = `${head}
     <p class="mlead">Crafted products on ${esc(faction)} characters, per unit sold ${days ? `in the last ${days} days` : `since ${esc(when(data.start))}`}. Costs: first in, first out per item, all characters pooled (a sale is costed from the batch it came from, even one made before the period).</p>
     <div class="mtiles">${tiles}</div>
     <table class="mtable mcr-table">
-      <thead><tr><th class="mleft">Product</th><th title="Units you crafted that haven't sold yet: in bags, bank, mail or listed on the AH">Current stock</th><th class="mcr-unit" title="Received per crafted unit sold, after the 5% AH cut">Revenue each</th><th title="What the crafted units sold cost to make (first in, first out), per unit">Cost each</th><th title="Deposits lost (paid on posts minus returned with sales; cancels and expiries lose theirs) per unit sold">Deposits each</th><th title="Revenue each − Cost each − Deposits each">Profit each</th><th title="Units cancelled or expired ÷ units sold in the period (TSM's records; older stock counts on both sides)">Reposts per sale</th><th class="mcr-now" title="The recipe's reagents at the latest hourly AH price (cheapest 15%); vendor reagents at your last vendor price">Cost each now</th><th title="The product's latest AH price after the 5% cut, minus Cost each now, minus Deposits each (the period's reposting cost per unit sold): like for like with Profit each">Margin now</th><th title="Current stock x the product's latest AH price, after the 5% cut">Worth now</th></tr></thead>
-      <tbody>${rows || '<tr><td class="mleft" colspan="10">No crafts on this faction yet.</td></tr>'}</tbody>
+      <thead><tr>${[
+        th('name', 'Product', 'mleft', 'Sort by name'),
+        th('held', 'Current stock', '', "Units you crafted that haven't sold yet: in bags, bank, mail or listed on the AH"),
+        th('revenueEach', 'Revenue each', 'mcr-unit', 'Received per crafted unit sold, after the 5% AH cut'),
+        th('costEach', 'Cost each', '', 'What the crafted units sold cost to make (first in, first out), per unit'),
+        th('depositsEach', 'Deposits each', '', 'Deposits lost (paid on posts minus returned with sales; cancels and expiries lose theirs) per unit sold'),
+        th('profitEach', 'Profit each', '', 'Revenue each − Cost each − Deposits each'),
+        th('repostsPerSale', 'Reposts per sale', '', "Units cancelled or expired ÷ units sold in the period (TSM's records; older stock counts on both sides)"),
+        th('costNow', 'Cost each now', 'mcr-now', "The recipe's reagents at the latest hourly AH price (cheapest 15%); vendor reagents at your last vendor price"),
+        th('marginNow', 'Margin now', '', "The product's latest AH price after the 5% cut, minus Cost each now, minus Deposits each (the period's reposting cost per unit sold): like for like with Profit each"),
+        th('heldWorth', 'Worth now', '', "Current stock x the product's latest AH price, after the 5% cut"),
+      ].join('')}</tr></thead>
+      <tbody>${rows || `<tr><td class="mleft" colspan="10">${prof === 'All' ? 'No crafts on this faction yet.' : `No ${esc(prof)} crafts shown.`}</td></tr>`}</tbody>
     </table>
     ${hiddenHere.length ? `<p class="mnote">Hidden: ${hiddenHere.map((p) => `<button class="mcr-show" data-cr-show="${p.itemID}" title="Show this row again">${esc(nameOf(p))}</button>`).join(' ')}</p>` : ''}
-    <p class="mnote">Click a product for its sales; drag ⠿ to reorder; ✕ hides a row (left out of the tiles too). Per unit sold in the period: Revenue each (after the AH cut) − Cost each − Deposits each = Profit each. Reposts per sale: units cancelled or expired ÷ units sold (TSM's records, updated on /reload or logout). Cost each now, Margin now and Worth now: the recipe and the product at the latest prices, after the 5% cut; Margin now also takes off Deposits each (* = no sales in the period, so none). Deposits: paid on posts minus returned with sales; listings still up count until they sell. A product with no sales in the period shows no per-unit figures.
+    <p class="mnote">Click a product for its sales; click a column to sort (again to reverse; ↺ Your order goes back), drag ⠿ to reorder within a profession; click a profession's header to close or open it; ✕ hides a row (left out of the tiles too). Per unit sold in the period: Revenue each (after the AH cut) − Cost each − Deposits each = Profit each. Reposts per sale: units cancelled or expired ÷ units sold (TSM's records, updated on /reload or logout). Cost each now, Margin now and Worth now: the recipe and the product at the latest prices, after the 5% cut; Margin now also takes off Deposits each (* = no sales in the period, so none). Deposits: paid on posts minus returned with sales; listings still up count until they sell. A product with no sales in the period shows no per-unit figures.
     Stock held when recording started (${esc(when(data.start))}; counts from TSM, ${data.openingAt ? esc(when(data.openingAt)) : 'no reading'}) is priced at that hour's AH price (cheapest 15%), or at your latest purchases if it had none;
     reagents with no recorded purchase are valued at that hour's price (cheapest 15%) when used. Records: ${c.crafts ?? 0} crafts, ${c.sales ?? 0} product sales, ${c.posts ?? 0} posts, ${c.vendor ?? 0} vendor purchases, ${c.buys ?? 0} AH purchases.
     Latest ledger entry ${data.latestLedger ? esc(when(data.latestLedger)) : '—'}. New records: /reload or log out in game, then Refresh here (the hourly sync also copies them).</p>`;
