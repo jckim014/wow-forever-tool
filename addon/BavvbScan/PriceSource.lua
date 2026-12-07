@@ -8,8 +8,13 @@
 --   high14  14-day high (90th percentile, same)
 --   sold    our sold/day estimate on this faction's house (ApiPrices.lua sold table; a count, not money: whole units
 --           from 10 up, one decimal below)
--- BavvbScanPriceListen(fn): fn() runs when the figures change (a new /bscan saved); BavvbScan.lua calls
--- BavvbScanPriceChanged(). Reads only BavvbScan's own data (no other addon's code).
+--   cost    what the units you hold cost to craft (Josh, 2026-12-06: a floor near breakeven for the batch being sold):
+--           the newest crafts in the crafting book cover the units held (TSM's totals: bags, bank, mail, AH, on every
+--           character TSM knows), each at the cost /bsf showed when it was crafted; units no craft covers at today's
+--           cost to craft one (Book.lua Core.heldCost). Nothing held = today's cost to craft one.
+-- BavvbScanPriceListen(fn): fn(which) runs when the figures change: which = nil after a new /bscan (BavvbScan.lua
+-- calls BavvbScanPriceChanged()), "cost" when only BSCost can have changed (a craft, bags, mail, auctions).
+-- Reads only BavvbScan's own data and TSM's public stock totals (TSM_API.GetPlayerTotals).
 -- At login, if TradeSkillMaster is loaded but has no "BSNow" price source, a red chat line says so: the local TSM
 -- patch that registers these figures is gone (a TSM update replaces its files).
 
@@ -54,9 +59,32 @@ local function current(id, scan, api)
   return false
 end
 
+-- units held, from TSM (bags, bank, mail and AH on every character it knows); without TSM, this character's bags and bank
+local function held(id)
+  if TSM_API and TSM_API.GetPlayerTotals then
+    local ok, a, b, c, d = pcall(TSM_API.GetPlayerTotals, "i:" .. id)
+    if ok then return (a or 0) + (b or 0) + (c or 0) + (d or 0) end
+  end
+  local n
+  if C_Item and C_Item.GetItemCount then n = C_Item.GetItemCount(id, true) elseif GetItemCount then n = GetItemCount(id, true) end
+  return n or 0
+end
+
+local function heldCost(id)
+  local nowEach = BavvbScanCostEachNow and BavvbScanCostEachNow(id) or nil
+  local book = BavvbScanDB and BavvbScanDB.book
+  local records = (book and book.records) or {}
+  local v = BavvbScanBookCore.heldCost(records, id, faction(), held(id), nowEach)
+  return v and math.floor(v + 0.5) or nil
+end
+
 function BavvbScanPrice(id, key)
   id = tonumber(id)
   if not id then return nil end
+  if key == "cost" then
+    local ok, v = pcall(heldCost, id)
+    return ok and v or nil
+  end
   local scan, api, k = sources()
   if k ~= cacheKey then cache, cacheKey = {}, k end
   if key == "now" or key == "lowest" then
@@ -90,6 +118,24 @@ function BavvbScanPriceChanged()
   for _, fn in ipairs(listeners) do pcall(fn) end
 end
 
+-- BSCost depends on stock and crafts: tell TSM at most twice a second (bag updates come in bursts)
+local costPending = false
+function BavvbScanCostChanged()
+  if costPending then return end
+  costPending = true
+  local function fire()
+    costPending = false
+    for _, fn in ipairs(listeners) do pcall(fn, "cost") end
+  end
+  if C_Timer and C_Timer.After then C_Timer.After(0.5, fire) else fire() end
+end
+local cf = CreateFrame("Frame")
+for _, e in ipairs({ "BAG_UPDATE_DELAYED", "MAIL_INBOX_UPDATE", "AUCTION_HOUSE_AUCTION_CREATED", "OWNED_AUCTIONS_UPDATED",
+  "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "CHAT_MSG_SYSTEM" }) do
+  pcall(cf.RegisterEvent, cf, e)
+end
+cf:SetScript("OnEvent", function() BavvbScanCostChanged() end)
+
 -- the login check for the TSM patch
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
@@ -98,7 +144,13 @@ f:SetScript("OnEvent", function()
     if not (TSM_API and TSM_API.GetPriceSourceKeys) then return end
     local ok, keys = pcall(TSM_API.GetPriceSourceKeys, {})
     if not ok or type(keys) ~= "table" then return end
-    for _, k in ipairs(keys) do if k == "bsnow" then return end end
+    local have = {}
+    for _, k in ipairs(keys) do have[k] = true end
+    if have.bsnow and have.bscost then return end
+    if have.bsnow then
+      print("|cffffd100BavvbScan|r: |cffff5050TSM's BavvbScan patch is from before BSCost: run the re-apply script (data/private/tsm-patch), then /reload.|r")
+      return
+    end
     print("|cffffd100BavvbScan|r: |cffff5050TSM has no BavvbScan price sources (BSNow etc.): a TSM update replaced the patch. Run the re-apply script (data/private/tsm-patch), then /reload.|r")
   end)
 end)

@@ -1046,6 +1046,28 @@ function prices(fav)
   return res
 end
 
+-- One craft's cost as the window shows it now (the cheapest path, with the make/buy switch), or nil when unpriced:
+-- Book.lua stores it with each craft (BSCost, Josh 2026-12-06).
+function BavvbScanCraftCost(rid)
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav" and fav.recipes and fav.recipes[rid]) then return nil end
+  return prices(fav).row(rid).cheapest
+end
+
+-- What one unit of an item costs to craft now (the cheapest recipe in the recipe file that makes it), or nil.
+function BavvbScanCostEachNow(id)
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav" and fav.recipes) then return nil end
+  local best
+  for rid, r in pairs(fav.recipes) do
+    if r.product == id and (r.made or 0) > 0 then
+      local c = prices(fav).row(rid).cheapest
+      if c and (best == nil or c / r.made < best) then best = c / r.made end
+    end
+  end
+  return best
+end
+
 local function apiTip(book)
   local t = clock(book.apiTime)
   if book.scanTime and book.apiTime and book.apiTime > book.scanTime then

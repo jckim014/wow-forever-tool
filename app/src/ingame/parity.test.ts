@@ -1234,4 +1234,47 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       ['post', 4444, 1, 50000, 99, 'unconfirmed', '-', 1],
     ])
   })
+  it("heldCost: newest crafts cover the units held, the rest at today's cost; other faction and other items ignored", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local H = BavvbScanBookCore.heldCost
+      local R = {
+        { kind = "craft", product = 7, faction = "Alliance", made = 2, cost = 100 },  -- 50 each (oldest)
+        { kind = "craft", product = 7, faction = "Alliance", made = 2, cost = 200 },  -- 100 each
+        { kind = "craft", product = 7, faction = "Horde", made = 2, cost = 900 },
+        { kind = "craft", product = 9, faction = "Alliance", made = 1, cost = 5 },
+        { kind = "post", itemID = 7, faction = "Alliance", count = 4 },
+      }
+      local noCost = { { kind = "craft", product = 7, faction = "Alliance", made = 2, cost = 100 }, { kind = "craft", product = 7, faction = "Alliance", made = 1 } }
+      local function z(x) if x == nil then return "nil" end return x end
+      return { z(H(R, 7, "Alliance", 3, 70)), z(H(R, 7, "Alliance", 5, 70)), z(H(R, 7, "Alliance", 5, nil)), z(H(R, 7, "Alliance", 0, 70)),
+        z(H(R, 7, "Alliance", 2, nil)), z(H(R, 7, "Horde", 1, nil)), z(H({}, 7, "Alliance", 4, nil)), z(H(noCost, 7, "Alliance", 2, 80)) }`)
+    expect(out[0]).toBeCloseTo(250 / 3, 6)       // 2 x 100 + 1 x 50
+    expect(out[1]).toBeCloseTo(370 / 5, 6)       // 2 x 100 + 2 x 50 + 1 x 70 (no craft for it)
+    expect(out[2]).toBeCloseTo(75, 6)            // no cost today: the 4 recorded units only
+    expect(out.slice(3)).toEqual([70, 100, 450, 'nil', 65]) // nothing held = today's cost; a craft with no cost counts at today's (80 + 50) / 2
+  })
+  it("a craft records its cost as /bsf shows it, and BavvbScanPrice(id, 'cost') averages over TSM's stock", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+      local E = BAVVB_EVENT
+      BAVVB_HELD = 0
+      TSM_API = { GetPlayerTotals = function(s) return BAVVB_HELD, 0, 0, 0 end }
+      local heard = {}
+      BavvbScanPriceListen(function(which) heard[#heard + 1] = which or "all" end)
+      local before = BavvbScanCraftCost(13)
+      BAVVB_BAGS = { [7] = 0 }
+      E("UNIT_SPELLCAST_START", "player", "c1", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 13)
+      BAVVB_BAGS[7] = 2; E("BAG_UPDATE_DELAYED")
+      local rec = BavvbScanDB.book.records[#BavvbScanDB.book.records]
+      BAVVB_HELD = 2
+      local held2 = BavvbScanPrice(7, "cost")
+      BAVVB_HELD = 0
+      local none = BavvbScanPrice(7, "cost")
+      return { before = before, cost = rec.cost, made = rec.made, held2 = held2, none = none, nowEach = BavvbScanCostEachNow(7), heard = heard[1] }`)
+    expect(typeof out.before).toBe('number')
+    expect(out.cost).toBe(Math.round(out.before))
+    expect(out.made).toBe(2)
+    expect(out.held2).toBe(Math.round(out.cost / 2))
+    expect(out.none).toBe(Math.round(out.nowEach))
+    expect(out.heard).toBe('cost')
+  })
 })

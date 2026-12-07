@@ -3,6 +3,9 @@
 --   craft   a finished craft: recipe, product, units made, reagents used (UNIT_SPELLCAST_SUCCEEDED for a recipe in
 --           Favorites.lua; reagents from the recipe, x1 per craft). made = the product units that reached the bags
 --           (madeSrc "bags"), else the recipe's amount (madeSrc "recipe": nothing arrived in time, e.g. bags moved).
+--           cost = what one craft cost at that moment, as /bsf showed it (the recipe's cheapest path at this
+--           character's prices, with the window's make/buy switch; Josh, 2026-12-06: the floor for TSM's BSCost);
+--           none when a reagent had no price.
 --   post    an auction posted (C_AuctionHouse.PostCommodity / PostItem, whoever calls them: Blizzard's UI, TSM,
 --           Auctionator): itemID, item (name), count, unit price, duration, deposit = the game's own deposit calculation for that
 --           post. status "ok" once AUCTION_HOUSE_AUCTION_CREATED came, "unconfirmed" when it didn't within 30 s (a post
@@ -30,6 +33,31 @@ function Core.share(delta, n)
   local each = delta / n
   if each < 1 then return nil end
   return each
+end
+
+-- What the units of `id` held now cost to craft (BSCost; Josh, 2026-12-06: a floor near breakeven for the batch he
+-- is selling). The newest crafts of the item on `faction` are taken as the units still held (older ones sold first),
+-- until `held` units are covered; each unit at its craft's cost / units made. Units no craft accounts for, or from a
+-- craft with no cost (unpriced, or crafted before costs were recorded), count at `nowEach` (today's cost to craft one).
+-- Returns the average per unit, or nil when nothing is priced. With nothing held: `nowEach`.
+function Core.heldCost(records, id, faction, held, nowEach)
+  if not held or held <= 0 then return nowEach end
+  local left, sum, priced = held, 0, 0
+  for i = #records, 1, -1 do
+    local r = records[i]
+    if left <= 0 then break end
+    if r.kind == "craft" and r.product == id and r.faction == faction and (r.made or 0) > 0 then
+      local take = math.min(left, r.made)
+      if r.cost then sum = sum + take * r.cost / r.made; priced = priced + take end
+      left = left - take
+    end
+  end
+  local rest = held - priced
+  if rest > 0 then
+    if nowEach then sum = sum + rest * nowEach; priced = held end
+  end
+  if priced <= 0 then return nil end
+  return sum / priced
 end
 
 function Core.prune(book, now)
@@ -99,8 +127,14 @@ local function crafted(spellID)
   if not r or not r.product then return end
   local reagents = {}
   for _, g in ipairs(r.reagents or {}) do reagents[#reagents + 1] = { g[1], g[2] } end
+  local cost
+  if BavvbScanCraftCost then
+    local ok, c = pcall(BavvbScanCraftCost, spellID)
+    if ok and type(c) == "number" then cost = math.floor(c + 0.5) end
+  end
   local rec = add({ kind = "craft", recipe = spellID, name = r.name, profession = r.profession, product = r.product,
-    made = r.made, madeSrc = "recipe", reagents = reagents })
+    made = r.made, madeSrc = "recipe", reagents = reagents, cost = cost })
+  if BavvbScanCostChanged then BavvbScanCostChanged() end
   local w = waiting[r.product] or { records = {} }
   w.records[#w.records + 1] = rec
   w.at = now()

@@ -178,6 +178,7 @@ kind "visit": one mailbox opening: t0 / t1, goldIn, sales, received, buys, spent
 Since 2026-12-05 also the crafting book (addon/BavvbScan/Book.lua), on every character with BavvbScan enabled:
 kind "craft": t = finished; recipe (spell ID), name, profession, product (item ID), made (units: from the bags when
   madeSrc "bags", else the recipe's amount, madeSrc "recipe"), reagents = [[itemID, units], ...] used by this craft.
+  From 2.6 (2026-12-06) also cost = that craft's cost in copper as /bsf showed it then (none when unpriced).
 kind "post": an auction posted (any addon or Blizzard's window); itemID, item, count, unit (price per unit, or per
   item for gear), duration (1/2/3), deposit (the game's figure), status "ok" (auction created) or "unconfirmed".
   Deposits come back with a sale (the sale's deposit field), so lost deposits = posted - returned.
