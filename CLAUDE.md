@@ -415,7 +415,10 @@ TSM's tooltip Crafting Cost line replaced by "Your crafting cost" (BSCost, profi
 both characters. Found: TSM's own crafting list for John has 56 Alchemy recipes and no flasks, so TSM's line never
 showed (cause unknown; not needed now). TSM deletes custom sources only for invalid names (not formulas), so a custom
 source must not be named like a source (e.g. not `bscost`). Also: /bsf batch notice now 96% x 94% of the screen
-(2c1b036, pushed).
+(2c1b036, pushed). Later: Leveling planner leaves out the six Discolored Healing Potions (need a quest; `excluded` in
+data/config/leveling.json, d6aae90, pushed). Talk: Alliance sales by hour (14 days) are a broad plateau 4-10 PM PT
+(top 8 PM, low 3 AM); departures are filed at the later snapshot, so true timing is ~1 h earlier; peak = US time zones
+overlapping.
 
 Before that (2026-12-06): /bsf made smaller for Josh's crowded screen (4515b5b, pushed): "(n)" stock
 after product names (TSM totals), one Profit line in the hover, `/bsf tips` item-tooltip switch (default off), Compact

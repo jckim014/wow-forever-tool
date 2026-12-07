@@ -482,3 +482,9 @@ are normal background Node processes; don't stop them).
   value was blank: TSM's crafting list for John has no flasks). Checked in TSM's code: custom sources are deleted only
   for invalid names, so never name one after a price source (my earlier `bscost` suggestion was wrong). Josh: works on
   both characters.
+2026-12-06 late: Leveling planner: `excluded` recipe list in data/config/leveling.json (honoured by parse_pages.py),
+  first entries the six Discolored Healing Potions (need a quest; Wowhead lists them as trainer); leveling-data.json
+  edited to match (d6aae90, pushed). Josh asked why AH activity peaks ~8-9 PM PT: market.db, house 111, 14 days, units
+  sold per hour (certain + probable departures, per-hour rate): plateau 4-10 PM PT within ~10% of the top (8 PM 327k),
+  low 3 AM (166k); listings peak 9-10 PM. Departures are labelled at the later snapshot (~1 h late); the peak is where
+  US time zones' evenings overlap. Not checked: the player mix by time zone.
