@@ -134,7 +134,8 @@ PREFIX = {'Tailoring': 'Pattern', 'Leatherworking': 'Pattern', 'Blacksmithing': 
 RI_CACHE = os.path.join(ROOT, 'data', 'private', 'recipe-items.json')
 lv_conf = json.load(open(os.path.join(ROOT, 'data', 'config', 'leveling.json'), encoding='utf8'))
 starters = {i for ids in lv_conf['starter'].values() for i in ids}
-lv = [(p, r) for p, r in all_recipes if r.get('colors')]
+excluded = {int(i) for i in lv_conf.get('excluded', {})}  # never used for leveling (e.g. quest recipes)
+lv = [(p, r) for p, r in all_recipes if r.get('colors') and r['id'] not in excluded]
 recipe_items = json.load(open(RI_CACHE, encoding='utf8')) if os.path.exists(RI_CACHE) else {}
 if os.path.exists(args.items):
     ah = json.load(open(args.items, encoding='utf8')); by_name = {}

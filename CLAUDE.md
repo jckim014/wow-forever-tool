@@ -212,7 +212,8 @@ Cheapest route to level a profession with the app's prices. Pure code in `app/sr
   Josh confirmed the list) are in the same file. 2026-11-15: 2,212 recipes, 466 trainer, 28 starter, 677 with an AH item.
 - **Recipes used** (Josh): starters (free), trainer recipes (training cost) and recipes whose recipe item has a price
   (AH; vendor recipes count only this way; unseen = not available). Specialisation recipes and cooldown crafts (the
-  model's rule: Transmute..., Mooncloth) are left out.
+  model's rule: Transmute..., Mooncloth) are left out, and so are the recipes in leveling.json `excluded` (applied by
+  parse_pages.py; 2026-12-06: the six Discolored Healing Potions, which need a quest though Wowhead says trainer).
 - **More recipes** (Josh, 2026-11-19: BoP vendor recipes such as the Merchant's Favor ones, rep, drops): every other
   non-spec, non-cooldown recipe of the profession (incl. AH recipes with no price right now) is a candidate. Ticked
   ones (`edits.leveling.recipes`, save file) are used **free** (Josh values the Favor himself). Unticked candidates

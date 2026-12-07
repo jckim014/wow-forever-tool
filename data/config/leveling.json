@@ -47,6 +47,15 @@
       12044
     ]
   },
+  "_excludedNote": "Recipes the leveling planner never uses, by recipe (spell) ID, with the reason. Josh, 2026-12-06: the Discolored Healing Potions need a quest, though Wowhead lists them as trainer recipes.",
+  "excluded": {
+    "4508": "Minor Discolored Healing Potion: needs a quest",
+    "1244645": "Lesser Discolored Healing Potion: needs a quest",
+    "1244646": "Discolored Healing Potion: needs a quest",
+    "1244647": "Greater Discolored Healing Potion: needs a quest",
+    "1244648": "Superior Discolored Healing Potion: needs a quest",
+    "1231583": "Major Discolored Healing Potion: needs a quest"
+  },
   "_aliasNote": "Recipe items whose name differs from the recipe they teach: item ID -> recipe (spell) ID.",
   "recipeItemAliases": {
     "9298": 8240,
