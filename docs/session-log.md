@@ -471,3 +471,14 @@ are normal background Node processes; don't stop them).
   Dreamfoil held 1,290 at 20s 31c; John's 2,335 (37s 27c, in TSM's own buy log) went into ~610 Greater Arcane Elixirs
   made before the crafting book started, so they are opening stock in the Crafting tab; Josh declined an estimated
   back-fill.
+2026-12-06 evening (batch selling floor): /bsf batch notice enlarged to 96% x 94% (2c1b036; Chrome was only partly
+  covering WoW). Josh asked how to pin a TSM Auctioning floor to a batch's crafting cost. I first argued for a
+  replacement-cost floor (TSM `crafting`); he corrected me: a floor only binds on drops (my "herbs dearer" case was
+  wrong), he holds through drops, sells in batches and wants no 10-20% loss without checking. Built BavvbScan 2.6
+  (fd172b8): craft records carry `cost` (/bsf's cheapest path at that moment), BSCost = units held (TSM totals) costed
+  from the newest crafts, rest at today's cost; he chose craft-time cost over FIFO paid cost (no sync lag; cheap herb
+  stock would understate the floor). TSM patch: BSCost source (only it is invalidated on bag/mail/auction events) and the
+  tooltip's Crafting Cost line replaced by "Your crafting cost" with profit after the 5% cut from BSNow (TSM's crafted
+  value was blank: TSM's crafting list for John has no flasks). Checked in TSM's code: custom sources are deleted only
+  for invalid names, so never name one after a price source (my earlier `bscost` suggestion was wrong). Josh: works on
+  both characters.

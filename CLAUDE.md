@@ -33,7 +33,7 @@ tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua);
                                 merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
-                                prices for TSM (PriceSource.lua + a private TSM patch in data/private/tsm-patch);
+                                prices for TSM incl. BSCost, your crafting cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch);
                                 crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
@@ -404,7 +404,19 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-06, last): /bsf made smaller for Josh's crowded screen (4515b5b, pushed): "(n)" stock
+**Where we left off** (2026-12-06 evening, last): selling logic for crafted batches. Josh sells in batches and wants
+TSM to hold a batch rather than post at a 10-20% loss in a severe drop (he waits out drops; floor near breakeven).
+Built BavvbScan 2.6 (fd172b8, pushed): each craft records its cost as /bsf showed it; TSM price source **BSCost** =
+average craft cost of the units held (newest crafts cover TSM's stock count; uncovered / pre-2.6 units at today's cost to
+make one; Josh chose craft-time cost over FIFO paid cost). Suggested operation: min `bscost * 1.06` (breakeven after
+the cut), below min "Don't post", normal `max(bsnow, bscost * 1.06)`, max `bshigh`. TSM patch extended: BSCost, and
+TSM's tooltip Crafting Cost line replaced by "Your crafting cost" (BSCost, profit = BSNow x 0.95 - cost). Josh: works on
+both characters. Found: TSM's own crafting list for John has 56 Alchemy recipes and no flasks, so TSM's line never
+showed (cause unknown; not needed now). TSM deletes custom sources only for invalid names (not formulas), so a custom
+source must not be named like a source (e.g. not `bscost`). Also: /bsf batch notice now 96% x 94% of the screen
+(2c1b036, pushed).
+
+Before that (2026-12-06): /bsf made smaller for Josh's crowded screen (4515b5b, pushed): "(n)" stock
 after product names (TSM totals), one Profit line in the hover, `/bsf tips` item-tooltip switch (default off), Compact
 button (moves the profession window off screen; /bsf draggable). Josh checked compact and dragging; **Craft next from
 compact not yet confirmed: ask**. Analysis talks (Alliance): raid-goods prices accelerated 11-30 to 12-02 (basket
@@ -432,12 +444,6 @@ data/private/warning-signs/README.txt. **After 12-09**: warning checks; PvE vs P
 data/private/pvp-comparison: if PvE raid goods rise toward PvP, the gap was raid prep); offer to score his investment
 calls (data/private/investment-calls.md) and a crate report; around mid-December offer the Crafting tab's per-raid-week
 view (one line per week in a row's detail; noted, not built).
-
-Before that (2026-12-04/05): analysis sessions on his bets (investment-calls.md Revisions: sell half of Earth and
-Fire, Dreamfoil hold, new gold tentatively 40% Tears / 40% Blindweed / 20% Dark Rune) and PvE vs NA PvP (gap = demand
-difference x how hard supply is to expand); Tears watch, Net worth tile, /bsf spike marker, crafting time, NPC dialogue
-skip; a sold/day overcount claim failed on his TSM records and was reverted (8254bac). The WoW folder still holds the
-unused FavPanel.lua (not in the toc).
 
 Shuffle app: Favorites and API prices shipped and live. Josh uses them with real scans and comes back with
 iterations. BavvbScan is the price source for up-to-the-minute prices; its scan panel is in use
@@ -473,7 +479,7 @@ Open items to raise when relevant:
   after copying new ledger records (Market's Crafting Refresh or collector/ledger.mjs updateLedger). Lead with what
   changed since the previous report (reports/, baseline 2026-12-05 before raids), Alliance only; figures first, then
   discuss. His primary risk: raider demand falling off slowly and unseen.
-- **TSM patch** (2026-12-05): a TSM update replaces it; BavvbScan prints a red line at login (price sources only; the
+- **TSM patch** (2026-12-05; 12-06 adds BSCost and the tooltip's crafting cost line): a TSM update replaces it; BavvbScan prints a red line at login (price sources only; the
   tooltip labels aren't checked). Fix: Josh's "Apply TSM patch" shortcut (Desktop and Documents\Forever Web App; also
   runs the 11-18 Dashboard Activity Log fix, F:\World of Warcraft\TSM-DisableActivityLog.ps1), or
   `node data/private/tsm-patch/apply.mjs` + /reload (stops with an error if TSM
