@@ -488,3 +488,8 @@ are normal background Node processes; don't stop them).
   sold per hour (certain + probable departures, per-hour rate): plateau 4-10 PM PT within ~10% of the top (8 PM 327k),
   low 3 AM (166k); listings peak 9-10 PM. Departures are labelled at the later snapshot (~1 h late); the peak is where
   US time zones' evenings overlap. Not checked: the player mix by time zone.
+2026-12-06 night: Forever Market Crafting tab (4ae2eb3): profession switch (All / one per profession with crafts on
+  the faction; filters rows and tiles), under All one section per profession with its profit and stock at cost,
+  clickable headers close/open a section (per browser), click-to-sort columns inside each section (blanks last; dragging
+  off while sorted, "↺ Your order" restores). Josh approved the plan (sections, sort remembered) and checked both steps.
+  Page-only change: no Market restart.

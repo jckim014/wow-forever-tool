@@ -405,7 +405,11 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-06 evening, last): selling logic for crafted batches. Josh sells in batches and wants
+**Where we left off** (2026-12-06 night, last): Forever Market's Crafting tab got a profession switch, collapsible
+profession sections (header = profit and stock at cost) and click-to-sort columns with "↺ Your order" (4ae2eb3, pushed;
+display only, details in docs/forever-market.md).
+
+Before that (2026-12-06 evening): selling logic for crafted batches. Josh sells in batches and wants
 TSM to hold a batch rather than post at a 10-20% loss in a severe drop (he waits out drops; floor near breakeven).
 Built BavvbScan 2.6 (fd172b8, pushed): each craft records its cost as /bsf showed it; TSM price source **BSCost** =
 average craft cost of the units held (newest crafts cover TSM's stock count; uncovered / pre-2.6 units at today's cost to
