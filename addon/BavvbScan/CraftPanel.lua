@@ -431,7 +431,8 @@ local function craftNext()
 end
 
 -- ---------- batch notice (Josh, 2026-12-05: he starts a batch, alt-tabs and misses its end) ----------
--- When a Craft next order ends, a big panel over the middle of the screen like the scan's SCAN SAVED one: green BATCH
+-- When a Craft next order ends, a panel over almost the whole screen (Josh, 2026-12-06: 75% x 70% still got missed behind
+-- Chrome after an alt-tab) like the scan's SCAN SAVED one: green BATCH
 -- DONE, or red BATCH STOPPED (interrupted, failed, or no word from the game), what was made, and a Craft next button
 -- for the next order (a click is the key press the game wants behind a craft). Ready-check sound (raid warning when
 -- stopped) and a flashing taskbar icon. Clicks pass through it except on its buttons; it closes with its X, when the
@@ -450,7 +451,7 @@ local function makeNotice()
     local e = b:CreateTexture(nil, "BORDER")
     e:SetPoint(side[1])
     e:SetPoint(side[2])
-    if side[3] == "h" then e:SetHeight(10) else e:SetWidth(10) end
+    if side[3] == "h" then e:SetHeight(16) else e:SetWidth(16) end
     b.edges[#b.edges + 1] = e
   end
   local function text(size, flags)
@@ -459,20 +460,22 @@ local function makeNotice()
     f:SetJustifyH("CENTER")
     return f
   end
-  b.title = text(64, "THICKOUTLINE")
-  b.title:SetPoint("BOTTOM", b, "CENTER", 0, 30)
-  b.sub = text(30, "OUTLINE")
+  b.title = text(120, "THICKOUTLINE")
+  b.title:SetPoint("BOTTOM", b, "CENTER", 0, 40)
+  b.sub = text(44, "OUTLINE")
   b.sub:SetPoint("TOP", b, "CENTER", 0, 10)
   b.sub:SetTextColor(1, 1, 1)
-  b.line = text(22, "")
-  b.line:SetPoint("TOP", b.sub, "BOTTOM", 0, -24)
+  b.line = text(30, "")
+  b.line:SetPoint("TOP", b.sub, "BOTTOM", 0, -30)
   b.line:SetTextColor(0.85, 0.85, 0.85)
   b.go = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
-  b.go:SetSize(560, 44)
-  b.go:SetPoint("BOTTOM", 0, 40)
+  b.go:SetSize(820, 64)
+  b.go:SetPoint("BOTTOM", 0, 60)
+  local gf = b.go:GetFontString()
+  if gf then gf:SetFont(STANDARD_TEXT_FONT, 24, "") end
   b.go:SetScript("OnClick", function() craftNext() end)
   b.close = CreateFrame("Button", nil, b, "UIPanelCloseButton")
-  b.close:SetSize(48, 48)
+  b.close:SetSize(64, 64)
   b.close:SetPoint("TOPRIGHT", -10, -10)
   b.close:SetScript("OnClick", function() b:Hide() end)
   notice = b
@@ -506,7 +509,7 @@ end
 batchEnded = function(o, stopped)
   local b = makeNotice()
   local c = stopped and { 1, 0.25, 0.25 } or { 0.25, 1, 0.25 }
-  local w, h = UIParent:GetWidth() * 0.75, UIParent:GetHeight() * 0.7 -- measured each time: the UI scale can change
+  local w, h = UIParent:GetWidth() * 0.96, UIParent:GetHeight() * 0.94 -- measured each time: the UI scale can change
   b:SetSize(w, h)
   for _, f in ipairs({ b.title, b.sub, b.line }) do f:SetWidth(w - 80) end
   b.bg:SetColorTexture(c[1] * 0.15, c[2] * 0.15, c[3] * 0.15, 0.85)
