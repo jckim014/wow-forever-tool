@@ -406,7 +406,15 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-07 evening, last): **BSCost across both accounts** (a6c1188, pushed; BavvbScan 2.7
+**Where we left off** (2026-12-08, last, day before raid launch): talk only. Recorded Josh's gut reads in
+data/private/investment-calls.md (Revisions, 12-08, with house-111 prices as baseline): raid-recipe materials (Heavy
+Thorium, Death Lotus, Marefoil, Demonsage) spike once the raid recipes are accessible; a temporary panic-sell dip at
+launch if the recipes are rep-gated, recovering within the week; herbs now "fairly" valued (inflation from here, maybe a
+last launch peak, small dump risk); decision: slow new investments, hold gold for opportunities. Unasked: which Heavy
+Thorium (ore/bar; both recorded). Josh: "don't worry about it for now" on the clash between "fairly valued" and his
+12-04 herb good prices (left standing); don't raise it again unless scoring needs it.
+
+Before that (2026-12-07 evening): **BSCost across both accounts** (a6c1188, pushed; BavvbScan 2.7
 copied to the WoW folder). Josh crafts on one account and mails the goods to the other to post; BSCost there fell back
 to today's cost. Now Forever Market's Crafting Refresh (and the hourly sync) writes `SharedCrafts.lua` into the addon
 folder with every account's craft records (`collector/sharedCrafts.mjs`); the addon merges it with its own book

@@ -507,3 +507,8 @@ are normal background Node processes; don't stop them).
   (every account's crafts) from updateLedger's parsed books, on Market's Crafting Refresh and in the hourly sync;
   Book.lua Core.mergeCrafts (GUID + record id; own copy wins; record ids are text, a first run wrote NaN, fixed before
   use). Market restarted for the new Refresh. Josh checked in game: works. a6c1188, pushed. Reran gaps.mjs (pre-raid).
+2026-12-08 (talk, private notes only): recorded Josh's gut reads the day before raid launch in
+  data/private/investment-calls.md: raid-recipe materials spike at recipe access; possible rep-gate dip at launch with a
+  recovery within the week; herbs "fairly" valued (inflation from here); decision to slow investing and hold gold.
+  Baseline prices from market.db (house 111, 12-08 22:23 UTC). Raised once: "fairly valued" vs his 12-04 herb good
+  prices; Josh: don't worry about it for now.
