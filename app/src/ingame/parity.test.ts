@@ -1253,6 +1253,36 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out[2]).toBeCloseTo(75, 6)            // no cost today: the 4 recorded units only
     expect(out.slice(3)).toEqual([70, 100, 450, 'nil', 65]) // nothing held = today's cost; a craft with no cost counts at today's (80 + 50) / 2
   })
+  it("mergeCrafts: own crafts plus the shared file, own copy wins, oldest first; BSCost uses the other account's crafts", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+      local M = BavvbScanBookCore.mergeCrafts
+      local own = {
+        { kind = "craft", guid = "A1", id = "b-A-100-1", t = 100, product = 7, faction = "Alliance", made = 2, cost = 100 },
+        { kind = "post", guid = "A1", id = "b-A-150-2", t = 150, itemID = 7, faction = "Alliance", count = 2 },
+      }
+      local shared = {
+        { g = "A1", i = "b-A-100-1", t = 100, p = 7, m = 2, c = 999, f = "Alliance" },   -- this account's own record: own copy wins
+        { g = "B1", i = "b-B-200-1", t = 200, p = 7, m = 4, c = 400, f = "Alliance" },   -- the other account, newer
+        { g = "B1", i = "b-B-50-2", t = 50, p = 7, m = 1, f = "Alliance" },             -- older, no cost
+      }
+      local m = M(own, shared)
+      local order = {}
+      for _, r in ipairs(m) do order[#order + 1] = r.guid .. ":" .. r.id .. ":" .. ":" .. tostring(r.cost) end
+      -- through BavvbScanPrice: 6 held = 4 from the other account (100 each) + 2 own (50 each)
+      BavvbScanDB = BavvbScanDB or {}
+      BavvbScanDB.book = { format = "bavvbbook", version = 1, next = 3, records = own }
+      BavvbScanSharedCrafts = { format = "bavvbshared", version = 1, records = shared }
+      TSM_API = { GetPlayerTotals = function(s) return 6, 0, 0, 0 end }
+      local both = BavvbScanPrice(7, "cost")
+      BavvbScanSharedCrafts = nil
+      TSM_API = { GetPlayerTotals = function(s) return 2, 0, 0, 0 end }
+      local ownOnly = BavvbScanPrice(7, "cost")
+      return { n = #m, order = table.concat(order, " "), both = both, ownOnly = ownOnly }`)
+    expect(out.n).toBe(3)
+    expect(out.order).toBe('B1:b-B-50-2::nil A1:b-A-100-1::100 B1:b-B-200-1::400')
+    expect(out.both).toBe(Math.round((4 * 100 + 2 * 50) / 6))
+    expect(out.ownOnly).toBe(50)
+  })
   it("a craft records its cost as /bsf shows it, and BavvbScanPrice(id, 'cost') averages over TSM's stock", () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
       local E = BAVVB_EVENT

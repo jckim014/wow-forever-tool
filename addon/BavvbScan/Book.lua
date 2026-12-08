@@ -60,6 +60,34 @@ function Core.heldCost(records, id, faction, held, nowEach)
   return sum / priced
 end
 
+-- This account's book plus the crafts of every account in SharedCrafts.lua (Josh, 2026-12-07: he crafts on one account
+-- and posts from the other, so BSCost there needs the first account's crafts). The PC writes that file (collector/
+-- sharedCrafts.mjs) from every account's saved book; it includes this account's own records, possibly older copies,
+-- so a record is known by character GUID + record id and this account's own copy wins. Returns the craft records
+-- oldest first (as heldCost expects).
+function Core.mergeCrafts(own, shared)
+  local out, seen = {}, {}
+  for _, r in ipairs(own or {}) do
+    if r.kind == "craft" then
+      out[#out + 1] = r
+      seen[tostring(r.guid) .. "|" .. tostring(r.id)] = true
+    end
+  end
+  for _, s in ipairs(shared or {}) do
+    local k = tostring(s.g) .. "|" .. tostring(s.i)
+    if not seen[k] then
+      seen[k] = true
+      out[#out + 1] = { kind = "craft", guid = s.g, id = s.i, t = s.t, product = s.p, made = s.m, cost = s.c, faction = s.f }
+    end
+  end
+  table.sort(out, function(a, b)
+    if (a.t or 0) ~= (b.t or 0) then return (a.t or 0) < (b.t or 0) end
+    if tostring(a.guid) ~= tostring(b.guid) then return tostring(a.guid) < tostring(b.guid) end
+    return tostring(a.id) < tostring(b.id)
+  end)
+  return out
+end
+
 function Core.prune(book, now)
   local cut = now - KEEP_DAYS * 86400
   local out = {}

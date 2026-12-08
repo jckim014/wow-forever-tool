@@ -274,6 +274,8 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   #5b5f68 / #93461a, semibold money), went back, and settled: "coin colors are fine now" (2026-11-13).
 
 ## Crafting tab (2026-12-05)
+Refresh also writes BavvbScan's SharedCrafts.lua (2026-12-07; every account's crafts for BSCost on the other account,
+see docs/bavvbscan.md) and says how many crafts it shared next to the button.
 
 Code name "crafting" (`market/crafting.mjs`, tested in crafting.test.mjs; `/api/crafting?faction=`; `public/crafting.js`,
 classes `mcr-`). Josh's question: does preparing consumables in advance pay? Every crafted product from reagents to

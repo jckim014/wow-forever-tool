@@ -26,6 +26,7 @@ import { updateDepartures } from './departuresUpdate.mjs';
 import { salesDoc, writeSalesFile } from './salesFile.mjs';
 import { writeAddonPrices } from './addonPrices.mjs';
 import { updateLedger } from './ledger.mjs';
+import { writeSharedCrafts } from './sharedCrafts.mjs';
 import { updateHoldingsLog } from './holdings.mjs';
 
 const REPO = 'jckim014/wow-forever-tool';
@@ -384,6 +385,13 @@ if (!dryRun && !conditions.drive) {
     const r = updateLedger({ wtfAccountDir: wtfAccountDir, ledgerDir: path.join(dataRoot, 'ledger'), itemsFile: path.join(dataRoot, 'items.json') });
     if (!r.accounts) conditions.ledger = `No BavvbScan.lua found under ${wtfAccountDir}: mailbox sales and purchases aren't being archived.`;
     log(`ledger: ${r.added} new entr${r.added === 1 ? 'y' : 'ies'} from ${r.accounts} account(s)${r.files.length ? ` (${r.files.join(', ')})` : ''}`);
+    // SharedCrafts.lua: every account's crafts for BSCost on the other account (sharedCrafts.mjs)
+    try {
+      log(`SharedCrafts.lua: ${writeSharedCrafts(r.entries)} crafts`);
+    } catch (e) {
+      events.push({ title: 'Auction sync: SharedCrafts.lua not written', message: `${e.message}. BSCost on one account won't know crafts from the other until it is written (Forever Market's Crafting Refresh also writes it).`, url: ACTIONS_URL });
+      log(`SharedCrafts.lua: ${e.message}`);
+    }
   } catch (e) {
     conditions.ledger = `Mail ledger not updated: ${e.message}. Records stay in BavvbScan.lua for 60 days; retried every hour.`;
     log(`ledger: ${e.message}`);

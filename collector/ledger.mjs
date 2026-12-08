@@ -189,7 +189,7 @@ Money is in copper (1g = 10000). Buyer and seller names are never recorded.
 
 /**
  * Copies new entries from every account's BavvbScan.lua under wtfAccountDir into ledgerDir. Returns
- * { added, accounts, files } (files: months written). Throws on an unreadable file or a write failure.
+ * { added, accounts, files, entries } (files: months written; entries: everything read, for SharedCrafts.lua). Throws on an unreadable file or a write failure.
  */
 export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile }) {
   const accounts = fs.readdirSync(wtfAccountDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -207,7 +207,7 @@ export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile }) {
   for (const e of all) for (const k of ['item', 'char', 'full', 'realm']) {
     if (typeof e[k] === 'string') e[k] = Buffer.from(e[k], 'latin1').toString('utf8');
   }
-  if (!all.length) return { added: 0, accounts: read, files: [] };
+  if (!all.length) return { added: 0, accounts: read, files: [], entries: all };
   let names = null;
   const byMonth = new Map();
   for (const e of all) {
@@ -241,5 +241,5 @@ export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile }) {
     added += fresh.length;
     files.push(m);
   }
-  return { added, accounts: read, files };
+  return { added, accounts: read, files, entries: all };
 }

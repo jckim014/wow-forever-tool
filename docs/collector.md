@@ -102,6 +102,9 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   login or /reload. Since 2026-12-03 (852ae9a) each faction also has `sold = { [id] = "ours:tsm" }` (units/day: our
   7-day estimate on that house, TSM region; the same salesDoc the sync writes to sales.json, built once per run) for the
   crafting window; a separate table so older addon copies, which read items as exactly "a:b:c", keep working. ~885 KB.
+- **SharedCrafts.lua** (2026-12-07): after the ledger copy, the sync writes every account's craft records (from the same
+  parsed BavvbScan.lua files; `collector/sharedCrafts.mjs`) into the addon folder, so BSCost on one account knows the
+  other account's crafts. Forever Market's Crafting Refresh writes it too. Failure = toast.
   Since 2026-12-04 also `week = { [id] = copper }`: the 7-day price (middle of the hourly cheapest15 over 7 days on that
   house, >= 24 hourly prices; `weekPrices`, ~1 s per house) for the crafting window's spike marker. ~1.2 MB, ~14 s.
   Since 2026-12-05 also `range = { [id] = "low:high" }`: 10th / 90th percentile of the hourly cheapest15 over 14 days

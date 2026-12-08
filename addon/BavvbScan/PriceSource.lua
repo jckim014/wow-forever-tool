@@ -12,6 +12,7 @@
 --           the newest crafts in the crafting book cover the units held (TSM's totals: bags, bank, mail, AH, on every
 --           character TSM knows), each at the cost /bsf showed when it was crafted; units no craft covers at today's
 --           cost to craft one (Book.lua Core.heldCost). Nothing held = today's cost to craft one.
+--           Crafts come from this account's book plus SharedCrafts.lua (every account's crafts, written by the PC).
 -- BavvbScanPriceListen(fn): fn(which) runs when the figures change: which = nil after a new /bscan (BavvbScan.lua
 -- calls BavvbScanPriceChanged()), "cost" when only BSCost can have changed (a craft, bags, mail, auctions).
 -- Reads only BavvbScan's own data and TSM's public stock totals (TSM_API.GetPlayerTotals).
@@ -70,11 +71,21 @@ local function held(id)
   return n or 0
 end
 
+-- this account's crafts plus the other accounts' from SharedCrafts.lua (BavvbScanSharedCrafts, written by the PC),
+-- merged once per change of either (TSM asks for BSCost often)
+local merged, mergedKey = nil, nil
+local function craftRecords()
+  local book = BavvbScanDB and BavvbScanDB.book
+  local own = (book and book.records) or {}
+  local shared = BavvbScanSharedCrafts and BavvbScanSharedCrafts.records
+  local key = tostring(own) .. "|" .. #own .. "|" .. tostring(book and book.next) .. "|" .. tostring(shared)
+  if key ~= mergedKey then merged, mergedKey = BavvbScanBookCore.mergeCrafts(own, shared), key end
+  return merged
+end
+
 local function heldCost(id)
   local nowEach = BavvbScanCostEachNow and BavvbScanCostEachNow(id) or nil
-  local book = BavvbScanDB and BavvbScanDB.book
-  local records = (book and book.records) or {}
-  local v = BavvbScanBookCore.heldCost(records, id, faction(), held(id), nowEach)
+  local v = BavvbScanBookCore.heldCost(craftRecords(), id, faction(), held(id), nowEach)
   return v and math.floor(v + 0.5) or nil
 end
 

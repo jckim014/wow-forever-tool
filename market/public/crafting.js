@@ -157,12 +157,15 @@ function render() {
   const seg = `<div class="seg" role="group" aria-label="Faction">${['Alliance', 'Horde'].map((f) => `<button data-cr-faction="${f}" class="${f === faction ? 'on' : ''}">${f}</button>`).join('')}</div>`;
   const copied = data.copyError ? `<span class="mcr-neg">Couldn't copy new records: ${esc(data.copyError)}</span>`
     : data.copied != null ? `<span class="mcr-sub">${data.copied ? `${data.copied} new record${data.copied === 1 ? '' : 's'} copied from the game` : 'No new records in the game files (/reload or log out first)'}</span>` : '';
+  // SharedCrafts.lua for BSCost on the other account (Josh, 2026-12-07)
+  const shared = data.sharedError ? ` <span class="mcr-neg">Crafts not shared with your other account: ${esc(data.sharedError)}</span>`
+    : data.sharedCrafts != null ? ` <span class="mcr-sub">· ${data.sharedCrafts} crafts shared with both accounts (/reload the posting account)</span>` : '';
   const per = `<div class="seg" role="group" aria-label="Period">${PERIODS.map(([d, l]) => `<button data-cr-days="${d}" class="${d === days ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const profs = [...new Set(data.products.map(profOf))].sort();
   if (prof !== 'All' && !profs.includes(prof)) prof = 'All'; // a profession with no crafts on this faction
   const pseg = profs.length > 1 ? `<div class="seg" role="group" aria-label="Profession">${['All', ...profs].map((x) => `<button data-cr-prof="${esc(x)}" class="${x === prof ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>` : '';
   const own = sort ? '<button class="mcr-refresh" data-cr-own title="Back to the order you dragged the rows into">↺ Your order</button>' : '';
-  const head = `<div class="mcr-head">${seg}${per}${pseg}${own}<button class="mcr-refresh" data-cr-refresh title="Copies new records from the game's saved files (after a /reload or logout), then reads them">Refresh</button>${copied}</div>`;
+  const head = `<div class="mcr-head">${seg}${per}${pseg}${own}<button class="mcr-refresh" data-cr-refresh title="Copies new records from the game's saved files (after a /reload or logout), then reads them. Also shares every account's crafts with BSCost on your other account (it reads them at its next /reload)">Refresh</button>${copied}${shared}</div>`;
   if (!data.start) {
     box.innerHTML = `${head}<p class="mempty">No crafting records yet. BavvbScan records crafts, auction posts and vendor purchases from version 2.4; they reach this page after a /reload (or logout) and the next hourly sync.</p>`;
     return;
