@@ -33,7 +33,8 @@ tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua);
                                 merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
-                                prices for TSM incl. BSCost, your crafting cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch);
+                                prices for TSM incl. BSCost, your crafting cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
+                                both accounts' crafts via SharedCrafts.lua, written by collector/sharedCrafts.mjs);
                                 crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
@@ -405,7 +406,15 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-07, last): **price-gap chart** for Josh's alchemy "collect cheap, sell at a short peak"
+**Where we left off** (2026-12-07 evening, last): **BSCost across both accounts** (a6c1188, pushed; BavvbScan 2.7
+copied to the WoW folder). Josh crafts on one account and mails the goods to the other to post; BSCost there fell back
+to today's cost. Now Forever Market's Crafting Refresh (and the hourly sync) writes `SharedCrafts.lua` into the addon
+folder with every account's craft records (`collector/sharedCrafts.mjs`); the addon merges it with its own book
+(GUID + record id, own copy wins). Routine: /reload the crafting account, Refresh, /reload the posting account (mail
+timing doesn't matter). Josh: "looks like its working". He weighed carrying the cost in the mail (all in game) and
+chose to keep it out of game. Details: docs/bavvbscan.md. Also reran the price-gap chart (still pre-raid data).
+
+Before that (2026-12-07): **price-gap chart** for Josh's alchemy "collect cheap, sell at a short peak"
 pattern, private (`data/private/raid-cycles/`, README.txt there; not in the repo). `gaps.mjs` writes and opens
 `gaps.html`: per alchemy product in his crafting book, hourly cost to make one vs sale price after cut (Alliance 111),
 cost dips (one dot per dip; solid = a profitable 6-hour sell window came within 7 days), sell moments shaded (6-hour

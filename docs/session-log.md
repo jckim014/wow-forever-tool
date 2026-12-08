@@ -501,3 +501,9 @@ are normal background Node processes; don't stop them).
   sale after cut, dips (one per stretch, judged against the best 6-hour sell window in the next 7 days), sell moments
   shaded (+10% over +-3.5 days), crafts' worth listed near the dip cost. Josh: "this is what I wanted". Pre-raid data
   only. Correction made in talk: I had said raids were already open (today was 12-07).
+2026-12-07 evening (BavvbScan 2.7): BSCost on the posting account now knows crafts made on the other account. Options
+  discussed: a PC-written file, the cost carried in the mail text (all in game), addon messages (both online). Josh
+  first liked the mail option, then chose to keep it out of game. collector/sharedCrafts.mjs writes SharedCrafts.lua
+  (every account's crafts) from updateLedger's parsed books, on Market's Crafting Refresh and in the hourly sync;
+  Book.lua Core.mergeCrafts (GUID + record id; own copy wins; record ids are text, a first run wrote NaN, fixed before
+  use). Market restarted for the new Refresh. Josh checked in game: works. a6c1188, pushed. Reran gaps.mjs (pre-raid).
