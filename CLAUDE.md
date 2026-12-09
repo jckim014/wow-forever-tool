@@ -35,7 +35,8 @@ addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> Sav
                                 merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
                                 prices for TSM incl. BSCost, your crafting cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
                                 both accounts' crafts via SharedCrafts.lua, written by collector/sharedCrafts.mjs);
-                                crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger
+                                crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger;
+                                recipe check vs the game on window open, big red warning (RecipeCheck.lua)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)

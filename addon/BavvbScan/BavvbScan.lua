@@ -383,7 +383,8 @@ frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 SLASH_BAVVBSCAN1 = "/bscan"
 SLASH_BAVVBSCAN2 = "/bavvbscan"
 -- /bsf: the crafting window, CraftPanel.lua (/bscan fav still works); /bsf gossip: NPCs whose window is skipped (Gossip.lua);
--- /bsf tips: hovering a row shows the game's item tooltip too, or not (CraftPanel.lua)
+-- /bsf tips: hovering a row shows the game's item tooltip too, or not (CraftPanel.lua);
+-- /bsf mismatches: recipes the game says differ from the app (RecipeCheck.lua; "demo" shows the notice)
 SLASH_BAVVBSCANFAV1 = "/bsf"
 SlashCmdList.BAVVBSCANFAV = function(msg)
   local m = string.lower(strtrim(msg or ""))
@@ -391,6 +392,8 @@ SlashCmdList.BAVVBSCANFAV = function(msg)
     if BavvbScanGossipList then BavvbScanGossipList() end
   elseif m == "tips" then
     if BavvbScanItemTipsToggle then BavvbScanItemTipsToggle() end
+  elseif m == "mismatches" or m == "mismatches demo" then
+    if BavvbScanRecipeMismatchList then BavvbScanRecipeMismatchList(m:match("demo")) end
   elseif BavvbScanFavToggle then BavvbScanFavToggle() end
 end
 

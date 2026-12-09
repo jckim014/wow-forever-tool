@@ -382,9 +382,11 @@ if (!dryRun && stored > 0) {
 // ---- mail ledger (ledger.mjs): new mailbox sales/purchases from every account's BavvbScan.lua, every run ----
 if (!dryRun && !conditions.drive) {
   try {
-    const r = updateLedger({ wtfAccountDir: wtfAccountDir, ledgerDir: path.join(dataRoot, 'ledger'), itemsFile: path.join(dataRoot, 'items.json') });
+    const r = updateLedger({ wtfAccountDir: wtfAccountDir, ledgerDir: path.join(dataRoot, 'ledger'), itemsFile: path.join(dataRoot, 'items.json'),
+      recipeChangesFile: path.join(dataRoot, 'recipe-changes.jsonl') });
     if (!r.accounts) conditions.ledger = `No BavvbScan.lua found under ${wtfAccountDir}: mailbox sales and purchases aren't being archived.`;
     log(`ledger: ${r.added} new entr${r.added === 1 ? 'y' : 'ies'} from ${r.accounts} account(s)${r.files.length ? ` (${r.files.join(', ')})` : ''}`);
+    if (r.recipeChanges) log(`recipe-changes.jsonl: ${r.recipeChanges} new record(s) from the addon's recipe check`);
     // SharedCrafts.lua: every account's crafts for BSCost on the other account (sharedCrafts.mjs)
     try {
       log(`SharedCrafts.lua: ${writeSharedCrafts(r.entries)} crafts`);

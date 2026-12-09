@@ -96,3 +96,22 @@ test('updateLedger: copies new entries once, per month, from every account; item
   assert.equal(read(monthOf(old)).length, 1);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('updateLedger: copies the recipe check log once to recipe-changes.jsonl', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-rc-'));
+  const sv = path.join(root, 'Account', 'A1', 'SavedVariables');
+  fs.mkdirSync(sv, { recursive: true });
+  const put = (log) => fs.writeFileSync(path.join(sv, 'BavvbScan.lua'), `BavvbScanDB = { recipeCheck = { log = { ${log.join(', ')} } } }`);
+  const rec = (id, t, kind) => `{ id = "${id}", t = ${t}, kind = "${kind}", recipe = 17635, name = "Flask of Supreme Power", profession = "Alchemy", char = "Xria", lines = { "Dreamfoil 30 (app has 7)" } }`;
+  put([rec('100-1', 100, 'changed')]);
+  const file = path.join(root, 'recipe-changes.jsonl');
+  const args = { wtfAccountDir: path.join(root, 'Account'), ledgerDir: path.join(root, 'ledger'), itemsFile: path.join(root, 'none.json'), recipeChangesFile: file };
+  assert.equal(updateLedger(args).recipeChanges, 1);
+  assert.equal(updateLedger(args).recipeChanges, 0);
+  put([rec('100-1', 100, 'changed'), rec('200-2', 200, 'fixed')]);
+  assert.equal(updateLedger(args).recipeChanges, 1);
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((e) => [e.account, e.kind, e.t]), [['A1', 'changed', 100], ['A1', 'fixed', 200]]);
+  assert.deepEqual(lines[0].lines, ['Dreamfoil 30 (app has 7)']);
+  fs.rmSync(root, { recursive: true, force: true });
+});

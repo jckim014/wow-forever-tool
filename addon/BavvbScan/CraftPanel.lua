@@ -1619,6 +1619,8 @@ function BavvbScanFavRefresh()
   -- the last message first (if any), then what the window shows and how fresh its prices and mail counts are
   local parts = {}
   if note then parts[1] = note end
+  local mism = BavvbScanRecipeMismatches and BavvbScanRecipeMismatches() or 0 -- RecipeCheck.lua
+  if mism > 0 then parts[#parts + 1] = color(AMBER, "! " .. mism .. (mism == 1 and " recipe differs" or " recipes differ") .. " from the app: /bsf mismatches") end
   if what then parts[#parts + 1] = what end
   if BavvbScanShop().buyMade then parts[#parts + 1] = color(AMBER, "crafted reagents bought") end
   if t == "shop" and BavvbScanMailHeld then
