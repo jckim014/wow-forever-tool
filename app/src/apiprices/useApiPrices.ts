@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApiPrices } from '../model'
-import { canRead, folderSupported, forgetFolder, loadFolder, newestPrices, pickFolder, readSales, saveFolder, type ReadDir } from './folder'
+import type { RecipeGameFile } from '../gamerecipes/apply'
+import { canRead, folderSupported, forgetFolder, loadFolder, newestPrices, pickFolder, readRecipeGame, readSales, saveFolder, type ReadDir } from './folder'
 import type { SalesData } from './read'
 
 /** While the app is open, the folder is looked at this often (the PC sync adds a snapshot about hourly). */
@@ -18,6 +19,9 @@ export function useApiPrices(house: number, onMessage: (m: string) => void) {
   const [now, setNow] = useState(() => Date.now())
   const [sales, setSales] = useState<SalesData | null>(null)
   const salesModified = useRef<number | null>(null)
+  const [recipeGame, setRecipeGame] = useState<RecipeGameFile | null>(null)
+  const [recipeGameError, setRecipeGameError] = useState<string | null>(null)
+  const recipeGameModified = useRef<number | null>(null)
   const folderRef = useRef<ReadDir | null>(null)
   const dataRef = useRef<ApiPrices | null>(null)
   const houseRef = useRef(house)
@@ -53,6 +57,19 @@ export function useApiPrices(house: number, onMessage: (m: string) => void) {
       } catch {
         salesModified.current = null
         setSales(null)
+      }
+      // the game's own recipes (recipe-game.json, gamerecipes/apply.ts); a broken file keeps Wowhead's recipes, with a note
+      try {
+        const g = await readRecipeGame(h, recipeGameModified.current)
+        if (g !== 'unchanged') {
+          recipeGameModified.current = g?.modified ?? null
+          setRecipeGame(g?.data ?? null)
+          setRecipeGameError(null)
+        }
+      } catch (e) {
+        recipeGameModified.current = null
+        setRecipeGame(null)
+        setRecipeGameError((e as Error).message)
       }
       const have = dataRef.current?.house === houseRef.current ? dataRef.current.snapshot : null
       const p = await newestPrices(h, houseRef.current, have)
@@ -106,6 +123,8 @@ export function useApiPrices(house: number, onMessage: (m: string) => void) {
     setPrices(null)
     setSales(null)
     salesModified.current = null
+    setRecipeGame(null)
+    recipeGameModified.current = null
     setNeedsPermission(false)
     setError(null)
     await forgetFolder()
@@ -119,6 +138,9 @@ export function useApiPrices(house: number, onMessage: (m: string) => void) {
     data,
     /** our sale-rate estimate from sales.json, or null */
     sales,
+    /** the game's own recipes (recipe-game.json), or null */
+    recipeGame,
+    recipeGameError,
     error,
     now,
     choose, stop,

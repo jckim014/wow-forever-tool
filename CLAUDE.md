@@ -36,7 +36,7 @@ addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> Sav
                                 prices for TSM incl. BSCost, your crafting cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
                                 both accounts' crafts via SharedCrafts.lua, written by collector/sharedCrafts.mjs);
                                 crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger;
-                                recipe check vs the game on window open, big red warning (RecipeCheck.lua)
+                                recipe check vs the game on window open, big red warning, game's recipes used (RecipeCheck.lua)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)
@@ -142,6 +142,12 @@ unless Josh asks. Its data up to then is in `data/private/trades.json`. Full det
 ## Model (must match the workbook)
 
 All money is in copper (1g = 10000). "Blank" means unknown/unpriced, never zero.
+
+**Recipes from the game** (Josh, 2026-12-08): for every recipe in `recipe-game.json` (linked auction data folder;
+BavvbScan's recipe check via the sync, newest game version per recipe, never removed) the game's reagents, amounts,
+qtyMin/qtyMax and product (if the app knows the item) replace Wowhead's before anything is calculated, Leveling
+included (`app/src/gamerecipes/apply.ts`; `recipe.fromGame` keeps Wowhead's version for the card). Wowhead still
+decides which recipes exist. Parity tests use the frozen data without it.
 
 **Quantity made**: `(qtyMin + qtyMax) / 2` (the parser already maps Wowhead's 0 to 1).
 

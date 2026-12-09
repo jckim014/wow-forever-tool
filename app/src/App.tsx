@@ -7,6 +7,7 @@ import { ageText, API_OLD_MS } from './apiprices/read'
 import { plural, usePageDrop, usePriceImport } from './PriceImport'
 import { usePriceHistory } from './history/usePriceHistory'
 import { useGameExport } from './ingame/useGameExport'
+import { applyGameRecipes, gameChangedCount } from './gamerecipes/apply'
 import { isEmptyEdits } from './storage/doc'
 import { useEditsStore } from './storage/useEditsStore'
 import { filterRecipes, searchText, type ExitView, type RecipeFilters } from './recipes/filter'
@@ -47,7 +48,7 @@ const savedView = (): View => {
 import './App.css'
 
 export function App() {
-  const [game, setGame] = useState<GameData | null>(null)
+  const [wowheadGame, setGame] = useState<GameData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const store = useEditsStore()
   const edits = store.edits
@@ -67,6 +68,9 @@ export function App() {
     loadGameData().then(setGame, (e: Error) => setError(e.message))
   }, [])
 
+  // the game's own recipes (recipe-game.json from BavvbScan's recipe check) replace Wowhead's before anything is worked out
+  const game = useMemo(() => (wowheadGame ? applyGameRecipes(wowheadGame, api.recipeGame) : null), [wowheadGame, api.recipeGame])
+  const fromGameCount = useMemo(() => (game ? gameChangedCount(game) : 0), [game])
   const result = useMemo(() => (game ? compute(game, config, edits, api.data) : null), [game, edits, api.data])
   const gameExport = useGameExport(game, result, edits, edits.deTable ?? config.deTable, addMessage)
   const text = useMemo(() => new Map((result?.recipes ?? []).map((r) => [r, searchText(r)])), [result])
@@ -163,6 +167,11 @@ export function App() {
                   : api.needsPermission ? 'Chrome needs your OK to read the folder' : api.error ?? 'reading…'}
                 {api.needsPermission && <>{' '}<button className="button" onClick={api.refresh}>Allow reading</button></>}
                 {!prices.linked && !api.needsPermission && <>{' '}<button className="button" onClick={api.refresh}>Refresh now</button></>}
+              </span>
+            )}
+            {api.folder && (fromGameCount > 0 || api.recipeGameError) && (
+              <span className="pgrec" title="Recipes the game itself has differently from Wowhead (BavvbScan's recipe check, recipe-game.json in the auction data folder). The game's reagents and amounts are used for these; the recipe card shows Wowhead's.">
+                Recipes: {api.recipeGameError ? <span className="status warn">{api.recipeGameError}</span> : `${fromGameCount} from the game`}
               </span>
             )}
             {edits.importsInfo && (

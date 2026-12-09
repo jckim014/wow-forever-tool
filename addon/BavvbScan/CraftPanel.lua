@@ -1032,7 +1032,7 @@ function prices(fav)
   local scan = BavvbScanDB.scan
   local api = BavvbScanApi and BavvbScanApi[faction]
   local key = table.concat({ tostring(fav), tostring(fav.at), faction or "", tostring(scan), tostring(scan and scan.time),
-    tostring(BavvbScanApi), tostring(api and api.t), tostring(BavvbScanShop().buyMade) }, "|")
+    tostring(BavvbScanApi), tostring(api and api.t), tostring(BavvbScanShop().buyMade), tostring(BavvbScanRecipePatches) }, "|") -- recipes patched by RecipeCheck.lua
   if cache.key == key then return cache.res end
   local res = { faction = faction, rows = {} }
   res.book = Core.priceBook(fav, scan, BavvbScanApi, faction)

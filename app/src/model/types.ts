@@ -30,6 +30,14 @@ export interface Recipe {
   qtyMin: number
   qtyMax: number
   reagents: Reagent[]
+  /** set when the game's own version replaced Wowhead's (gamerecipes/apply.ts): what Wowhead had */
+  fromGame?: FromGame
+}
+
+/** A recipe the game changed: when it was first seen so (Unix seconds) and Wowhead's version. */
+export interface FromGame {
+  seen: number
+  wowhead: { product: number; qtyMin: number; qtyMax: number; reagents: Reagent[] }
 }
 
 export interface GameData {

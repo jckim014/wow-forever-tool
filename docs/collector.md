@@ -109,6 +109,10 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   house, >= 24 hourly prices; `weekPrices`, ~1 s per house) for the crafting window's spike marker. ~1.2 MB, ~14 s.
   Since 2026-12-05 also `range = { [id] = "low:high" }`: 10th / 90th percentile of the hourly cheapest15 over 14 days
   (>= 48 hourly prices; `rangePrices`, ~4 s per house) for TSM's BSLow / BSHigh (docs/bavvbscan.md). ~19 s in all.
+- **recipe-changes.jsonl / recipe-game.json** (2026-12-08): from every account's BavvbScan.lua in `updateLedger`
+  (also Market's Crafting Refresh): the recipe check's log (changed / fixed, appended once per account + id) and the
+  game's own recipes (`recipeGame.mjs`, newest version per recipe, never removed; the shuffle app uses them in place of
+  Wowhead's). Details: docs/bavvbscan.md, "Recipe check and auto-update".
 - **sales.json** (2026-11-15, for the shuffle app's Leveling view): `F:\ForeverAuctionData\sales.json`, format
   `forever-sales` v1 `{at, days: 7, houses: {111|114: {hours, items: {id: units/day}}}}` = Forever Market's estimate
   (certain + probable over the last 7 days, scaled by the snapshot-pair hours). Written by the sync after each

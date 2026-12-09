@@ -2,6 +2,7 @@
 // read-only, its handle kept in IndexedDB like the price history folder's.
 import type { ApiPrices } from '../model'
 import { idbDelete, idbGet, idbSet } from '../storage/idb'
+import { parseRecipeGame, type RecipeGameFile } from '../gamerecipes/apply'
 import { datedFolders, pricesFromSummary, salesFromText, snapshotFiles, type SalesData } from './read'
 
 /** The parts of FileSystemDirectoryHandle used here (declared locally: not in every DOM typing). */
@@ -63,6 +64,18 @@ export async function readSales(root: ReadDir, haveAt: number | null): Promise<{
   }
   if (file.lastModified === haveAt) return 'unchanged'
   return { data: salesFromText(await file.text()), modified: file.lastModified }
+}
+
+/** recipe-game.json (the game's own recipes, from BavvbScan's recipe check via the sync): null when not there yet. */
+export async function readRecipeGame(root: ReadDir, haveAt: number | null): Promise<{ data: RecipeGameFile; modified: number } | 'unchanged' | null> {
+  let file: File
+  try {
+    file = await (await root.getFileHandle('recipe-game.json')).getFile()
+  } catch {
+    return null
+  }
+  if (file.lastModified === haveAt) return 'unchanged'
+  return { data: parseRecipeGame(await file.text()), modified: file.lastModified }
 }
 
 /**

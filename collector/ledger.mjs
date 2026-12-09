@@ -10,6 +10,7 @@
 // A line is identified by account + id; one already in its month file is never written again.
 import fs from 'node:fs';
 import path from 'node:path';
+import { recipeGameFrom, updateRecipeGame } from './recipeGame.mjs';
 
 // ---- a small reader for WoW SavedVariables (Lua tables of strings, numbers, booleans) ----
 
@@ -211,10 +212,11 @@ Money is in copper (1g = 10000). Buyer and seller names are never recorded.
  * Copies new entries from every account's BavvbScan.lua under wtfAccountDir into ledgerDir. Returns
  * { added, accounts, files, entries } (files: months written; entries: everything read, for SharedCrafts.lua). Throws on an unreadable file or a write failure.
  */
-export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile, recipeChangesFile }) {
+export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile, recipeChangesFile, recipeGameFile }) {
   const accounts = fs.readdirSync(wtfAccountDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
   const all = [];
   const changes = [];
+  const gameRecipes = {};
   let read = 0;
   for (const a of accounts) {
     const f = path.join(wtfAccountDir, a, 'SavedVariables', 'BavvbScan.lua');
@@ -224,6 +226,7 @@ export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile, recipeChange
     try { saved = parseSavedVariables(fs.readFileSync(f, 'latin1').toString()); } catch (e) { throw new Error(`${a}: ${e.message}`); }
     all.push(...entriesFrom(saved, a));
     changes.push(...recipeChangesFrom(saved, a));
+    for (const [id, r] of Object.entries(recipeGameFrom(saved, a))) if (!gameRecipes[id] || gameRecipes[id].t < r.t) gameRecipes[id] = r;
   }
   const utf8 = (x) => (typeof x === 'string' ? Buffer.from(x, 'latin1').toString('utf8') : x);
   for (const e of changes) {
@@ -231,11 +234,16 @@ export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile, recipeChange
     e.lines = e.lines.map(utf8);
   }
   const recipeChanges = recipeChangesFile ? appendRecipeChanges(recipeChangesFile, changes) : 0;
+  for (const r of Object.values(gameRecipes)) {
+    for (const k of ['name', 'profession', 'char']) r[k] = utf8(r[k]);
+    r.reagents = r.reagents.map((x) => (x.length > 2 ? [x[0], x[1], utf8(x[2])] : x));
+  }
+  const recipeGame = recipeGameFile ? updateRecipeGame(recipeGameFile, gameRecipes) : 0;
   // latin1 kept every byte; item names are UTF-8 in the file: decode them back.
   for (const e of all) for (const k of ['item', 'char', 'full', 'realm']) {
     if (typeof e[k] === 'string') e[k] = Buffer.from(e[k], 'latin1').toString('utf8');
   }
-  if (!all.length) return { added: 0, accounts: read, files: [], entries: all, recipeChanges };
+  if (!all.length) return { added: 0, accounts: read, files: [], entries: all, recipeChanges, recipeGame };
   let names = null;
   const byMonth = new Map();
   for (const e of all) {
@@ -269,5 +277,5 @@ export function updateLedger({ wtfAccountDir, ledgerDir, itemsFile, recipeChange
     added += fresh.length;
     files.push(m);
   }
-  return { added, accounts: read, files, entries: all, recipeChanges };
+  return { added, accounts: read, files, entries: all, recipeChanges, recipeGame };
 }

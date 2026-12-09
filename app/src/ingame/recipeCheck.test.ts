@@ -96,4 +96,36 @@ describe('RecipeCheck.lua', () => {
     `)
     expect(r).toEqual({ n: 1, log: 0 })
   })
+
+  it('patches a recipe in memory with the game\'s version, and restores the app\'s when the game agrees again', () => {
+    const r = run(`
+      local RC = BavvbScanRecipeCheck
+      local fav = { recipes = { [10] = { name = "Boots", product = 1, made = 1, reagents = { {2, 6}, {3, 4} } } }, items = { [1] = { name = "Boots" }, [2] = { name = "Water" }, [3] = { name = "Leather" } } }
+      local orig = {}
+      local game = { product = 1, made = 1, qtyMin = 1, qtyMax = 1, reagents = { [2] = 2, [3] = 4, [9] = 1 }, names = { [9] = "New" } }
+      RC.patch(fav, orig, 10, game)
+      local patched = { reagents = fav.recipes[10].reagents, orig = orig[10] ~= nil, newItem = fav.items[9].name }
+      local same = RC.compare(orig[10], game, tostring)
+      RC.patch(fav, orig, 10, { product = 1, made = 1, reagents = { [2] = 6, [3] = 4 } })
+      return { patched = patched, diffsVsOrig = #same, back = fav.recipes[10].reagents, origLeft = orig[10] ~= nil }
+    `)
+    expect(r.patched).toEqual({ reagents: [[2, 2], [3, 4], [9, 1]], orig: true, newItem: 'New' })
+    expect(r.diffsVsOrig).toBe(2)
+    expect(r.back).toEqual([[2, 6], [3, 4]])
+    expect(r.origLeft).toBe(false)
+  })
+
+  it('records the game\'s version once per version, and reads a record back', () => {
+    const r = run(`
+      local RC = BavvbScanRecipeCheck
+      local st = {}
+      local g = { product = 1, made = 1.5, qtyMin = 1, qtyMax = 2, reagents = { [3] = 4, [2] = 2 }, names = { [2] = "Water" } }
+      local a = RC.record(st, 10, "Boots", "Leatherworking", g, 100, "Xria")
+      local b = RC.record(st, 10, "Boots", "Leatherworking", g, 200, "Xria")
+      local back = RC.fromRecord(st.game[10])
+      local c = RC.record(st, 10, "Boots", "Leatherworking", { product = 1, made = 1, qtyMin = 1, qtyMax = 1, reagents = { [3] = 4 } }, 300, "Xria")
+      return { a = a, b = b, c = c, t = st.game[10].t, sameBack = RC.gameSig(back) == RC.gameSig(g), first = { reagents = back.reagents[2], made = back.made } }
+    `)
+    expect(r).toEqual({ a: true, b: false, c: true, t: 300, sameBack: true, first: { reagents: 2, made: 1.5 } })
+  })
 })

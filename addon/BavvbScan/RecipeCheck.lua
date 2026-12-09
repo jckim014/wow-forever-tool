@@ -7,7 +7,10 @@
 -- /bsf shows "N recipes differ from the app"; /bsf mismatches lists them in chat; a fixed one gets a green chat line.
 -- Every change and fix is logged with its time (BavvbScanDB.recipeCheck.log, the newest 500); the hourly sync copies
 -- the log to F:\ForeverAuctionData\recipe-changes.jsonl (collector/ledger.mjs).
--- Nothing here changes a cost: the app's data is fixed by hand (game-data.json), then Favorites.lua and /reload.
+-- Auto-update (Josh, 2026-12-08): /bsf uses the game's version of a changed recipe at once (Favorites.lua's recipes are
+-- patched in memory; at login from the records); the game's version is kept in BavvbScanDB.recipeCheck.game, which the
+-- PC sync merges into F:\ForeverAuctionData\recipe-game.json; the app uses those in place of Wowhead's and writes them
+-- into Favorites.lua, after which the check matches again.
 
 local RC = {}
 BavvbScanRecipeCheck = RC
@@ -103,6 +106,70 @@ function RC.apply(state, prof, results, listed, now, char)
   return { new = shown, fixed = fixed }
 end
 
+-- A game version as one string (product, quantities, reagents by item ID): equal strings = same recipe.
+function RC.gameSig(game)
+  local ids = {}
+  for id in pairs(game.reagents) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local parts = { tostring(game.product or "-"), num(game.qtyMin or 1), num(game.qtyMax or 1) }
+  for _, id in ipairs(ids) do parts[#parts + 1] = id .. "x" .. num(game.reagents[id]) end
+  return table.concat(parts, ",")
+end
+
+-- The record kept for the PC (BavvbScanDB.recipeCheck.game[rid]): replaced only when the game's version changes, so
+-- `t` is when this version was first seen. Kept when the app catches up. Returns true when it was written.
+function RC.record(state, rid, name, prof, game, now, char)
+  state.game = state.game or {}
+  local sig = RC.gameSig(game)
+  local cur = state.game[rid]
+  if cur and cur.sig == sig then return false end
+  local ids = {}
+  for id in pairs(game.reagents) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local reagents = {}
+  for i, id in ipairs(ids) do reagents[i] = { id, game.reagents[id], game.names and game.names[id] or nil } end
+  state.game[rid] = { recipe = rid, sig = sig, t = now, name = name, profession = prof, char = char,
+    product = game.product, qtyMin = game.qtyMin or 1, qtyMax = game.qtyMax or 1, reagents = reagents }
+  return true
+end
+
+-- Puts the game's version into a Favorites.lua recipe in memory (so /bsf's costs use it at once), keeping the app's
+-- version in `orig` (the check always compares with that). The game's version equal to the app's restores it.
+function RC.patch(fav, orig, rid, game)
+  local r = fav.recipes[rid]
+  if not r then return false end
+  local o = orig[rid]
+  if not o then
+    o = { product = r.product, made = r.made, reagents = r.reagents }
+    orig[rid] = o
+  end
+  local diffs = RC.compare(o, game, function(id) return tostring(id) end)
+  if #diffs == 0 then
+    r.product, r.made, r.reagents = o.product, o.made, o.reagents
+    orig[rid] = nil
+    return true
+  end
+  local ids = {}
+  for id in pairs(game.reagents) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local reagents = {}
+  for i, id in ipairs(ids) do reagents[i] = { id, game.reagents[id] } end
+  r.reagents = reagents
+  r.made = game.made or o.made
+  if game.product and fav.items and fav.items[game.product] then r.product = game.product end
+  for _, id in ipairs(ids) do
+    if fav.items and not fav.items[id] then fav.items[id] = { name = game.names and game.names[id] or ("item " .. id) } end
+  end
+  return true
+end
+
+-- A saved record as a game version (for patching at login).
+function RC.fromRecord(rec)
+  local g = { product = rec.product, qtyMin = rec.qtyMin, qtyMax = rec.qtyMax, made = (rec.qtyMin + rec.qtyMax) / 2, reagents = {}, names = {} }
+  for _, x in ipairs(rec.reagents or {}) do g.reagents[x[1]] = x[2]; g.names[x[1]] = x[3] end
+  return g
+end
+
 function RC.openCount(state)
   local n = 0
   for _ in pairs(state and state.open or {}) do n = n + 1 end
@@ -145,18 +212,21 @@ local function gameRecipe(rid)
   local ok, s = pcall(C_TradeSkillUI.GetRecipeSchematic, rid, false)
   if not ok or type(s) ~= "table" or type(s.reagentSlotSchematics) ~= "table" then return nil end
   local T = Enum and Enum.CraftingReagentType
-  local reagents = {}
+  local reagents, names = {}, {}
   for _, slot in ipairs(s.reagentSlotSchematics) do
     local optional = T and slot.reagentType ~= nil and (slot.reagentType == T.Modifying or slot.reagentType == T.Finishing)
     if not optional then
       local r = slot.reagents and slot.reagents[1]
       local id, q = r and r.itemID, slot.quantityRequired
       if type(id) ~= "number" or type(q) ~= "number" then return nil end
-      if q > 0 then reagents[id] = (reagents[id] or 0) + q end
+      if q > 0 then reagents[id] = (reagents[id] or 0) + q; names[id] = nameOf(id) end
     end
   end
   local product = (type(s.outputItemID) == "number" and s.outputItemID > 0) and s.outputItemID or nil
-  return { product = product, made = RC.made(s.quantityMin, s.quantityMax), reagents = reagents }
+  local lo = (type(s.quantityMin) == "number" and s.quantityMin > 0) and s.quantityMin or 1
+  local hi = (type(s.quantityMax) == "number" and s.quantityMax > 0) and s.quantityMax or lo
+  if hi < lo then hi = lo end
+  return { product = product, made = (lo + hi) / 2, qtyMin = lo, qtyMax = hi, reagents = reagents, names = names }
 end
 
 -- ---------- the notice ----------
@@ -220,7 +290,7 @@ local function showNotice(lines, onOk)
   for i = 1, math.min(#lines, MAX_LINES) do shown[i] = lines[i] end
   if #lines > MAX_LINES then shown[#shown + 1] = "... and " .. (#lines - MAX_LINES) .. " more: /bsf mismatches lists them all" end
   b.list:SetText(table.concat(shown, "\n"))
-  b.foot:SetText("Costs and max prices for " .. (#lines == 1 and "this recipe" or "these recipes") .. " are wrong until the app is updated.\nTell Claude: \"recipe mismatch\".")
+  b.foot:SetText("Costs now use the game's numbers here in /bsf. The app follows after your next /reload and the\nhourly sync (or Crafting Refresh in Forever Market).")
   b.onOk = onOk
   b:Show()
   if SOUNDKIT and SOUNDKIT.RAID_WARNING and PlaySound then pcall(PlaySound, SOUNDKIT.RAID_WARNING, "Master") end
@@ -232,6 +302,7 @@ local function lineOf(o) return o.name .. ": " .. table.concat(o.lines or {}, ";
 -- ---------- the check ----------
 
 local checkedThisOpen = {} -- profession -> true while the window stays open
+local orig = {} -- recipe ID -> the app's version of a recipe patched with the game's (RC.patch)
 local windowOpen, pending = false, false
 
 local function check(tries)
@@ -248,8 +319,8 @@ local function check(tries)
       if app then
         local game = gameRecipe(rid)
         if game then
-          local diffs, sig = RC.compare(app, game, nameOf)
-          results[#results + 1] = { rid = rid, name = app.name, diffs = diffs, sig = sig }
+          local diffs, sig = RC.compare(orig[rid] or app, game, nameOf) -- always against the app's own version
+          results[#results + 1] = { rid = rid, name = app.name, diffs = diffs, sig = sig, game = game }
         else unread = unread + 1 end
       end
     end
@@ -263,10 +334,20 @@ local function check(tries)
   local st = state()
   local char = UnitName and UnitName("player") or nil
   local res = RC.apply(st, prof, results, listed, time(), char)
+  -- the auto-update: the game's version for /bsf now, and a record for the PC (recipe-game.json) whenever the game's
+  -- version differs from the app's or from the one recorded before (a hotfix taken back is recorded too)
+  local patched = false
+  st.game = st.game or {}
+  for _, r in ipairs(results) do
+    if #r.diffs > 0 or st.game[r.rid] then RC.record(st, r.rid, r.name, prof, r.game, time(), char) end
+    if #r.diffs > 0 or orig[r.rid] then patched = RC.patch(fav, orig, r.rid, r.game) or patched end
+  end
+  if patched then BavvbScanRecipePatches = (BavvbScanRecipePatches or 0) + 1 end
   st.checked = st.checked or {}
   local first = not st.checked[prof]
   st.checked[prof] = { t = time(), compared = #results, unread = unread }
-  for _, name in ipairs(res.fixed) do say("|cff33ff33" .. name .. " now matches the game.|r") end
+  if #res.fixed > 3 then say("|cff33ff33" .. #res.fixed .. " " .. prof .. " recipes now match the game (the app has caught up).|r")
+  else for _, name in ipairs(res.fixed) do say("|cff33ff33" .. name .. " now matches the game.|r") end end
   if #res.new > 0 then
     local lines = {}
     for i, rid in ipairs(res.new) do lines[i] = lineOf(st.open[rid]) end
@@ -316,9 +397,28 @@ function BavvbScanRecipeMismatchList(arg)
   end
 end
 
+-- At login: the game's versions recorded before go into Favorites.lua's recipes in memory, so /bsf is right for every
+-- profession before its window is opened (the check then confirms or updates each one when it is).
+local function patchAtLogin()
+  local fav = BavvbScanFavorites
+  local st = BavvbScanDB and BavvbScanDB.recipeCheck
+  if not fav or fav.format ~= "bavvbfav" or not fav.recipes or not st or not st.game then return end
+  local n = 0
+  for rid, rec in pairs(st.game) do
+    if fav.recipes[rid] and rec.reagents then
+      local g = RC.fromRecord(rec)
+      local diffs = RC.compare(fav.recipes[rid], g, function(id) return tostring(id) end)
+      if #diffs > 0 and RC.patch(fav, orig, rid, g) then n = n + 1 end
+    end
+  end
+  if n > 0 then BavvbScanRecipePatches = (BavvbScanRecipePatches or 0) + 1 end
+end
+
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, event)
-  if event == "TRADE_SKILL_SHOW" then
+  if event == "PLAYER_LOGIN" then
+    patchAtLogin()
+  elseif event == "TRADE_SKILL_SHOW" then
     windowOpen = true
     checkedThisOpen = {}
     soon()
@@ -333,4 +433,4 @@ f:SetScript("OnEvent", function(_, event)
     checkedThisOpen = {}
   end
 end)
-for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE" }) do pcall(f.RegisterEvent, f, e) end
+for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE" }) do pcall(f.RegisterEvent, f, e) end

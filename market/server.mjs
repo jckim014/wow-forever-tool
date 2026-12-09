@@ -446,7 +446,8 @@ const api = {
       let r = null;
       try {
         r = updateLedger({ wtfAccountDir: wtfAccounts, ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
-          itemsFile: path.join(dataRoot, 'items.json') });
+          itemsFile: path.join(dataRoot, 'items.json'), recipeChangesFile: path.join(dataRoot, 'recipe-changes.jsonl'),
+          recipeGameFile: path.join(dataRoot, 'recipe-game.json') }); // the recipe check's records too (RecipeCheck.lua)
         copied = r.added;
       } catch (e) { copyError = e.message; }
       if (r) {

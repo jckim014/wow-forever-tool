@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { formatMoney, formatQty, QUALITY_NAMES, sourceLabel } from '../format'
-import { recipeDetail, type ExitDetail, type GameData, type ModelResult, type Money, type RecipeRow } from '../model'
+import { recipeDetail, type ExitDetail, type GameData, type ModelResult, type Money, type Recipe, type RecipeRow } from '../model'
 import type { LineSource } from '../model/detail'
 import type { SalesData } from '../apiprices/read'
 
@@ -49,6 +49,25 @@ function How({ e, cut }: { e: ExitDetail; cut: number }) {
 }
 
 const FACTION: Record<number, string> = { 111: 'Alliance', 114: 'Horde' }
+
+/** A recipe the game has differently from Wowhead (gamerecipes/apply.ts): when it was seen, and Wowhead's version. */
+function FromGameNote({ r, items }: { r: Recipe; items: GameData['items'] }) {
+  const w = r.fromGame!.wowhead
+  const name = (id: number) => items[String(id)]?.name ?? `Item ${id}`
+  const parts: string[] = []
+  for (const x of w.reagents) {
+    const now = r.reagents.find((y) => y.item === x.item)
+    if (!now) parts.push(`${name(x.item)} ${x.qty}`)
+    else if (now.qty !== x.qty) parts.push(`${name(x.item)} ${x.qty}`)
+  }
+  for (const y of r.reagents) if (!w.reagents.some((x) => x.item === y.item)) parts.push(`no ${name(y.item)}`)
+  if (w.qtyMin !== r.qtyMin || w.qtyMax !== r.qtyMax) parts.push(`makes ${(w.qtyMin + w.qtyMax) / 2}`)
+  if (w.product !== r.product) parts.push(`makes ${name(w.product)}`)
+  const seen = new Date(r.fromGame!.seen * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return <span title="BavvbScan's recipe check found the game asking for something other than Wowhead's page; the game's version is used.">
+    from the game, seen {seen} <span className="muted">(Wowhead: {parts.join(', ') || 'same'})</span>
+  </span>
+}
 
 /** Opens the item in Forever Market (the local app on Josh's PC): the forever-market:// link starts it if needed. */
 function MarketLink({ item }: { item: number }) {
@@ -119,6 +138,7 @@ export function RecipeCard({ row, result, game, sales, onUseChains, inShopping, 
           <dt>AH price</dt><dd>{row.ahPrice === null ? <span className="na">none</span> : <>{exact(row.ahPrice)} each ({sourceLabel(row.ahSource)})</>}</dd>
           {row.recipe.product != null && <><dt>Sold / day</dt><dd><SoldPerDay item={row.recipe.product} sales={sales} house={result.settings.apiHouse} /></dd></>}
           <dt>Reagents sell to vendor for</dt><dd>{exact(row.reagentsVendorValue)}{row.reagentsWithoutSell ? ` (${row.reagentsWithoutSell} without a sell price)` : ''}</dd>
+          {row.recipe.fromGame && <><dt>Reagents</dt><dd><FromGameNote r={row.recipe} items={game.items} /></dd></>}
           <dt>Recipe ID</dt><dd>{row.recipe.id}</dd>
         </dl>
       </section>

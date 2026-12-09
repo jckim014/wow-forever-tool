@@ -77,6 +77,16 @@ export function LevelingView({ game, result: live, sales, edits, update }: {
     setOpen(new Set())
     try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* per-browser convenience only */ }
   }
+  // recipes the game has differently (game.recipes with fromGame, gamerecipes/apply.ts) level with the game's reagents
+  const lvRecipes = useMemo(() => {
+    if (!data) return null
+    const changed = new Map(game.recipes.filter((r) => r.fromGame).map((r) => [r.id, r]))
+    if (!changed.size) return data.recipes
+    return data.recipes.map((r) => {
+      const g = changed.get(r.id)
+      return g ? { ...r, reagents: g.reagents, product: g.product, qtyMin: g.qtyMin, qtyMax: g.qtyMax } : r
+    })
+  }, [data, game])
   const item = (id: number) => game.items[id] ?? data?.items[id]
   const name = (id: number) => item(id)?.name ?? `Item ${id}`
 
@@ -88,14 +98,14 @@ export function LevelingView({ game, result: live, sales, edits, update }: {
   const extraKey = [...lvEdits.recipes].sort((a, b) => a - b).join(',')
   const inpKey = `${inp.profession}|${inp.from}|${inp.to}|${inp.perCraftSilver}|${bonusPts}|${extraKey}`
   const fresh: Plan | null = useMemo(() => {
-    if (!data || inp.to <= inp.from) return null
+    if (!data || !lvRecipes || inp.to <= inp.from) return null
     return plan({
-      profession: inp.profession, from: inp.from, to: inp.to, recipes: data.recipes, price: live.prices,
+      profession: inp.profession, from: inp.from, to: inp.to, recipes: lvRecipes, price: live.prices,
       intermediates: live.intermediates, item: (id) => game.items[id] ?? data.items[id],
       cooldownCrafts: config.cooldownCrafts, perCraft: Math.round(inp.perCraftSilver * 100),
       extra: new Set(extraKey ? extraKey.split(',').map(Number) : []), bonus: bonusPts / 100,
     })
-  }, [data, live, game, inp, extraKey, bonusPts])
+  }, [data, lvRecipes, live, game, inp, extraKey, bonusPts])
   const setLeveling = (fn: (l: Edits['leveling']) => Edits['leveling']) => {
     setOpen(new Set())
     update((cur) => ({ ...cur, leveling: fn(cur.leveling) }))
