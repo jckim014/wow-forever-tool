@@ -413,7 +413,17 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-08, last, day before raid launch): talk only. Recorded Josh's gut reads in
+**Where we left off** (2026-12-08 night, last): **recipe check + auto-update** (50883a4, 5f1749f, pushed; BavvbScan
+2.9 in the WoW folder). Josh: Forever pushes silent hotfixes often. Each profession window open compares the app's
+recipes with the game (GetRecipeSchematic); a new difference = full-screen red notice + raid warning until OK (Josh:
+"can't miss"; window open only, no re-checks while open). The game's version is used at once in /bsf, recorded, merged
+by the sync/Crafting Refresh into F:\ForeverAuctionData\recipe-game.json, and used by the app in place of Wowhead's
+(Model section). First run: 35 Leatherworking set recipes need less of one reagent than the 11-15 Wowhead pages; the
+loop closed in game the same night ("now match"). Checked so far: Leatherworking (Simone's account), Alchemy (other
+account); other professions get checked when first opened. Also explained: BSCost differs per character by design
+(Dawn Armor: John holds 2 = their craft cost; Simone holds 0 = today's cost to make one). Details: docs/bavvbscan.md.
+
+Before that (2026-12-08, day before raid launch): talk only. Recorded Josh's gut reads in
 data/private/investment-calls.md (Revisions, 12-08, with house-111 prices as baseline): raid-recipe materials (Heavy
 Thorium, Death Lotus, Marefoil, Demonsage) spike once the raid recipes are accessible; a temporary panic-sell dip at
 launch if the recipes are rep-gated, recovering within the week; herbs now "fairly" valued (inflation from here, maybe a

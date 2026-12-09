@@ -512,3 +512,13 @@ are normal background Node processes; don't stop them).
   recovery within the week; herbs "fairly" valued (inflation from here); decision to slow investing and hold gold.
   Baseline prices from market.db (house 111, 12-08 22:23 UTC). Raised once: "fairly valued" vs his 12-04 herb good
   prices; Josh: don't worry about it for now.
+
+2026-12-08 night (recipe check + auto-update; 50883a4, 5f1749f, pushed): Josh asked whether the addon could read
+  recipes from the game and keep itself up to date. In-game tests: C_TradeSkillUI.GetRecipeSchematic exists on Forever;
+  the window lists 593 Tailoring recipes (74 learned) vs 417 in the app (client data includes non-Forever recipes, so
+  Wowhead stays the source for which recipes exist). Built in two steps with his yes each time: BavvbScan 2.8 recipe
+  check (window open only, Josh's choice; full-screen red notice he "can't miss"; /bsf marker; /bsf mismatches; log to
+  F:\ForeverAuctionData\recipe-changes.jsonl), then 2.9 auto-update (/bsf patched in memory, records -> recipe-game.json
+  via sync/Crafting Refresh -> app uses the game's recipes, Model section updated). First run: 35 Leatherworking set
+  recipes (Skycaller's, Stalker's, Stormrider's, Totemic, Warden's) need less of one reagent than the 11-15 pages; loop
+  closed in game the same night. Also: Dawn Armor BSCost differing per character is by design (held units differ).
