@@ -522,3 +522,6 @@ are normal background Node processes; don't stop them).
   via sync/Crafting Refresh -> app uses the game's recipes, Model section updated). First run: 35 Leatherworking set
   recipes (Skycaller's, Stalker's, Stormrider's, Totemic, Warden's) need less of one reagent than the 11-15 pages; loop
   closed in game the same night. Also: Dawn Armor BSCost differing per character is by design (held units differ).
+
+2026-12-10 (talk only): after raid launch Josh debriefed outcomes (moonshots failed, safe bets paid; end-game
+  patterns moved into the new raids as random drops). Processing talk, no figures; no code or data changes.

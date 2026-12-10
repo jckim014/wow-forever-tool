@@ -413,7 +413,12 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-08 night, last): **recipe check + auto-update** (50883a4, 5f1749f, pushed; BavvbScan
+**Where we left off** (2026-12-10, last): talk only, no code or data changes. After raid launch Josh judged his
+moonshot bets failed (safe ones paid); the end-game patterns he expected moved into the new raids as random drops.
+He was discouraged and wanted to process it, not see figures (memory). Don't raise investment scoring, warning
+checks or the price-gap rerun until he brings goldmaking back up himself.
+
+Before that (2026-12-08 night): **recipe check + auto-update** (50883a4, 5f1749f, pushed; BavvbScan
 2.9 in the WoW folder). Josh: Forever pushes silent hotfixes often. Each profession window open compares the app's
 recipes with the game (GetRecipeSchematic); a new difference = full-screen red notice + raid warning until OK (Josh:
 "can't miss"; window open only, no re-checks while open). The game's version is used at once in /bsf, recorded, merged
