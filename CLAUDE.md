@@ -413,10 +413,16 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-10, last): talk only, no code or data changes. After raid launch Josh judged his
-moonshot bets failed (safe ones paid); the end-game patterns he expected moved into the new raids as random drops.
-He was discouraged and wanted to process it, not see figures (memory). Don't raise investment scoring, warning
-checks or the price-gap rerun until he brings goldmaking back up himself.
+**Where we left off** (2026-12-10 evening, last): talk only, no code or data changes. Reversal of the earlier
+debrief: the flask recipes turned out to be open to everyone, and Josh is the main crafter posting flasks, with
+nobody undercutting him. He was happy and a little guilty: about his outburst earlier that day, and about not
+deserving the luck. Then economics: derived demand, Ricardian rent and fixed proportions (when one reagent gets
+cheaper, the limited reagent absorbs the gap and the product price holds); Marshall's scissors (cost sets price only
+when supply can grow); "limited input" depends on the side (holder vs crafter). Still let him bring up investment
+scoring, warning checks and the gaps rerun himself.
+
+Earlier 2026-12-10: talk only. After raid launch Josh judged his moonshot bets failed (safe ones paid); the end-game
+patterns moved into the new raids as random drops. He was discouraged (memory; now superseded by the flask news).
 
 Before that (2026-12-08 night): **recipe check + auto-update** (50883a4, 5f1749f, pushed; BavvbScan
 2.9 in the WoW folder). Josh: Forever pushes silent hotfixes often. Each profession window open compares the app's

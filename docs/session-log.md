@@ -525,3 +525,10 @@ are normal background Node processes; don't stop them).
 
 2026-12-10 (talk only): after raid launch Josh debriefed outcomes (moonshots failed, safe bets paid; end-game
   patterns moved into the new raids as random drops). Processing talk, no figures; no code or data changes.
+
+2026-12-10 evening (talk only): the flask recipes Josh had been upset about are open to everyone, and he is the main
+  crafter posting flasks, uncontested. He talked through feeling happy plus guilty (about the earlier outburst and
+  about undeserved luck). Then an economics explainer: derived demand (Marshall), economic rent (Ricardo), fixed
+  proportions: a cheaper reagent's saving moves to the limited reagent while the product price holds; cost sets the
+  price only when supply can grow (Marshall's scissors). Established ideas, with assumptions (crafters compete,
+  no substitutes, prices adjust quickly). No code or data changes.
