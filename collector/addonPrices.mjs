@@ -11,6 +11,10 @@
 // Since 2026-12-05 each faction also carries `range = { [id] = "low:high" }`: the 14-day low and high (10th and 90th
 // percentile of the hourly cheapest 15% over 14 days; items with fewer than 48 hourly prices left out), for the TSM
 // price sources BSLow / BSHigh (PriceSource.lua; Josh wants the figures in TSM's tooltip).
+// Since 2026-12-11 each faction also carries `hours = "t1,t2,..."` (the house's snapshot times over the last 7 days) and
+// `hourly = { [id] = "c1,c2,,c4" }`: each reagent's cheapest 15% at those times (blank = none; a price is carried
+// forward up to 3 hours), for the reagents of the recipes in Favorites.lua only. The crafting window works out each
+// recipe's 7-day average and low crafting cost from it (FavCore.costHistory; Josh: craft ahead when it is cheap now).
 import fs from 'node:fs';
 import path from 'node:path';
 import { salesDoc } from './salesFile.mjs';
@@ -48,6 +52,12 @@ export function addonPricesLua(houses, now = Date.now()) {
     if (h.range) {
       out.push('  }, range = {');
       for (const [item, [lo, hi]] of Object.entries(h.range).sort((a, b) => a[0] - b[0])) out.push(`    [${item}] = "${Math.round(lo)}:${Math.round(hi)}",`);
+    }
+    if (h.hourly) {
+      out.push(`  }, hours = "${h.hourly.times.join(',')}", hourly = {`);
+      for (const [item, vals] of Object.entries(h.hourly.items).sort((a, b) => a[0] - b[0])) {
+        out.push(`    [${item}] = "${vals.map((c) => (c == null ? '' : String(Math.round(c)))).join(',')}",`);
+      }
     }
     out.push('  } },');
   }
@@ -109,8 +119,39 @@ export function rangePrices(db, house, t) {
   return out;
 }
 
+export const HOURLY_DAYS = 7, HOURLY_CARRY_HOURS = 3;
+
+/** The house's hourly cheapest15 (> 0) for `items` over the `HOURLY_DAYS` up to `t`, aligned to the house's snapshot
+ * times; a missing price takes the last one up to HOURLY_CARRY_HOURS earlier, else null. -> { times, items: { id: [..] } }
+ * (items with no price at all left out). */
+export function hourlyPrices(db, house, t, items) {
+  const from = t - HOURLY_DAYS * 86400;
+  const times = db.prepare('SELECT DISTINCT t FROM snapshot_houses WHERE house = ? AND t > ? AND t <= ? ORDER BY t').all(house, from, t).map((r) => r.t);
+  const q = db.prepare('SELECT t, cheapest15 c FROM prices WHERE item = ? AND house = ? AND t > ? AND t <= ? AND cheapest15 > 0');
+  const out = {};
+  for (const item of items) {
+    const at = new Map(q.all(item, house, from, t).map((r) => [r.t, r.c]));
+    if (!at.size) continue;
+    let last = null, lastT = null;
+    out[item] = times.map((tt) => {
+      if (at.has(tt)) { last = at.get(tt); lastT = tt; return last; }
+      return last != null && tt - lastT <= HOURLY_CARRY_HOURS * 3600 ? last : null;
+    });
+  }
+  return { times, items: out };
+}
+
+/** Pure: the reagent item IDs of every recipe in Favorites.lua's text (the shuffle app writes `reagents = { {id, qty}, ... }`). */
+export function favoriteReagents(text) {
+  const ids = new Set();
+  for (const m of text.matchAll(/reagents = \{((?:\s*\{\d+, [\d.]+\},)*)\s*\}/g)) {
+    for (const r of m[1].matchAll(/\{(\d+), [\d.]+\}/g)) ids.add(Number(r[1]));
+  }
+  return [...ids].sort((a, b) => a - b);
+}
+
 /** Newest snapshot's rows per faction from market.db (plus sold/day when a sales doc is given, and the 7-day price). */
-export function addonPricesFromDb(db, sales = null) {
+export function addonPricesFromDb(db, sales = null, reagents = null) {
   const sold = soldByFaction(sales);
   const houses = {};
   for (const [faction, house] of Object.entries(ADDON_HOUSES)) {
@@ -121,6 +162,9 @@ export function addonPricesFromDb(db, sales = null) {
     if (sold[faction]) houses[faction].sold = sold[faction];
     try { houses[faction].week = weekPrices(db, house, t); } catch { /* no week table: the window just shows no marks */ }
     try { houses[faction].range = rangePrices(db, house, t); } catch { /* no range: TSM's BSLow / BSHigh stay blank */ }
+    if (reagents?.length) {
+      try { houses[faction].hourly = hourlyPrices(db, house, t, reagents); } catch { /* no history: the hover just leaves it out */ }
+    }
   }
   return houses;
 }
@@ -132,7 +176,9 @@ export function writeAddonPrices(db, dir = ADDON_DIR, now = Date.now(), sales = 
   if (sales === undefined) {
     try { sales = salesDoc(db, now); } catch { sales = null; }
   }
-  const houses = addonPricesFromDb(db, sales);
+  let reagents = null;
+  try { reagents = favoriteReagents(fs.readFileSync(path.join(dir, 'Favorites.lua'), 'utf8')); } catch { /* no Favorites.lua yet */ }
+  const houses = addonPricesFromDb(db, sales, reagents);
   const file = path.join(dir, 'ApiPrices.lua');
   fs.writeFileSync(file + '.tmp', addonPricesLua(houses, now));
   fs.renameSync(file + '.tmp', file);

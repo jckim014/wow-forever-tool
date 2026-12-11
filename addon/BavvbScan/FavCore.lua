@@ -79,7 +79,6 @@ function C.priceBook(fav, scan, api, faction)
   local apiF = s.useApi and api and api[faction] or nil
   local scanTime = scanItems and scan.time or nil
   local apiNewer = apiF ~= nil and (scanTime == nil or apiF.t > scanTime)
-  local cache = {}
 
   local function fromScan(id)
     local str = scanItems and scanItems[id]
@@ -95,13 +94,24 @@ function C.priceBook(fav, scan, api, faction)
     return column(tonumber(a), tonumber(b), tonumber(c), s.column)
   end
 
-  local function price(id)
+  local price = C.priceRule(fav, function(id)
+    local sv, av = fromScan(id), fromApi(id)
+    if av and (apiNewer or not sv) then return av, "api" elseif sv then return sv, "scan" end
+  end)
+
+  return { price = price, scanTime = scanTime, apiTime = apiF and apiF.t or nil, faction = faction }
+end
+
+-- The app's price rule over any imported price: `imported(id)` -> copper, source (or nil). Returns price(id) as
+-- C.priceBook's (cached per item). Shared by priceBook and the cost history, so both use the same rule.
+function C.priceRule(fav, imported)
+  local s = fav.settings
+  local cache = {}
+  return function(id)
     local p = cache[id]
     if p then return p end
     local it = fav.items[id] or {}
-    local imp, impSrc
-    local sv, av = fromScan(id), fromApi(id)
-    if av and (apiNewer or not sv) then imp, impSrc = av, "api" elseif sv then imp, impSrc = sv, "scan" end
+    local imp, impSrc = imported(id)
     p = { imported = imp, importedSource = impSrc }
     if it.typed then p.reagent, p.reagentSource = it.typed, "custom"
     elseif it.vendor and s.useVendorBuy ~= false then p.reagent, p.reagentSource = it.vendor, "vendor"
@@ -111,8 +121,6 @@ function C.priceBook(fav, scan, api, faction)
     cache[id] = p
     return p
   end
-
-  return { price = price, scanTime = scanTime, apiTime = apiF and apiF.t or nil, faction = faction }
 end
 
 local function has(list, v)
@@ -125,9 +133,23 @@ end
 -- crafting were off for all of them, so costs, profits, the list and its max prices all use the buy price; such rows
 -- carry bought = true.
 function C.intermediates(fav, price, buyMade)
+  local out, resolve = C.lazyIntermediates(fav, price, buyMade)
+  for id in pairs(fav.inter) do resolve(id) end
+  return setmetatable(out, nil)
+end
+
+-- The same table, filled in only as it is read (out[id] resolves that intermediate and what it needs): for the cost
+-- history, which costs one recipe at a time. Returns out, resolve.
+function C.lazyIntermediates(fav, price, buyMade)
   local out = {}
-  local function resolve(id)
-    local r = out[id]
+  local resolve
+  setmetatable(out, { __index = function(_, id)
+    if fav.inter[id] == nil then return nil end
+    resolve(id)
+    return rawget(out, id)
+  end })
+  function resolve(id)
+    local r = rawget(out, id)
     if r then return r.best end
     local row = fav.inter[id]
     local rec = fav.recipes[row.recipe]
@@ -146,11 +168,10 @@ function C.intermediates(fav, price, buyMade)
     if craft == nil then best = buy elseif buy == nil then best = craft else best = math.min(buy, craft) end
     local source
     if best ~= nil then source = (craft ~= nil and (buy == nil or craft < buy)) and "Craft" or "Buy" end
-    out[id] = { buy = buy, craft = craft, best = best, source = source, bought = (buyMade and row.craft) or nil }
+    rawset(out, id, { buy = buy, craft = craft, best = best, source = source, bought = (buyMade and row.craft) or nil })
     return best
   end
-  for id in pairs(fav.inter) do resolve(id) end
-  return out
+  return out, resolve
 end
 
 -- What one unit would cost to craft, ignoring Allow crafting (display only; the app's potentialCraft).
@@ -311,6 +332,79 @@ function C.spike(row, week)
   local profit
   if row.ahValue and row.cheapest then profit = row.ahValue * week / row.ahPrice - row.cheapest end
   return { ratio = ratio, week = week, profit = profit }
+end
+
+-- ---------- 7-day crafting cost (Josh, 2026-12-11) ----------
+-- Is making a recipe cheap now compared with the past week (to craft ahead and stock up)? ApiPrices.lua's `hourly`
+-- table (written by the sync) has each reagent's hourly price (cheapest 15%) on the faction's house over 7 days:
+-- `hours = "t1,t2,..."` and `hourly = { [id] = "c1,c2,,c4" }` aligned to them (blank = no price; the sync carries a
+-- price forward up to 3 hours). The recipe's cost is worked out for every hour with the same rules as now (custom and
+-- vendor prices, buy or craft each intermediate, Use chains, the make/buy switch), only the imported price being that
+-- hour's; then avg = mean over the priced hours, low = their 10th percentile (Josh: not the single cheapest hour).
+C.HISTORY_MIN_HOURS = 24
+C.HISTORY_LOW = 0.1
+
+-- Parsed hourly data of a faction, cached on the faction table: { times = {..}, at = function(id) -> array or nil }.
+function C.hourlyData(api, faction)
+  local f = api and api[faction]
+  if not (f and f.hours and f.hourly) then return nil end
+  if f._hd then return f._hd end
+  local times = {}
+  for x in string.gmatch(f.hours, "[^,]+") do times[#times + 1] = tonumber(x) end
+  local parsed = {}
+  local function at(id)
+    local a = parsed[id]
+    if a ~= nil then return a or nil end
+    local str = f.hourly[id]
+    if not str then parsed[id] = false; return nil end
+    a = {}
+    local i = 0
+    for x in string.gmatch(str .. ",", "([^,]*),") do
+      i = i + 1
+      local v = tonumber(x)
+      if v and v > 0 then a[i] = v end
+    end
+    parsed[id] = a
+    return a
+  end
+  f._hd = { times = times, at = at }
+  return f._hd
+end
+
+-- Percentile of a sorted array, linear between neighbours (as the sync's percentile()).
+local function percentile(v, p)
+  local x = (#v - 1) * p
+  local i = math.floor(x)
+  local fr = x - i
+  if i + 2 <= #v then return v[i + 1] + fr * (v[i + 2] - v[i + 1]) end
+  return v[i + 1]
+end
+
+-- One recipe's cost per craft over the hours: { avg, low, hours = priced hours, of = hours in the data } or nil when
+-- the file has no hourly table. avg / low are nil with fewer than HISTORY_MIN_HOURS priced hours.
+function C.costHistory(fav, api, faction, rid, buyMade)
+  local hd = C.hourlyData(api, faction)
+  if not hd or not fav.recipes[rid] then return nil end
+  local costs = {}
+  for h = 1, #hd.times do
+    local price = C.priceRule(fav, function(id)
+      local a = hd.at(id)
+      local v = a and a[h]
+      if v then return v, "api" end
+    end)
+    local inter = C.lazyIntermediates(fav, price, buyMade)
+    local c = C.recipe(fav, price, inter, rid).cheapest
+    if c then costs[#costs + 1] = c end
+  end
+  local out = { hours = #costs, of = #hd.times }
+  if #costs >= C.HISTORY_MIN_HOURS then
+    local sum = 0
+    for _, c in ipairs(costs) do sum = sum + c end
+    out.avg = sum / #costs
+    table.sort(costs)
+    out.low = percentile(costs, C.HISTORY_LOW)
+  end
+  return out
 end
 
 -- How many crafts of a recipe the reagents in hand allow: `have(item)` -> units held. Crafted reagents count only as

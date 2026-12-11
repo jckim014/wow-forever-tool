@@ -197,6 +197,59 @@ describe('FavCore.lua gives the app\'s numbers', () => {
   })
 })
 
+// ---------- the 7-day crafting cost (FavCore.costHistory, Josh 2026-12-11) ----------
+describe('FavCore.costHistory: 7-day average and low cost per craft from the hourly table', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12, 13] }] } }
+  const favLuaOf = (e: Edits) => {
+    const result = compute(game, config, e, null)
+    return exportLua(buildExport(game, result, e, e.deTable ?? config.deTable), 0)
+  }
+  const rep = (v: number | '', n: number) => Array(n).fill(v).join(',')
+  const hoursLua = (n: number) => `"${Array.from({ length: n }, (_, i) => 1000 + i * 3600).join(',')}"`
+
+  it('every hour priced as now: average and low equal today\'s cost, intermediates and the make/buy switch included', () => {
+    const api = `BavvbScanApi = { Alliance = { house = 111, t = 1000, items = { [3] = "80:90:85", [2] = "1:1:240", [8] = "300:310:305", [1] = "1:2:3" },
+      hours = ${hoursLua(30)}, hourly = { [3] = "${rep(85, 30)}", [2] = "${rep(240, 30)}", [8] = "${rep(305, 30)}", [1] = "${rep(3, 30)}" } } }`
+    for (const e of [edits, { ...edits, allowCrafting: { 2: false } }, { ...edits, useChainsNo: [10] }, { ...edits, typedPrices: { 8: 77 } }]) {
+      for (const buyMade of [false, true]) {
+        const out = runLua([CORE, favLuaOf(e), api], `
+          local fav = BavvbScanFavorites
+          local book = BavvbScanFavCore.priceBook(fav, nil, BavvbScanApi, "Alliance")
+          local inter = BavvbScanFavCore.intermediates(fav, book.price, ${buyMade})
+          local o = {}
+          for _, rid in ipairs({10, 12, 13}) do
+            local h = BavvbScanFavCore.costHistory(fav, BavvbScanApi, "Alliance", rid, ${buyMade})
+            o[#o + 1] = { now = BavvbScanFavCore.recipe(fav, book.price, inter, rid).cheapest, avg = h.avg, low = h.low, hours = h.hours, of = h.of }
+          end
+          return o`) as { now: number; avg: number; low: number; hours: number; of: number }[]
+        for (const r of out) {
+          expect(r.now).toBeGreaterThan(0)
+          expect(r.avg).toBeCloseTo(r.now, 6)
+          expect(r.low).toBeCloseTo(r.now, 6)
+          expect([r.hours, r.of]).toEqual([30, 30])
+        }
+      }
+    }
+  })
+
+  it('average over the priced hours, low = their 10th percentile; hours without a price left out; under 24 priced hours no figures', () => {
+    // Potion: 2 Herb per craft. Herb 10, 20, ... 300 over 30 hours, then one hour without a price.
+    const herb = Array.from({ length: 30 }, (_, i) => (i + 1) * 10).join(',') + ','
+    const api = (n: number, list: string) => `BavvbScanApi = { Alliance = { house = 111, t = 1000, items = {}, hours = ${hoursLua(n)}, hourly = { [8] = "${list}" } } }`
+    const run = (a: string) => runLua([CORE, favLuaOf(edits), a], `
+      local h = BavvbScanFavCore.costHistory(BavvbScanFavorites, BavvbScanApi, "Alliance", 13, false)
+      return h and { avg = h.avg, low = h.low, hours = h.hours, of = h.of } or { none = true }`)
+    const full = run(api(31, herb))
+    expect(full.hours).toBe(30)
+    expect(full.of).toBe(31)
+    expect(full.avg).toBeCloseTo(2 * 155, 6) // mean of 10..300 = 155, x2 Herb
+    expect(full.low).toBeCloseTo(2 * 39, 6) // 10th percentile of 10..300: (30 - 1) x 0.1 = 2.9 -> 30 + 0.9 x 10
+    const thin = run(api(23, rep(50, 23)))
+    expect(thin).toEqual({ hours: 23, of: 23 })
+    expect(run('BavvbScanApi = { Alliance = { house = 111, t = 1000, items = {} } }')).toEqual({ none: true })
+  })
+})
+
 // ---------- Josh's real files ----------
 const WTF = 'F:/World of Warcraft/_forever_'
 const realFiles = {
@@ -513,6 +566,26 @@ describe('CraftPanel.lua runs', () => {
     expect(out.column).toEqual({ item: ['TOPLEFT', 'BOTTOMLEFT', 216, 804], bd: ['TOPLEFT', 'item', 'BOTTOMLEFT', 0, -4] })
     // screen 700: side by side, top at the taller one's height (500)
     expect(out.side).toEqual({ item: ['TOPLEFT', 'BOTTOMLEFT', 216, 500], bd: ['TOPLEFT', 'item', 'TOPRIGHT', 4, 0] })
+  })
+
+  it('hover a recipe: 7-day average and low cost under Cost when the hourly file has a history; nothing without it', () => {
+    const n = 30
+    const hours = Array.from({ length: n }, (_, i) => 1000 + i * 3600).join(',')
+    const rep = (v: number) => Array(n).fill(v).join(',')
+    const withHistory = apiLua.replace(/ \} \}$/, `, hours = "${hours}", hourly = { [3] = "${rep(85)}", [8] = "${rep(305)}", [1] = "${rep(3)}" } } }`)
+    expect(withHistory).toContain('hourly')
+    const tipOf = (api: string) => runLua(load.map((x) => (x === apiLua ? api : x)), `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local tip = BAVVB_ROW("Bag").spec.tip()
+      local out = {}
+      for _, l in ipairs(tip) do out[#out + 1] = type(l) == "table" and (BAVVB_PLAIN(l[1]) .. " = " .. BAVVB_PLAIN(l[2])) or BAVVB_PLAIN(l) end
+      return { text = table.concat(out, "\\n") }`).text as string
+    const tip = tipOf(withHistory)
+    expect(tip).toMatch(/\nCost = [^\n]+\n7-day average  \(now (\d+% (below|above)|about the same)\) = [^\n]+\n7-day low  \(1 hour in 10 was cheaper\) = /)
+    expect(tipOf(apiLua)).not.toMatch(/7-day/)
   })
 
   it('(n) after a product\'s name: TSM\'s totals (bags, bank, mail, AH, alts), else bags + bank; nothing when none', () => {

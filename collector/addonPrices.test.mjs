@@ -74,3 +74,34 @@ test('addonPricesLua: the 14-day range in its own table after week, "low:high" i
   }, 1000);
   assert.match(lua, /\[2589\] = 9,\n  \}, range = \{\n    \[2589\] = "5:9",\n    \[13444\] = "100:251",\n  \} \},/);
 });
+
+test('hourlyPrices: cheapest15 per snapshot time over 7 days, carried forward up to 3 hours, items without any price left out', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { hourlyPrices } = await import('./addonPrices.mjs');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE snapshot_houses (t INTEGER, house INTEGER); CREATE TABLE prices (item INTEGER, house INTEGER, t INTEGER, lowest INTEGER, median INTEGER, cheapest15 REAL)');
+  const now = 100 * 86400, H = 3600;
+  const times = [now - 8 * 86400, now - 6 * H, now - 5 * H, now - 4 * H, now - 3 * H, now - 2 * H, now - H, now];
+  for (const t of times) db.prepare('INSERT INTO snapshot_houses VALUES (?, 111)').run(t);
+  db.prepare('INSERT INTO snapshot_houses VALUES (?, 114)').run(now - 30 * 60);
+  const add = (item, t, c, house = 111) => db.prepare('INSERT INTO prices VALUES (?, ?, ?, 0, 0, ?)').run(item, house, t, c);
+  add(5, now - 8 * 86400, 1); // older than 7 days
+  add(5, now - 6 * H, 100); add(5, now - 5 * H, 0); // 0 = no price
+  add(5, now, 140.6);
+  add(6, now - 2 * H, 7, 114); // other house only
+  const h = hourlyPrices(db, 111, now, [5, 6]);
+  assert.deepEqual(h.times, times.slice(1));
+  // 100 carried 3 hours (to now - 3 h), then blank until now
+  assert.deepEqual(h.items, { 5: [100, 100, 100, 100, null, null, 140.6] });
+});
+
+test('addonPricesLua: hours and hourly after range, blanks kept blank, whole copper', () => {
+  const lua = addonPricesLua({ Alliance: { house: 111, t: 9, rows: [], hourly: { times: [7, 8, 9], items: { 5: [100, null, 140.6] } } } }, 0);
+  assert.match(lua, /\}, hours = "7,8,9", hourly = \{\n {4}\[5\] = "100,,141",\n {2}\} \},/);
+});
+
+test('favoriteReagents: the reagent IDs of every recipe in Favorites.lua, once each', async () => {
+  const { favoriteReagents } = await import('./addonPrices.mjs');
+  const text = `recipes = {\n    [1] = {\n      reagents = {\n        {2318, 2},\n        {2320, 1},\n      },\n    },\n    [2] = {\n      reagents = {\n        {2318, 1},\n      },\n    },\n  },\n  bands = { results = { {20725, 1, 1} } }`;
+  assert.deepEqual(favoriteReagents(text), [2318, 2320]);
+});

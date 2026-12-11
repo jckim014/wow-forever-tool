@@ -1042,6 +1042,13 @@ function prices(fav)
     if not r then r = Core.recipe(fav, res.book.price, res.inter, rid); res.rows[rid] = r end
     return r
   end
+  -- the 7-day cost history of a recipe (FavCore.costHistory), worked out on its first hover and kept with the rest
+  res.hist = {}
+  res.history = function(rid)
+    local h = res.hist[rid]
+    if h == nil then h = Core.costHistory(fav, BavvbScanApi, faction, rid, BavvbScanShop().buyMade) or false; res.hist[rid] = h end
+    return h or nil
+  end
   cache.key, cache.res = key, res
   return res
 end
@@ -1076,6 +1083,26 @@ local function apiTip(book)
   return "° Hourly API price (" .. (t or "?") .. "): not in your /bscan" .. (book.scanTime and "" or " (no scan on this faction yet)") .. "."
 end
 
+-- Under Cost: the recipe's 7-day average and low cost (Josh, 2026-12-11: craft ahead when making it is cheap now).
+-- Cost now stays this window's own (your /bscan, API filling gaps); the history is the hourly API data.
+local function historyLines(t, r)
+  local fav = BavvbScanFavorites
+  local h = fav and fav.recipes and fav.recipes[r.id] and prices(fav).history(r.id)
+  if not h then return end
+  if not h.avg then
+    t[#t + 1] = color(GREY, "7-day cost: not enough hourly prices yet (" .. h.hours .. " of " .. h.of .. " hours priced)")
+    return
+  end
+  local vs = ""
+  if r.cheapest and h.avg > 0 then
+    local pct = math.floor(math.abs(r.cheapest / h.avg - 1) * 100 + 0.5)
+    if pct == 0 then vs = "  (now about the same)"
+    else vs = "  (now " .. pct .. "% " .. (r.cheapest < h.avg and "below" or "above") .. ")" end
+  end
+  t[#t + 1] = { "7-day average" .. color(GREY, vs), money(h.avg) }
+  t[#t + 1] = { "7-day low" .. color(GREY, "  (1 hour in 10 was cheaper)"), money(h.low) }
+end
+
 -- The hover on a recipe: each reagent (each and total), the cost, every exit (the one used marked), sold/day.
 local function recipeTip(r, used, book, knownNow)
   local t = { r.name .. (r.made ~= 1 and color(GREY, "  (makes " .. qtyText(r.made) .. ")") or "") }
@@ -1093,6 +1120,7 @@ local function recipeTip(r, used, book, knownNow)
     end
   end
   t[#t + 1] = { color(GOLD, "Cost"), money(r.cheapest) }
+  historyLines(t, r)
   -- only the exit in use (Josh, 2026-12-06), labelled Profit to line up with Cost; the others are on the Exit cell
   if used then
     local at = exitShort(used.name)
