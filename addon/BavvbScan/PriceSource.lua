@@ -63,20 +63,50 @@ local function current(id, scan, api)
   return false
 end
 
--- units held, from TSM (bags, bank, mail and AH on every character it knows); without TSM, this character's bags and bank
-local function held(id)
+-- units held on this account, from TSM (bags, bank, mail and AH on every character it knows); without TSM, this
+-- character's bags and bank
+-- nil when TSM is there but doesn't answer (2026-12-12: at a logout it failed and the bags-only fallback below made
+-- every item in the mail read 0, which emptied them from the other client's pool); the game's own count only without TSM
+-- TSM counts the character you are on as having no mail until its mailbox has been opened in this session (its mail
+-- scanner starts empty; other characters' mail comes from its saved data). Until then the last look at this
+-- character's mailbox (MailStock.lua, saved) is added (Josh, 2026-12-12: mail counts once he has looked at it; a
+-- /reload made Simone's 22 mail items vanish from the pool).
+local mailOpened = false
+local function tsmCount(id)
   if TSM_API and TSM_API.GetPlayerTotals then
     local ok, a, b, c, d = pcall(TSM_API.GetPlayerTotals, "i:" .. id)
-    if ok then return (a or 0) + (b or 0) + (c or 0) + (d or 0) end
+    if not ok then return nil end
+    local n = (a or 0) + (b or 0) + (c or 0) + (d or 0)
+    if not mailOpened and BavvbScanMailHeld then n = n + ((BavvbScanMailHeld(id)) or 0) end
+    return n
   end
   local n
   if C_Item and C_Item.GetItemCount then n = C_Item.GetItemCount(id, true) elseif GetItemCount then n = GetItemCount(id, true) end
   return n or 0
 end
+-- TSM takes about 1.3 ms per item (measured 2026-12-12), and TSM asks for BSCost item by item: each count is kept
+-- until stock may have changed (the events below; emptied again a second later, after TSM has counted)
+local heldCache = {}
+local function ownHeld(id)
+  local c = heldCache[id]
+  if c == nil then c = tsmCount(id); heldCache[id] = c end
+  return c or 0
+end
+local function freshHeld(id)
+  local c = tsmCount(id)
+  heldCache[id] = c
+  return c
+end
+local function forgetHeld()
+  heldCache = {}
+  if C_Timer and C_Timer.After then C_Timer.After(1, function() heldCache = {} end) end
+end
 
 -- this account's crafts plus the other accounts' from SharedCrafts.lua (BavvbScanSharedCrafts, written by the PC) and
 -- from the other client live (CraftSync.lua), merged once per change of any (TSM asks for BSCost often)
 local merged, mergedKey = nil, nil
+local byItem = {} -- product -> its craft records, oldest first (2026-12-12: TSM asks for BSCost item by item, e.g. a whole
+                  -- AH search; scanning every craft for each was slow)
 local function craftRecords()
   local book = BavvbScanDB and BavvbScanDB.book
   local own = (book and book.records) or {}
@@ -86,16 +116,31 @@ local function craftRecords()
     .. "|" .. tostring(BavvbScanSyncVersion) -- CraftSync.lua: bumped when the other account's client sends a craft
   if key ~= mergedKey then
     merged, mergedKey = BavvbScanBookCore.mergeCrafts(own, shared, BavvbScanSyncCrafts and BavvbScanSyncCrafts() or nil), key
+    byItem = {}
+    for _, r in ipairs(merged) do
+      if r.product then
+        local l = byItem[r.product]
+        if not l then l = {}; byItem[r.product] = l end
+        l[#l + 1] = r
+      end
+    end
   end
   return merged
 end
 
--- for Book.lua: a craft's reagents held when it starts
+-- the common pool (Josh, 2026-12-11): this account's units plus the other account's (CraftSync.lua: live while its
+-- client is online, else the last known)
+local function held(id)
+  return ownHeld(id) + (BavvbScanPartnerStock and BavvbScanPartnerStock(id) or 0)
+end
+-- for Book.lua (a craft's reagents held when it starts), CraftPanel.lua ("(n)") and CraftSync.lua (this account's stock)
 BavvbScanHeld = held
+BavvbScanOwnHeld = freshHeld -- CraftSync.lua asks only about items that changed, or a few at a time
 
 local function heldCost(id, field)
   local nowEach = BavvbScanCostEachNow and BavvbScanCostEachNow(id) or nil
-  local v = BavvbScanBookCore.heldCost(craftRecords(), id, faction(), held(id), nowEach, field)
+  craftRecords()
+  local v = BavvbScanBookCore.heldCost(byItem[id] or {}, id, faction(), held(id), nowEach, field)
   return v and math.floor(v + 0.5) or nil
 end
 
@@ -155,7 +200,14 @@ for _, e in ipairs({ "BAG_UPDATE_DELAYED", "MAIL_INBOX_UPDATE", "AUCTION_HOUSE_A
   "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "CHAT_MSG_SYSTEM" }) do
   pcall(cf.RegisterEvent, cf, e)
 end
-cf:SetScript("OnEvent", function() BavvbScanCostChanged() end)
+cf:SetScript("OnEvent", function(_, event, arg)
+  if event == "MAIL_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and Enum and Enum.PlayerInteractionType
+    and arg == Enum.PlayerInteractionType.MailInfo) then
+    mailOpened = true -- TSM's scanner now has this character's mail
+  end
+  forgetHeld(); BavvbScanCostChanged()
+end)
+for _, e in ipairs({ "MAIL_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" }) do pcall(cf.RegisterEvent, cf, e) end
 
 -- the login check for the TSM patch
 local f = CreateFrame("Frame")

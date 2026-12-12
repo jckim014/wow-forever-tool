@@ -244,6 +244,16 @@ function BavvbScanLots(id, faction)
   end
   local book = BavvbScanDB and BavvbScanDB.book and BavvbScanDB.book.records
   local sales = BavvbScanDB and BavvbScanDB.sales and BavvbScanDB.sales.records
+  -- the common pool: the other account's crafts and purchases received live (CraftSync.lua)
+  if BavvbScanSyncRecords then
+    local rb, rs = BavvbScanSyncRecords()
+    local b2, s2 = {}, {}
+    for _, r in ipairs(book or {}) do b2[#b2 + 1] = r end
+    for _, r in ipairs(rb or {}) do b2[#b2 + 1] = r end
+    for _, r in ipairs(sales or {}) do s2[#s2 + 1] = r end
+    for _, r in ipairs(rs or {}) do s2[#s2 + 1] = r end
+    book, sales = b2, s2
+  end
   for _, l in ipairs(Core.ownLots(book, sales, id, faction, file and file.upTo)) do lots[#lots + 1] = l end
   return lots
 end
@@ -382,7 +392,8 @@ local function settleBuys(force)
   for id, b in pairs(buys) do
     local got = count(id) - b.base
     if got > 0 then
-      add({ kind = "vendor", itemID = id, item = nameOf(id), count = got, unit = b.unit, price = math.floor(got * b.unit + 0.5) })
+      local rec = add({ kind = "vendor", itemID = id, item = nameOf(id), count = got, unit = b.unit, price = math.floor(got * b.unit + 0.5) })
+      if BavvbScanPurchasesRecorded then pcall(BavvbScanPurchasesRecorded, { rec }) end -- the common pool (CraftSync.lua)
       b.base = count(id)
     end
     if force or now() - b.at > BAG_WAIT then buys[id] = nil end

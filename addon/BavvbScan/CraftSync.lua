@@ -1,47 +1,76 @@
--- BavvbScan craft sync (2.12, Josh 2026-12-11): his two accounts are logged in at the same time (crafts on one,
--- posts from the other), so each client whispers its crafts (paid and market cost) to the other at once, and BSCost
--- there counts them without a /reload or the PC's hourly SharedCrafts.lua. Information only: Blizzard's addon-message
--- whisper between his own characters (C_ChatInfo.SendAddonMessage), as TSM's account sync and DBM use; never acts in
--- the game.
--- How (agreed with Josh): no friends list (own characters can't be added), no guild (he changes guilds), nothing
--- hidden from chat (his choice): at login a client says hello to each partner; one that is offline makes the game
--- print "No player named ... is currently playing." once (left visible) and is taken as offline. A partner that logs
--- in later says hello itself. Hello carries "what I already have from you"; each side then sends the crafts the other
--- is missing (only those after the newest of the other account's crafts in SharedCrafts.lua, so a few messages). New
--- crafts go to an online partner as soon as their units made settle (Book.lua). Received crafts are kept in
--- BavvbScanDB.sync (60 days) and merged like SharedCrafts.lua's (Book.lua Core.mergeCrafts: the PC's file wins).
+-- BavvbScan pool sync (2.12 crafts, 2.13 purchases and stock; Josh 2026-12-11): his two accounts are logged in at the
+-- same time and he crafts and posts on either, so both clients work from one common pool: every craft (paid and market
+-- cost), every purchase (AH buys from the mailbox log, vendor purchases) and each account's stock of the items in the
+-- recipe file. Each client whispers its own to the other at once; BSCost, BSCostNow, the paid lots and /bsf's "(n)"
+-- then count both accounts. Information only: Blizzard's addon-message whisper between his own characters
+-- (C_ChatInfo.SendAddonMessage), as TSM's account sync and DBM use; never acts in the game.
+-- How (agreed with Josh): no friends list (own characters can't be added), no guild (he changes guilds), not TSM's
+-- account sync ("poorly implemented"), nothing hidden from chat: at login a client says hello to each partner; one
+-- that is offline makes the game print "No player named ... is currently playing." (left visible) and is taken as
+-- offline. A partner that logs in later says hello itself. Hello carries "what I already have from you"; each side
+-- then sends the crafts and purchases the other is missing (after the newest of the other account's records the PC
+-- files already hold, so a few messages) and its full stock. While both are online, stock changes go out a few seconds
+-- after the bags, mail, bank or AH change; the final stock goes at logout. The other account's stock is kept (saved)
+-- as last known while it is offline. Received records are kept in BavvbScanDB.sync (60 days) and merged like the PC's
+-- files (the files win for the same record).
 -- Characters: PARTNERS below, in the game's whisper form "Name-Surname" (on Forever the surname takes the realm's
 -- place: UnitFullName gives "John", "Johnson"). Replies go to the name the game reports for the sender.
+-- Messages: H~since (hello), W~since (reply), B (bye), C~guid~id~t~product~made~paid~market~faction (a craft),
+-- P~guid~id~t~item~count~price~faction~kind (a purchase: b = AH, v = vendor), SF~t~id:n,... (full stock, first part),
+-- S~t~id:n,... (more stock, or changes; n = 0 = none).
 -- /bsf sync prints the state.
 
 local PREFIX = "BavvbSync"
 local PARTNERS = { "Simone-Sharpe", "John-Johnson" }
 local KEEP_DAYS = 60
-local SEND_GAP = 0.2 -- seconds between messages (5 a second, well under the game's limit)
+local SEND_GAP = 0.2   -- seconds between messages (5 a second, well under the game's limit)
+local STOCK_WAIT = 3   -- seconds after a bag, mail, bank or AH change before the stock changes go out
+local CHUNK = 220      -- characters of stock per message (the game allows 255)
 
 local Core = {}
 BavvbScanSyncCore = Core
 
 function Core.norm(s) return (string.lower(tostring(s or "")):gsub("[%s%-]", "")) end
 
+local function f(x)
+  if x == nil then return "" end
+  if type(x) == "number" and x == math.floor(x) then return string.format("%d", x) end -- 2, not 2.0
+  return tostring(x)
+end
+
+local function split(msg)
+  local parts = {}
+  for x in string.gmatch(msg .. "~", "([^~]*)~") do parts[#parts + 1] = x end
+  return parts
+end
+
 -- one craft <-> one message ("~" between fields; none of them can hold one)
 function Core.encode(r)
-  local function f(x)
-    if x == nil then return "" end
-    if type(x) == "number" and x == math.floor(x) then return string.format("%d", x) end -- 2, not 2.0
-    return tostring(x)
-  end
   return table.concat({ "C", f(r.g), f(r.i), f(r.t), f(r.p), f(r.m), f(r.pc), f(r.c), f(r.f) }, "~")
 end
 
 function Core.decode(msg)
-  local parts = {}
-  for x in string.gmatch(msg .. "~", "([^~]*)~") do parts[#parts + 1] = x end
+  local parts = split(msg)
   if parts[1] ~= "C" or #parts < 9 then return nil end
-  local function n(x) return tonumber(x) end
+  local n = tonumber
   local r = { g = parts[2], i = parts[3], t = n(parts[4]), p = n(parts[5]), m = n(parts[6]), pc = n(parts[7]), c = n(parts[8]),
     f = parts[9] ~= "" and parts[9] or nil }
   if r.g == "" or r.i == "" or not r.t or not r.p or not (r.m and r.m > 0) then return nil end
+  return r
+end
+
+-- one purchase <-> one message: { g, i, t, id (item), n (units), price (paid for them), f, k = "b" AH / "v" vendor }
+function Core.encodePurchase(r)
+  return table.concat({ "P", f(r.g), f(r.i), f(r.t), f(r.id), f(r.n), f(r.price), f(r.f), f(r.k) }, "~")
+end
+
+function Core.decodePurchase(msg)
+  local parts = split(msg)
+  if parts[1] ~= "P" or #parts < 9 then return nil end
+  local n = tonumber
+  local r = { g = parts[2], i = parts[3], t = n(parts[4]), id = n(parts[5]), n = n(parts[6]), price = n(parts[7]),
+    f = parts[8] ~= "" and parts[8] or nil, k = parts[9] }
+  if r.g == "" or r.i == "" or not r.t or not r.id or not (r.n and r.n > 0) or not r.price or (r.k ~= "b" and r.k ~= "v") then return nil end
   return r
 end
 
@@ -52,29 +81,97 @@ function Core.fromBook(r)
     c = r.paid and r.costNow or (not r.paid and r.cost) or nil, f = r.faction }
 end
 
--- What this account already has from a partner: the newest craft received from it, else the newest craft of another
--- account in SharedCrafts.lua (anything older came with the file). `own` = this account's character GUIDs.
-function Core.since(state, partner, shared, own)
+-- A purchase in this account's records (book vendor / mailbox buy) as a shared record, or nil.
+function Core.purchaseOf(r)
+  if r.kind == "vendor" and r.itemID and (r.count or 0) > 0 and r.price then
+    return { g = r.guid, i = r.id, t = r.t, id = r.itemID, n = r.count, price = r.price, f = r.faction, k = "v" }
+  elseif r.kind == "buy" and r.status == "ok" and r.itemID and (r.count or 0) > 0 and r.price then
+    return { g = r.guid, i = r.id, t = r.t, id = r.itemID, n = r.count, price = r.price, f = r.faction, k = "b" }
+  end
+  return nil
+end
+
+-- What this account already has from a partner: the newest record received from it, the newest craft of another
+-- account in SharedCrafts.lua, and the newest acquisition of another account's characters in PaidCosts.lua (anything
+-- older came with the PC's files). `own` = this account's character GUIDs.
+function Core.since(state, partner, shared, own, upTo)
   local t = (state and state.newest and state.newest[partner]) or 0
   for _, s in ipairs(shared or {}) do
     if not own[s.g] and (s.t or 0) > t then t = s.t end
   end
+  for g, u in pairs(upTo or {}) do
+    if not own[g] and u > t then t = u end
+  end
   return t
 end
 
--- The crafts in `book` newer than `since`, oldest first, as shared records.
-function Core.newer(book, since)
+-- The crafts and purchases in this account's records newer than `since`, oldest first, as messages.
+function Core.newer(book, sales, since)
   local out = {}
   for _, r in ipairs(book or {}) do
-    if r.kind == "craft" and (r.made or 0) > 0 and (r.t or 0) > since then out[#out + 1] = Core.fromBook(r) end
+    if (r.t or 0) > since then
+      if r.kind == "craft" and (r.made or 0) > 0 then out[#out + 1] = { t = r.t, msg = Core.encode(Core.fromBook(r)) }
+      else
+        local p = Core.purchaseOf(r)
+        if p then out[#out + 1] = { t = r.t, msg = Core.encodePurchase(p) } end
+      end
+    end
+  end
+  for _, r in ipairs(sales or {}) do
+    if (r.t or 0) > since then
+      local p = Core.purchaseOf(r)
+      if p then out[#out + 1] = { t = r.t, msg = Core.encodePurchase(p) } end
+    end
   end
   table.sort(out, function(a, b) return a.t < b.t end)
+  local msgs = {}
+  for i, x in ipairs(out) do msgs[i] = x.msg end
+  return msgs
+end
+
+-- The items whose stock is shared: every reagent and product in the recipe file (Josh: "things in my recipe file").
+function Core.recipeItems(fav)
+  local set = {}
+  for _, r in pairs((fav and fav.recipes) or {}) do
+    if r.product then set[r.product] = true end
+    for _, g in ipairs(r.reagents or {}) do set[g[1]] = true end
+  end
+  return set
+end
+
+-- Stock { id = n } -> message bodies of at most CHUNK characters ("id:n,id:n"), items in ID order.
+function Core.stockChunks(items)
+  local ids = {}
+  for id in pairs(items) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local out, cur = {}, ""
+  for _, id in ipairs(ids) do
+    local piece = id .. ":" .. f(items[id])
+    if #cur + #piece + 1 > CHUNK and cur ~= "" then out[#out + 1] = cur; cur = "" end
+    cur = cur == "" and piece or (cur .. "," .. piece)
+  end
+  if cur ~= "" then out[#out + 1] = cur end
+  return out
+end
+
+function Core.parseStock(body)
+  local out = {}
+  for id, n in string.gmatch(body or "", "(%d+):([%d%.]+)") do out[tonumber(id)] = tonumber(n) end
+  return out
+end
+
+-- The items whose count differs between two stock tables (a missing item counts 0), as { id = new count }.
+function Core.diff(old, new)
+  local out = {}
+  for id, n in pairs(new) do if (old[id] or 0) ~= n then out[id] = n end end
+  for id, n in pairs(old) do if new[id] == nil and n ~= 0 then out[id] = 0 end end
   return out
 end
 
 function Core.prune(state, now)
   local cut = now - KEEP_DAYS * 86400
   for k, r in pairs(state.crafts or {}) do if (r.t or 0) < cut then state.crafts[k] = nil end end
+  for k, r in pairs(state.buys or {}) do if (r.t or 0) < cut then state.buys[k] = nil end end
 end
 
 -- ---------- in game ----------
@@ -86,19 +183,39 @@ local function db()
     s = { format = "bavvbsync", version = 1, crafts = {}, newest = {} }
     BavvbScanDB.sync = s
   end
+  s.buys = s.buys or {}
+  s.stock = s.stock or {}
   return s
 end
 
--- received crafts as a list (for Core.mergeCrafts); rebuilt when one arrives
-local list, listVersion = nil, nil
+-- received crafts as a list (for Core.mergeCrafts), and received crafts and purchases as book / mailbox records (for
+-- Book.lua's lots); rebuilt when something arrives
 BavvbScanSyncVersion = 0
-function BavvbScanSyncCrafts()
-  if listVersion ~= BavvbScanSyncVersion then
-    list = {}
-    for _, r in pairs(db().crafts) do list[#list + 1] = r end
-    listVersion = BavvbScanSyncVersion
+local cache, cacheVersion = nil, nil
+local function lists()
+  if cacheVersion ~= BavvbScanSyncVersion then
+    local s = db()
+    local crafts, book, sales = {}, {}, {}
+    for _, r in pairs(s.crafts) do
+      crafts[#crafts + 1] = r
+      book[#book + 1] = { kind = "craft", guid = r.g, id = r.i, t = r.t, product = r.p, made = r.m, cost = r.pc, paid = r.pc ~= nil, faction = r.f }
+    end
+    for _, r in pairs(s.buys) do
+      if r.k == "v" then book[#book + 1] = { kind = "vendor", guid = r.g, id = r.i, t = r.t, itemID = r.id, count = r.n, price = r.price, faction = r.f }
+      else sales[#sales + 1] = { kind = "buy", status = "ok", guid = r.g, id = r.i, t = r.t, itemID = r.id, count = r.n, price = r.price, faction = r.f } end
+    end
+    cache, cacheVersion = { crafts = crafts, book = book, sales = sales }, BavvbScanSyncVersion
   end
-  return list
+  return cache
+end
+function BavvbScanSyncCrafts() return lists().crafts end
+function BavvbScanSyncRecords() local c = lists() return c.book, c.sales end
+
+-- the other account's units of an item (last known while it is offline)
+function BavvbScanPartnerStock(id)
+  local n = 0
+  for _, st in pairs(db().stock) do n = n + ((st.items and st.items[id]) or 0) end
+  return n
 end
 
 local function myName()
@@ -112,7 +229,7 @@ end
 local function partners()
   local me, out = Core.norm(myName()), {}
   for _, p in ipairs(PARTNERS) do if Core.norm(p) ~= me then out[#out + 1] = p end end
-  return out, me
+  return out
 end
 
 local function partnerOf(sender)
@@ -124,15 +241,11 @@ end
 local online = {} -- partner -> the name to whisper (as the game reported it)
 local queue = {}
 local sent, received = 0, 0
-local lastIn, lastOut
-
-local function now() return GetTime and GetTime() or 0 end
 
 local function send(target, msg)
   if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
   pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, "WHISPER", target)
   sent = sent + 1
-  lastOut = time()
 end
 
 local pumping = false
@@ -146,58 +259,242 @@ local function enqueue(partner, target, msg, hello)
   queue[#queue + 1] = { partner = partner, target = target, msg = msg, hello = hello }
   if not pumping then pumping = true; pump() end
 end
+local function toOnline(msg) for p, target in pairs(online) do enqueue(p, target, msg) end end
 
 local function ownGuids()
   local g = {}
   local book = BavvbScanDB and BavvbScanDB.book and BavvbScanDB.book.records
+  local sales = BavvbScanDB and BavvbScanDB.sales and BavvbScanDB.sales.records
   for _, r in ipairs(book or {}) do if r.guid then g[r.guid] = true end end
+  for _, r in ipairs(sales or {}) do if r.guid then g[r.guid] = true end end
   if UnitGUID then g[UnitGUID("player") or ""] = true end
   return g
 end
 
 local function sinceFor(partner)
-  return Core.since(db(), partner, BavvbScanSharedCrafts and BavvbScanSharedCrafts.records, ownGuids())
+  return Core.since(db(), partner, BavvbScanSharedCrafts and BavvbScanSharedCrafts.records, ownGuids(),
+    BavvbScanPaidCosts and BavvbScanPaidCosts.upTo)
 end
 
 local function hello(partner, target, kind)
   enqueue(partner, target, kind .. "~" .. math.floor(sinceFor(partner)), true)
 end
 
--- the crafts the partner is missing (after `since`, what it said it has)
+-- ---------- stock ----------
+
+local told = nil -- the stock the partners were last told (this account's: id -> units, none = 0)
+local itemSet, itemSetOf = nil, nil -- the recipe file's items (~2,400), worked out once per recipe file
+local function items()
+  if itemSetOf ~= BavvbScanFavorites then itemSet, itemSetOf = Core.recipeItems(BavvbScanFavorites), BavvbScanFavorites end
+  return itemSet
+end
+
+-- TSM counts one item across the account's characters in about 1.3 ms (2026-12-12: a recount of all ~2,400 items
+-- froze the game for 3 s after every bag change). So a change is found from what this character can see cheaply: its
+-- bag (and, while open, bank) slots and its mailbox; TSM is then asked about those items only. A full recount (the
+-- list sent on hello, and every 5 minutes for what the bags can't show: AH sales, other characters) is spread over a
+-- few seconds, 5 items at a time (about 7 ms each).
+local BATCH, BATCH_GAP, REFRESH = 5, 0.02, 300
+local bankOpen = false
+local seenSlots = nil -- id -> units in the slots read last time
+local seenMail = {}   -- id -> true for items in the mailbox last time
+
+local function slotCounts()
+  local out = {}
+  local modern = C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo
+  local function bag(b)
+    local n = (modern and C_Container.GetContainerNumSlots(b)) or (GetContainerNumSlots and GetContainerNumSlots(b)) or 0
+    for slot = 1, n do
+      local id, count
+      if modern then
+        local info = C_Container.GetContainerItemInfo(b, slot)
+        if info then id, count = info.itemID, info.stackCount end
+      elseif GetContainerItemInfo then
+        local _, c, _, _, _, _, _, _, _, i = GetContainerItemInfo(b, slot)
+        id, count = i, c
+      end
+      if id then out[id] = (out[id] or 0) + (count or 1) end
+    end
+  end
+  for b = 0, 4 do bag(b) end
+  if bankOpen then
+    bag(-1)
+    for b = 5, 11 do bag(b) end
+  end
+  return out
+end
+
+local function mailItems()
+  local out = {}
+  local n = GetInboxNumItems and GetInboxNumItems() or 0
+  for i = 1, n do
+    for a = 1, 16 do
+      local ok, _, id = pcall(GetInboxItem, i, a)
+      if ok and id then out[id] = true end
+    end
+  end
+  return out
+end
+
+-- the items whose count may have changed since the last look
+local function candidates()
+  local set = items()
+  local out = {}
+  local now = slotCounts()
+  if seenSlots then
+    for id, n in pairs(now) do if set[id] and seenSlots[id] ~= n then out[id] = true end end
+    for id in pairs(seenSlots) do if set[id] and now[id] == nil then out[id] = true end end
+  end
+  seenSlots = now
+  local mail = mailItems()
+  for id in pairs(mail) do if set[id] then out[id] = true end end
+  for id in pairs(seenMail) do if set[id] then out[id] = true end end
+  seenMail = mail
+  return out
+end
+
+-- this account's units of an item, or nil when TSM doesn't answer (then nothing is sent for it)
+local function countOf(id)
+  if not BavvbScanOwnHeld then return nil end
+  return BavvbScanOwnHeld(id)
+end
+
+local lastStockOut, lastStockItems = nil, 0
+local function sendChanges(d)
+  if next(d) == nil then return end
+  local n = 0
+  for _ in pairs(d) do n = n + 1 end
+  for _, c in ipairs(Core.stockChunks(d)) do toOnline("S~" .. time() .. "~" .. c) end
+  lastStockOut, lastStockItems = time(), n
+end
+
+-- the items that changed since the last look, counted afresh; changes against what the partners were told go out
+local function checkChanges()
+  if told == nil then return end
+  local d = {}
+  for id in pairs(candidates()) do
+    local n = countOf(id)
+    if n ~= nil and (told[id] or 0) ~= n then d[id] = n; told[id] = n > 0 and n or nil end
+  end
+  sendChanges(d)
+end
+
+-- the whole list, counted a few items at a time; done(counts) when finished
+local recounting = false
+local function recount(done)
+  if recounting then return end
+  recounting = true
+  local ids = {}
+  for id in pairs(items()) do ids[#ids + 1] = id end
+  local counts, i, failed = {}, 1, false
+  local function step()
+    local last = math.min(#ids, i + BATCH - 1)
+    for k = i, last do
+      local n = countOf(ids[k])
+      if n == nil then failed = true elseif n > 0 then counts[ids[k]] = n end
+    end
+    i = last + 1
+    if i <= #ids and C_Timer and C_Timer.After then C_Timer.After(BATCH_GAP, step); return end
+    if i <= #ids then return step() end
+    recounting = false
+    if failed then return end -- TSM didn't answer: no full list this time (the next one, or the 5-minute refresh, sends it)
+    done(counts)
+  end
+  step()
+end
+
+-- after hello: the full list to that partner (counted afresh; it becomes what the partners were told)
+local function sendFull(partner, target)
+  -- the bags and mailbox as the count starts: what changes while it runs (a craft, looting) is checked again at the end
+  -- (2026-12-12: a Fire Oil crafted during the first count was never sent)
+  if not recounting then candidates() end
+  recount(function(counts)
+    local chunks = Core.stockChunks(counts)
+    if #chunks == 0 then chunks = { "" } end
+    for i, c in ipairs(chunks) do enqueue(partner, target, (i == 1 and "SF~" or "S~") .. time() .. "~" .. c) end
+    if told then sendChanges(Core.diff(told, counts)) end -- other partners hear what changed
+    told = counts
+    checkChanges()
+  end)
+end
+
+-- every 5 minutes while a partner is online: what the bags can't show
+local function refresh()
+  if told == nil or next(online) == nil then return end
+  recount(function(counts)
+    sendChanges(Core.diff(told, counts))
+    told = counts
+  end)
+end
+
+local stockPending = false
+local function stockChanged()
+  if stockPending or next(online) == nil or told == nil then return end
+  stockPending = true
+  local function go()
+    stockPending = false
+    checkChanges()
+  end
+  if C_Timer and C_Timer.After then C_Timer.After(STOCK_WAIT, go) else go() end
+end
+
+local function changed()
+  BavvbScanSyncVersion = BavvbScanSyncVersion + 1
+  if BavvbScanCostChanged then BavvbScanCostChanged() end
+  if BavvbScanStockRedraw then BavvbScanStockRedraw() end
+end
+
+-- ---------- records ----------
+
+-- what the partner is missing (after `since`, what it said it has), then this account's full stock
 local function catchUp(partner, since)
   local book = BavvbScanDB and BavvbScanDB.book and BavvbScanDB.book.records
-  for _, r in ipairs(Core.newer(book, since)) do enqueue(partner, online[partner], Core.encode(r)) end
+  local sales = BavvbScanDB and BavvbScanDB.sales and BavvbScanDB.sales.records
+  for _, msg in ipairs(Core.newer(book, sales, since)) do enqueue(partner, online[partner], msg) end
+  sendFull(partner, online[partner])
 end
 
 -- Book.lua: a craft's units made have settled
 function BavvbScanCraftSettled(rec)
   if not rec or rec.kind ~= "craft" or not ((rec.made or 0) > 0) then return end
-  local msg = Core.encode(Core.fromBook(rec))
-  for p, target in pairs(online) do enqueue(p, target, msg) end
+  toOnline(Core.encode(Core.fromBook(rec)))
+end
+
+-- Book.lua (vendor purchase) and Sales.lua (AH buys collected at the mailbox): new purchase records
+function BavvbScanPurchasesRecorded(recs)
+  for _, r in ipairs(recs or {}) do
+    local p = Core.purchaseOf(r)
+    if p then toOnline(Core.encodePurchase(p)) end
+  end
 end
 
 local function onMessage(msg, sender)
   local p = partnerOf(sender)
   if not p then return end
-  local kind, rest = string.match(msg, "^(%a)~?(.*)$")
+  local kind, rest = string.match(msg, "^(%a+)~?(.*)$")
+  local s = db()
   if kind == "H" or kind == "W" then
     online[p] = sender
-    lastIn = time()
     if kind == "H" then hello(p, sender, "W") end
     catchUp(p, tonumber(rest) or 0)
   elseif kind == "B" then
     online[p] = nil
-  elseif kind == "C" then
+  elseif kind == "C" or kind == "P" then
     online[p] = online[p] or sender
-    local r = Core.decode(msg)
+    local r = kind == "C" and Core.decode(msg) or Core.decodePurchase(msg)
     if not r then return end
-    local s = db()
-    s.crafts[r.g .. "|" .. r.i] = r
+    if kind == "C" then s.crafts[r.g .. "|" .. r.i] = r else s.buys[r.g .. "|" .. r.i] = r end
     if r.t > (s.newest[p] or 0) then s.newest[p] = r.t end
     received = received + 1
-    lastIn = time()
-    BavvbScanSyncVersion = BavvbScanSyncVersion + 1
-    if BavvbScanCostChanged then BavvbScanCostChanged() end
+    changed()
+  elseif kind == "SF" or kind == "S" then
+    -- stock doesn't mark the sender online: its final counts follow its bye at logout
+    local t, body = string.match(rest, "^(%d*)~?(.*)$")
+    local st = s.stock[p]
+    if kind == "SF" or not st then st = { items = {} }; s.stock[p] = st end
+    for id, n in pairs(Core.parseStock(body)) do st.items[id] = n > 0 and n or nil end
+    st.t = tonumber(t) or time()
+    changed()
   end
 end
 
@@ -215,35 +512,77 @@ local function onSystem(text)
   end
 end
 
-local f = CreateFrame("Frame")
-f:SetScript("OnEvent", function(_, event, a, b, c, d)
+local STOCK_EVENTS = { BAG_UPDATE_DELAYED = true, MAIL_INBOX_UPDATE = true, MAIL_CLOSED = true, BANKFRAME_CLOSED = true,
+  PLAYERBANKSLOTS_CHANGED = true, OWNED_AUCTIONS_UPDATED = true, AUCTION_HOUSE_AUCTION_CREATED = true }
+
+-- the bye: at most once per logout
+local byeSent = false
+local function sayBye()
+  if byeSent then return end
+  byeSent = true
+  for _, target in pairs(online) do send(target, "B") end
+end
+-- sent when Logout or Exit is pressed (also /logout, /quit, /camp), while the character is still connected
+if hooksecurefunc then
+  for _, name in ipairs({ "Logout", "Quit", "ForceLogout", "ForceQuit" }) do
+    if type(_G[name]) == "function" then pcall(hooksecurefunc, name, function() pcall(sayBye) end) end
+  end
+end
+
+local frame = CreateFrame("Frame")
+frame:SetScript("OnEvent", function(_, event, a, b, c, d)
   if event == "CHAT_MSG_ADDON" then
     if a == PREFIX and c == "WHISPER" then onMessage(b, d) end
   elseif event == "CHAT_MSG_SYSTEM" then
     onSystem(a)
+    stockChanged() -- "a buyer has been found": TSM takes the auction off
+  elseif STOCK_EVENTS[event] then
+    if event == "BANKFRAME_CLOSED" then bankOpen = false end
+    stockChanged()
+  elseif event == "BANKFRAME_OPENED" then
+    bankOpen = true
   elseif event == "PLAYER_LOGIN" then
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
     Core.prune(db(), time())
-    local function greet()
-      local list = partners()
-      for _, p in ipairs(list) do hello(p, p, "H") end
-    end
+    local function greet() for _, p in ipairs(partners()) do hello(p, p, "H") end end
+    if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(REFRESH, refresh) end
     if C_Timer and C_Timer.After then C_Timer.After(5, greet) else greet() end
   elseif event == "PLAYER_LOGOUT" then
-    for p, target in pairs(online) do send(target, "B") end
+    -- only the bye (2026-12-12): counted at logout, TSM no longer had the mailbox and reported its items as 0, which
+    -- emptied them from the other client's last known stock. Changes during play went out within seconds already.
+    -- Sent here it is usually lost (the connection is closing; Josh's test 2026-12-12), so it goes when Logout or
+    -- Exit is pressed (below); this one is only for /reload.
+    sayBye()
+  elseif event == "LOGOUT_CANCEL" or event == "QUIT_CANCEL" then
+    -- the logout was cancelled after the bye went: hello again (the partner replies and both catch up)
+    byeSent = false
+    for _, p in ipairs(partners()) do hello(p, p, "H") end
   end
 end)
-for _, e in ipairs({ "CHAT_MSG_ADDON", "CHAT_MSG_SYSTEM", "PLAYER_LOGIN", "PLAYER_LOGOUT" }) do pcall(f.RegisterEvent, f, e) end
+for _, e in ipairs({ "CHAT_MSG_ADDON", "CHAT_MSG_SYSTEM", "PLAYER_LOGIN", "PLAYER_LOGOUT", "LOGOUT_CANCEL", "QUIT_CANCEL", "BAG_UPDATE_DELAYED", "MAIL_INBOX_UPDATE", "BANKFRAME_OPENED",
+  "MAIL_CLOSED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED" }) do
+  pcall(frame.RegisterEvent, frame, e)
+end
 
 -- /bsf sync
 function BavvbScanSyncStatus()
   local list = partners()
   local s = db()
-  local n = 0
-  for _ in pairs(s.crafts) do n = n + 1 end
-  print("|cffffd100BavvbScan|r: craft sync with " .. (#list > 0 and table.concat(list, ", ") or "nobody (this character isn't in the list)") .. ".")
+  local nc, nb = 0, 0
+  for _ in pairs(s.crafts) do nc = nc + 1 end
+  for _ in pairs(s.buys) do nb = nb + 1 end
+  print("|cffffd100BavvbScan|r: pool sync with " .. (#list > 0 and table.concat(list, ", ") or "nobody (this character isn't in the list)") .. ".")
   for _, p in ipairs(list) do
-    print("  " .. p .. ": " .. (online[p] and "|cff33ff33online|r" or "not online") .. (s.newest[p] and (", newest craft received " .. date("%m-%d %H:%M", s.newest[p])) or ""))
+    local st = s.stock[p]
+    local items = 0
+    for _ in pairs((st and st.items) or {}) do items = items + 1 end
+    print("  " .. p .. ": " .. (online[p] and "|cff33ff33online|r" or "not online")
+      .. (s.newest[p] and (", newest record received " .. date("%m-%d %H:%M", s.newest[p])) or "")
+      .. (st and st.t and (", stock of " .. items .. " items as of " .. date("%m-%d %H:%M", st.t)) or ", no stock received yet"))
   end
-  print("  " .. n .. " crafts kept from the other account; this session sent " .. sent .. " messages, received " .. received .. " crafts.")
+  print("  Kept from the other account: " .. nc .. " crafts, " .. nb .. " purchases. This session sent " .. sent .. " messages, received " .. received .. " records.")
+  local mine = 0
+  for _ in pairs(told or {}) do mine = mine + 1 end
+  print("  This account's stock: " .. (recounting and "being counted" or (told and (mine .. " items counted") or "not counted yet (counted after hello)"))
+    .. (lastStockOut and (", last change sent " .. date("%H:%M:%S", lastStockOut) .. " (" .. lastStockItems .. " items)") or ", no change sent yet") .. ".")
 end

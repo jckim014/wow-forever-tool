@@ -167,7 +167,11 @@ local stockCache = {} -- item -> count; emptied when stock may have changed (bag
 local function stockCount(id)
   if stockCache[id] then return stockCache[id] end
   local n = 0
-  if TSM_API and TSM_API.GetPlayerTotals then
+  if BavvbScanHeld then
+    -- the common pool: both accounts (PriceSource.lua; Josh, 2026-12-11: "show the pooled count")
+    local ok, v = pcall(BavvbScanHeld, id)
+    n = ok and v or 0
+  elseif TSM_API and TSM_API.GetPlayerTotals then
     local ok, a, b, c, d = pcall(TSM_API.GetPlayerTotals, "i:" .. id)
     if ok then n = (a or 0) + (b or 0) + (c or 0) + (d or 0) end
   end
@@ -183,6 +187,35 @@ local function withStock(s)
   if not s.stock then return text end
   local n = stockCount(s.stock)
   return (text:gsub("", n > 0 and (" (" .. n .. ")") or "", 1))
+end
+-- The name shortened to fit `avail` pixels with its "(n)" whole (Josh, 2026-12-12: the pooled count made long names cut
+-- off the count): `pre` = the text before the stock mark (plain at its end), `tail` = " (n)" and what follows;
+-- measure(text) = its width. Drops whole characters from the end of `pre` and adds "...". Pure (tested).
+function BavvbScanFitName(pre, tail, measure, avail)
+  local full = pre .. tail
+  if measure(full) <= avail then return full end
+  local cuts = {} -- byte positions where a character ends
+  for pos in string.gmatch(pre, "()[%z\1-\127\194-\244][\128-\191]*") do if pos > 1 then cuts[#cuts + 1] = pos - 1 end end
+  local lo, hi, best = 1, #cuts, nil
+  while lo <= hi do -- the longest start of `pre` that fits
+    local mid = math.floor((lo + hi) / 2)
+    local text = string.sub(pre, 1, cuts[mid]) .. "..." .. tail
+    if measure(text) <= avail then best, lo = text, mid + 1 else hi = mid - 1 end
+  end
+  return best or ("..." .. tail)
+end
+
+-- sets a row's name with its stock, shortened to fit when needed
+local function setName(fs, s, avail)
+  local text = withStock(s)
+  fs:SetText(text)
+  if not s.stock or not (avail and avail > 0) or not fs.GetStringWidth then return end
+  local w = fs:GetStringWidth()
+  if not w or w <= avail then return end
+  local pre, post = string.match(s.left or "", "^(.-)\001(.*)$")
+  local n = stockCount(s.stock)
+  if not pre or n <= 0 then return end
+  fs:SetText(BavvbScanFitName(pre, " (" .. n .. ")" .. post, function(t) fs:SetText(t); return fs:GetStringWidth() or 0 end, avail))
 end
 local function mailCount(id)
   if BavvbScanMailHeld then return (BavvbScanMailHeld(id)) end
@@ -719,7 +752,7 @@ local function drawRow(b, s, cols, controls)
   b.name:ClearAllPoints()
   b.name:SetPoint("LEFT", b, "LEFT", left, 0)
   b.name:SetPoint("RIGHT", b, "RIGHT", right, 0)
-  b.name:SetText(withStock(s))
+  setName(b.name, s, (b:GetWidth() or 0) - left + right)
   if s.rid and s.rid == selected then b.sel:Show() else b.sel:Hide() end
   -- a number box and/or a button on the right
   if s.box then
@@ -829,6 +862,11 @@ local function redrawSoon(delay)
   if redrawPending or not (panel and panel:IsShown()) then return end
   redrawPending = true
   C_Timer.After(delay, function() redrawPending = false; stockCache = {}; if panel and panel:IsShown() then layout() end end)
+end
+-- CraftSync.lua: the other account's stock changed
+function BavvbScanStockRedraw()
+  stockCache = {} -- also while the window is closed: opening it later must not show the old counts (2026-12-12)
+  redrawSoon(0.5)
 end
 -- "A buyer has been found for your auction of %s." up to the item name
 local SOLD_PREFIX = ERR_AUCTION_SOLD_S and ERR_AUCTION_SOLD_S:match("^(.-)%%s") or nil
@@ -1079,12 +1117,21 @@ function BavvbScanPaidCraftCost(rid, held)
 end
 
 -- What one unit of an item costs to craft now (the cheapest recipe in the recipe file that makes it), or nil.
+local makers, makersOf, makersPatched = nil, nil, nil -- product -> the recipes that make it, once per recipe file (2026-12-12: was a scan of
+                                    -- every recipe for each BSCost TSM asked for)
 function BavvbScanCostEachNow(id)
   local fav = BavvbScanFavorites
   if not (fav and fav.format == "bavvbfav" and fav.recipes) then return nil end
+  if makersOf ~= fav or makersPatched ~= BavvbScanRecipePatches then -- RecipeCheck.lua may patch a product
+    makers, makersOf, makersPatched = {}, fav, BavvbScanRecipePatches
+    for rid, r in pairs(fav.recipes) do
+      if r.product then makers[r.product] = makers[r.product] or {}; table.insert(makers[r.product], rid) end
+    end
+  end
   local best
-  for rid, r in pairs(fav.recipes) do
-    if r.product == id and (r.made or 0) > 0 then
+  for _, rid in ipairs(makers[id] or {}) do
+    local r = fav.recipes[rid]
+    if (r.made or 0) > 0 then
       local c = prices(fav).row(rid).cheapest
       if c and (best == nil or c / r.made < best) then best = c / r.made end
     end

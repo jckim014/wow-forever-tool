@@ -1350,6 +1350,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       local both, bothNow = BavvbScanPrice(7, "cost"), BavvbScanPrice(7, "costnow")
       BavvbScanSharedCrafts = nil
       TSM_API = { GetPlayerTotals = function(s) return 2, 0, 0, 0 end }
+      BAVVB_EVENT("BAG_UPDATE_DELAYED") -- stock changes come with an event (the counts are kept until one)
       local ownOnly, ownOnlyNow = BavvbScanPrice(7, "cost"), BavvbScanPrice(7, "costnow")
       return { n = #m, order = table.concat(order, " "), both = both, bothNow = bothNow, ownOnly = ownOnly, ownOnlyNow = ownOnlyNow,
         nowEach = BavvbScanCostEachNow(7) }`)
@@ -1444,6 +1445,24 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
   })
 })
 
+describe('CraftPanel.lua: a long name with its stock count', () => {
+  it('keeps the count whole and shortens the name with "..." only when it does not fit', () => {
+    const edits: Edits = { ...emptyEdits(), deTable: [band] }
+    const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+    const out = runLua([WOW_STUBS, CORE, favLua, PANEL], `
+      local F = BavvbScanFitName
+      local function w(t) return #(t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end -- 1 pixel a character
+      return { F("Flask of Natural Precision", " (31)", w, 40), F("Flask of Natural Precision", " (31)", w, 20),
+        F("|cff808080Flask of Natural Precision", " (31)|r", w, 20), F("Elixir", " (2)", w, 3) }`)
+    expect(out).toEqual([
+      'Flask of Natural Precision (31)',  // fits: unchanged
+      'Flask of Nat... (31)',             // 20 characters
+      '|cff808080Flask of Nat... (31)|r',  // colour codes kept, not counted
+      '... (2)',                          // nothing of the name fits
+    ])
+  })
+})
+
 describe('PriceSource.lua login check for the TSM patch', () => {
   it('stays quiet when TSM lists the sources (TSM keeps their capitals), warns when one is missing', () => {
     const run = (keys: string) => runLua([WOW_STUBS, CORE, PRICESRC], `
@@ -1462,7 +1481,10 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
   const STUBS = `
-    function hooksecurefunc() end
+    function hooksecurefunc(t, name, fn)
+      if type(t) == "string" then local old = _G[t]; _G[t] = function(...) local r = old(...); name(...); return r end end
+    end
+    function Logout() BAVVB_LOGGED_OUT = true end
     function UnitName() return "Simone" end
     function UnitFullName() return "Simone", "Sharpe" end
     function GetRealmName() return "R" end
@@ -1471,6 +1493,10 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end,
       SendAddonMessage = function(prefix, msg, kind, target) BAVVB_SENT[#BAVVB_SENT + 1] = target .. " " .. msg end }
     function BAVVB_TAKE() local o = BAVVB_SENT; BAVVB_SENT = {}; return o end
+    -- bag 0's slots: BAVVB_SLOTS = { { itemID, count }, ... }
+    BAVVB_SLOTS = {}
+    C_Container = { GetContainerNumSlots = function(b) return b == 0 and #BAVVB_SLOTS or 0 end,
+      GetContainerItemInfo = function(b, s) local x = BAVVB_SLOTS[s] if x then return { itemID = x[1], stackCount = x[2] } end end }
   `
   it('encodes and decodes a craft, rejects junk, and works out what the other side already has', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, BOOK, SYNC], `
@@ -1482,11 +1508,11 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       local book = { { kind = "craft", t = 10, made = 1, product = 7, guid = "OWN", id = "a", cost = 5 },
         { kind = "craft", t = 30, made = 2, product = 7, guid = "OWN", id = "b", cost = 8, costNow = 9, paid = true },
         { kind = "post", t = 40 }, { kind = "craft", t = 50, made = 0, product = 7 } }
-      local newer = C.newer(book, 20)
+      local newer = C.newer(book, nil, 20)
       return { enc = C.encode(r), same = back.g == r.g and back.i == r.i and back.t == 500 and back.p == 7 and back.m == 2 and back.pc == 300 and back.c == 450 and back.f == "Alliance",
         noCost = tostring(noCost.pc) .. tostring(noCost.c), junk = tostring(C.decode("C~~x~1~7~1~~~")) .. tostring(C.decode("hello")),
         sinceFile = C.since({}, "John-Johnson", shared, { OWN = true }), sinceGot = C.since({ newest = { ["John-Johnson"] = 600 } }, "John-Johnson", shared, { OWN = true }),
-        newer = #newer, nb = newer[1].i .. ":" .. tostring(newer[1].pc) .. ":" .. tostring(newer[1].c),
+        newer = #newer, nb = newer[1],
         old = C.fromBook(book[1]).c .. ":" .. tostring(C.fromBook(book[1]).pc), norm = C.norm("John-Johnson") == C.norm("john johnson") }`)
     expect(out.enc).toBe('C~Player-1-B~b-John-5-1~500~7~2~300~450~Alliance')
     expect(out.same).toBe(true)
@@ -1495,7 +1521,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.sinceFile).toBe(450) // the other account's newest craft in SharedCrafts.lua (own account's ignored)
     expect(out.sinceGot).toBe(600)
     expect(out.newer).toBe(1)
-    expect(out.nb).toBe('b:8:9')
+    expect(out.nb).toBe('C~OWN~b~30~7~2~8~9~')
     expect(out.old).toBe('5:nil')    // a pre-2.11 record: its cost is the market figure, no paid cost
     expect(out.norm).toBe(true)
   })
@@ -1546,9 +1572,11 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       return o`)
     expect(out.login).toEqual(['John-Johnson H~0'])
     expect(out.offline).toEqual([])
-    // reply first, then the crafts he is missing (only after t 100: the craft made while he was offline)
+    // reply first, then the crafts he is missing (only after t 100: the craft made while he was offline), then the
+    // full stock (none held)
     expect(out.hello[0]).toBe('John-Johnson W~0')
-    expect(out.hello.length).toBe(2)
+    expect(out.hello.length).toBe(3)
+    expect(out.hello[2]).toMatch(/^John-Johnson SF~\d+~$/)
     expect(out.hello[1]).toMatch(/^John-Johnson C~Player-1-ABC~b-Xria-|^John-Johnson C~Player-1-ABC~b-Simone-/)
     expect(out.beforeSettle).toBe(0)
     expect(out.live.length).toBe(1)
@@ -1560,4 +1588,162 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.newest).toBe(2000000000)
     expect(out.afterBye).toEqual([])
   })
+  it('purchases: encoded and decoded; the newer records include AH buys and vendor purchases; one received counts in the paid lots', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local C = BavvbScanSyncCore
+      local p = { g = "Player-1-B", i = "John-500-9", t = 500, id = 13463, n = 20, price = 9000, f = "Alliance", k = "b" }
+      local back = C.decodePurchase(C.encodePurchase(p))
+      local book = { { kind = "vendor", guid = "OWN", id = "v1", t = 40, itemID = 2, count = 5, price = 50, faction = "Alliance" } }
+      local sales = { { kind = "buy", status = "ok", guid = "OWN", id = "s1", t = 30, itemID = 3, count = 2, price = 80, faction = "Alliance" },
+        { kind = "buy", status = "noitem", guid = "OWN", id = "s2", t = 35, itemID = 3, count = 1, price = 40, faction = "Alliance" },
+        { kind = "sale", guid = "OWN", id = "s3", t = 36, item = "x" } }
+      local newer = C.newer(book, sales, 0)
+      -- John's AH buy arrives on Simone's client: her lots of that item include it
+      BAVVB_EVENT("PLAYER_LOGIN"); BAVVB_TAKE()
+      BAVVB_EVENT("CHAT_MSG_ADDON", "BavvbSync", C.encodePurchase(p), "WHISPER", "John-Johnson")
+      local lots = BavvbScanLots(13463, "Alliance")
+      local last = lots[#lots]
+      -- her own new purchase goes to him once he is online
+      BAVVB_EVENT("CHAT_MSG_ADDON", "BavvbSync", "W~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      BavvbScanPurchasesRecorded({ { kind = "buy", status = "ok", guid = "Player-1-ABC", id = "Simone-600-1", t = 600, itemID = 13463, count = 4, price = 2000, faction = "Alliance" },
+        { kind = "sale", guid = "Player-1-ABC", id = "Simone-600-2", t = 600 } })
+      return { same = back.g == p.g and back.i == p.i and back.t == 500 and back.id == 13463 and back.n == 20 and back.price == 9000 and back.k == "b",
+        junk = tostring(C.decodePurchase("P~G~i~1~5~0~10~Alliance~b")), newer = newer,
+        lot = last.units .. ":" .. string.format("%g", last.unit), sent = BAVVB_TAKE() }`)
+    expect(out.same).toBe(true)
+    expect(out.junk).toBe('nil') // no units
+    expect(out.newer).toEqual(['P~OWN~s1~30~3~2~80~Alliance~b', 'P~OWN~v1~40~2~5~50~Alliance~v'])
+    expect(out.lot).toBe('20:450')
+    expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b'])
+  })
+  it('stock: a full list on hello, changes a few seconds after the bags change, only a bye at logout; the pool adds the other account (kept while it is offline)', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local item = BavvbScanFavorites.recipes[13].reagents[1][1]
+      local product = BavvbScanFavorites.recipes[13].product
+      BAVVB_OWN = { [item] = 7 }
+      BAVVB_SLOTS = { { item, 7 } }
+      TSM_API = { GetPlayerTotals = function(s) return BAVVB_OWN[tonumber(s:match("%d+"))] or 0, 0, 0, 0 end }
+      local o = { item = item }
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local hello = BAVVB_TAKE()
+      o.full = hello[#hello]
+      -- her bags change: the changed counts go out (found from her bag slots; TSM asked about those only)
+      BAVVB_OWN = { [item] = 5, [product] = 2 }
+      BAVVB_SLOTS = { { item, 5 }, { product, 2 } }
+      E("BAG_UPDATE_DELAYED")
+      o.delta = BAVVB_TAKE()
+      E("BAG_UPDATE_DELAYED")
+      o.none = #BAVVB_TAKE()
+      -- John's stock arrives: full list, then a change; the pool adds it
+      E("CHAT_MSG_ADDON", "BavvbSync", "SF~1000~" .. item .. ":10," .. product .. ":4", "WHISPER", "John-Johnson")
+      o.pooled = BavvbScanHeld(item)
+      o.own = BavvbScanOwnHeld(item)
+      E("CHAT_MSG_ADDON", "BavvbSync", "S~1001~" .. product .. ":0", "WHISPER", "John-Johnson")
+      o.productPooled = BavvbScanHeld(product)
+      -- he logs out: bye, then his final counts; his last known stock stays, and he stays offline
+      E("CHAT_MSG_ADDON", "BavvbSync", "B", "WHISPER", "John-Johnson")
+      E("CHAT_MSG_ADDON", "BavvbSync", "S~1002~" .. item .. ":10", "WHISPER", "John-Johnson")
+      o.afterBye = BavvbScanHeld(item)
+      BAVVB_TAKE()
+      BAVVB_SLOTS = { { item, 4 }, { product, 2 } }; BAVVB_OWN = { [item] = 4, [product] = 2 }
+      E("BAG_UPDATE_DELAYED")
+      o.sentAfterBye = #BAVVB_TAKE()
+      -- she logs out while he is online: final changes, then bye
+      E("CHAT_MSG_ADDON", "BavvbSync", "W~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      BAVVB_OWN = { [item] = 1, [product] = 2 }
+      BAVVB_SLOTS = { { item, 1 }, { product, 2 } }
+      E("PLAYER_LOGOUT")
+      o.logout = BAVVB_TAKE()
+      return o`)
+    const item = out.item
+    expect(out.full).toBe(`John-Johnson SF~1795480000~${item}:7`)
+    expect(out.delta.length).toBe(1)
+    expect(out.delta[0]).toMatch(new RegExp(`^John-Johnson S~1795480000~`))
+    expect(out.delta[0]).toContain(`${item}:5`)
+    expect(out.none).toBe(0)
+    expect(out.pooled).toBe(15)  // her 5 (live, after the bag change) + his 10
+    expect(out.own).toBe(5)
+    expect(out.productPooled).toBe(2)
+    expect(out.afterBye).toBe(15)
+    expect(out.sentAfterBye).toBe(0) // offline after the bye, even though stock came after it
+    expect(out.logout).toEqual(['John-Johnson B']) // no counts at logout: TSM has let go of the mailbox by then
+  })
+  it('a craft while the full count runs still reaches the partner (checked again when the count ends)', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local item = BavvbScanFavorites.recipes[13].reagents[1][1]
+      BAVVB_OWN = { [item] = 7 }
+      BAVVB_SLOTS = { { item, 7 } }
+      TSM_API = { GetPlayerTotals = function(s) return BAVVB_OWN[tonumber(s:match("%d+"))] or 0, 0, 0, 0 end }
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      -- timers wait from here (as in the game)
+      local waiting = {}
+      C_Timer.After = function(_, fn) waiting[#waiting + 1] = fn end
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local function run(n) for i = 1, n do local fn = table.remove(waiting, 1); if not fn then return end; fn() end end
+      run(3) -- the count has started
+      BAVVB_OWN = { [item] = 8 }; BAVVB_SLOTS = { { item, 8 } } -- a craft mid-count
+      E("BAG_UPDATE_DELAYED")
+      run(100000)
+      -- what John ends up with for the item: the last value sent
+      local last
+      for _, m in ipairs(BAVVB_TAKE()) do
+        for id, n in m:gmatch("(%d+):(%d+)") do if tonumber(id) == item then last = tonumber(n) end end
+      end
+      return { last = last }`)
+    expect(out.last).toBe(8)
+  })
+  it('when TSM does not answer, nothing is sent (no bags-only guess that would empty the mail items)', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local item = BavvbScanFavorites.recipes[13].reagents[1][1]
+      BAVVB_SLOTS = { { item, 2 } }
+      TSM_API = { GetPlayerTotals = function(s) return tonumber(s:match("%d+")) == item and 9 or 0, 0, 0, 0 end } -- 2 in bags, 7 in mail
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local full = BAVVB_TAKE()
+      TSM_API.GetPlayerTotals = function() error("TSM is shutting down") end
+      BAVVB_SLOTS = { { item, 1 } }
+      E("BAG_UPDATE_DELAYED")
+      return { full = full[#full], after = BAVVB_TAKE() }`)
+    expect(out.full).toMatch(/~\d+:9$/)
+    expect(out.after).toEqual([])
+  })
+  it('says bye when Logout is pressed (still connected), hello again if the logout is cancelled, no second bye at the end', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      TSM_API = { GetPlayerTotals = function() return 0, 0, 0, 0 end }
+      E("PLAYER_LOGIN")
+      E("CHAT_MSG_ADDON", "BavvbSync", "W~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      Logout()
+      local pressed = BAVVB_TAKE()
+      E("LOGOUT_CANCEL")
+      local cancelled = BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "W~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      Logout()
+      local again = BAVVB_TAKE()
+      E("PLAYER_LOGOUT")
+      return { pressed = pressed, cancelled = cancelled, again = again, atEnd = BAVVB_TAKE(), done = BAVVB_LOGGED_OUT }`)
+    expect(out.done).toBe(true)
+    expect(out.pressed).toEqual(['John-Johnson B'])
+    expect(out.cancelled).toEqual(['John-Johnson H~0'])
+    expect(out.again).toEqual(['John-Johnson B'])
+    expect(out.atEnd).toEqual([])
+  })
+  it("the character's own mail counts from the last look at its mailbox until the mailbox is opened (TSM counts it only then)", () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      BavvbScanDB = { mailStock = { ["Player-1-ABC"] = { at = 1, items = { [8] = 22 } } } }
+      BAVVB_TSM_MAIL = 0 -- TSM: 3 in bags, its mail scanner still empty
+      TSM_API = { GetPlayerTotals = function(s) if tonumber(s:match("%d+")) == 8 then return 3 + BAVVB_TSM_MAIL, 0, 0, 0 end return 0, 0, 0, 0 end }
+      local before = BavvbScanHeld(8)
+      E("MAIL_SHOW"); BAVVB_TSM_MAIL = 22; E("MAIL_INBOX_UPDATE")
+      local after = BavvbScanHeld(8)
+      return { before = before, after = after }`)
+    expect(out.before).toBe(25)
+    expect(out.after).toBe(25) // TSM counts the mail itself now; the saved look isn't added twice
+  })
 })
+
