@@ -278,7 +278,7 @@ describe.skipIf(!haveReal)('FavCore.lua on Josh\'s favorites, scan and API price
 })
 
 // ---------- the shopping list's profit check and price caps (FavCore.checkList) ----------
-describe('FavCore.checkList: margin per craft and max prices', () => {
+describe('FavCore.checkList: % return on cost and max prices', () => {
   const base: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12, 13] }] }, settings: { importColumn: 2 } }
   const scan = readBavvbScan(new TextEncoder().encode(scanLua))
   const edits: Edits = { ...base, imports: scan.result.rows, importsInfo: { source: 'BavvbScan', at: new Date().toISOString(), count: 1, dataAt: new Date(scan.scanTime * 1000).toISOString() } }
@@ -286,8 +286,9 @@ describe('FavCore.checkList: margin per craft and max prices', () => {
   const favLua = exportLua(buildExport(game, result, edits, [band]), 0)
   const entries = [{ id: 10, count: 2 }, { id: 12, count: 1 }, { id: 13, count: 5 }]
 
-  /** The rule written out again from the app's own prices: factor = (exit value - margin - vendor reagents) / AH reagents. */
-  function expected(margin: number) {
+  /** The rule written out again from the app's own prices: keep = cost x pct; factor = (exit value / (1 + pct) -
+   *  vendor reagents) / AH reagents. `by` = a recipe's own %. */
+  function expected(pct: number, by: Record<number, number> = {}) {
     const chained = new Set<number>()
     for (const e of entries) for (const g of game.recipes.find((r) => r.id === e.id)!.reagents) chained.add(g.item)
     const recipes: Record<string, unknown> = {}
@@ -310,8 +311,10 @@ describe('FavCore.checkList: margin per craft and max prices', () => {
         else if (p.vendorBuy !== null) fixed += q * p.reagent
         else ah += q * p.reagent
       }
-      const factor = priced && ah > 0 ? (value! - margin - fixed) / ah : null
-      const flagged = profit === null || profit < margin
+      const p = (by[e.id] ?? pct) / 100
+      const cost = value !== null && profit !== null ? value - profit : null
+      const factor = priced && ah > 0 ? (value! / (1 + p) - fixed) / ah : null
+      const flagged = profit === null || cost === null || profit < cost * p
       if (factor !== null && factor > 0 && !flagged) {
         for (const [id] of qty) {
           const p = result.prices(id)
@@ -325,12 +328,14 @@ describe('FavCore.checkList: margin per craft and max prices', () => {
     return { recipes, caps }
   }
 
-  for (const margin of [0, 100, 1000]) {
-    it(`margin ${margin}c`, () => {
+  const cases: [string, number, Record<number, number>][] = [['0%', 0, {}], ['10%', 10, {}], ['40%', 40, {}], ['10%, Robe at 60%', 10, { 12: 60 }]]
+  for (const [label, pct, by] of cases) {
+    it(`return ${label}`, () => {
+      const ret = `{ pct = ${pct}, by = { ${Object.entries(by).map(([k, v]) => `[${k}] = ${v}`).join(', ')} } }`
       const got = runLua([CORE, favLua, scanLua, apiLua], `
         local res = BavvbScanFavCore.compute(BavvbScanFavorites, BavvbScanDB.scan, BavvbScanApi, "Alliance")
-        return BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, ${toLuaEntries(entries)}, ${margin})`)
-      const want = expected(margin)
+        return BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, ${toLuaEntries(entries)}, ${ret})`)
+      const want = expected(pct, by)
       for (const [id, w] of Object.entries(want.recipes) as [string, any][]) {
         const g = got.recipes[id]
         same(g.value, w.value, `${id} value`)
@@ -339,23 +344,24 @@ describe('FavCore.checkList: margin per craft and max prices', () => {
         same(g.factor, w.factor, `${id} factor`)
       }
       expect(got.caps).toEqual(want.caps)
-      if (process.env.BAVVB_PRINT) console.log(margin, JSON.stringify(got))
+      if (process.env.BAVVB_PRINT) console.log(label, JSON.stringify(got))
     })
   }
 
-  it('session: crafts x profit per craft; paying every max price keeps the margin on capped recipes', () => {
+  it('session: crafts x profit per craft; paying every max price keeps the return on capped recipes', () => {
     const got = runLua([CORE, favLua, scanLua, apiLua], `
       local res = BavvbScanFavCore.compute(BavvbScanFavorites, BavvbScanDB.scan, BavvbScanApi, "Alliance")
       local entries = ${toLuaEntries(entries)}
-      local check = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 100)
-      return BavvbScanFavCore.session(check, entries, 100)`)
+      local check = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 10)
+      return { s = BavvbScanFavCore.session(check, entries), r = check.recipes }`)
     const row = (id: number) => result.recipes.find((r) => r.recipe.id === id)!
-    // Bag x2 and Robe x1 on disenchant (both over 1s, capped), Potion x5 on its best exit (under the margin)
     const p10 = row(10).profitDE!, p12 = row(12).profitDE!, p13 = row(13).profitBest!
-    expect(p13).toBeLessThan(100)
-    same(got.expected, 2 * p10 + p12 + 5 * p13, 'expected')
-    same(got.floor, 2 * 100 + 100 + 5 * p13, 'floor')
-    expect(got.unpriced).toBe(0)
+    same(got.s.expected, 2 * p10 + p12 + 5 * p13, 'expected')
+    // a capped recipe keeps value x 10/110 per craft at its caps; one without caps keeps its own profit
+    const at = (id: number, p: number) => (got.r[id].factor > 0 && !got.r[id].flagged ? (got.r[id].value * 0.1) / 1.1 : p)
+    expect(got.r[10].atCaps ?? null).not.toBeNull()
+    same(got.s.floor, 2 * at(10, p10) + at(12, p12) + 5 * at(13, p13), 'floor')
+    expect(got.s.unpriced).toBe(0)
   })
 
   it('a capped search term puts the max price in gold in field 10', () => {
@@ -377,8 +383,8 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
     const got = runLua([CORE, favLua, scanLua, apiLua], `
       local res = BavvbScanFavCore.compute(BavvbScanFavorites, BavvbScanDB.scan, BavvbScanApi, "Alliance")
       local entries = { { id = 10, count = 1 }, { id = 12, count = 1 }, { id = 13, count = 1 } }
-      local picked = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 1000, { [10] = "AH", [12] = "AH" })
-      local plain = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 1000, nil)
+      local picked = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 10, { [10] = "AH", [12] = "AH" })
+      local plain = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 10, nil)
       return { picked = picked.recipes, plain = plain.recipes }`)
     expect(got.picked['10']).toMatchObject({ exit: 'AH', exits: ['Vendor', 'Disenchant', 'AH'] })
     same(got.picked['10'].value, row(10).ahValue, 'Bag AH value')
@@ -754,6 +760,35 @@ describe('CraftPanel.lua runs', () => {
     expect(out.ends).toEqual([true, true, false])
     expect(out.order).toEqual([12, 10, 11]) // Robe up past Bolt, then Bag down past Robe
     expect(out.text.slice(2, 5).map((l: string) => l.split(' ')[0])).toEqual(['Robe', 'Bag', 'Bolt'])
+  })
+
+  it('Queue Keep cell: the queue\'s % in grey; a click asks for the recipe\'s own %; blank goes back', () => {
+    const out = runLua(load, `
+      local asked
+      StaticPopupDialogs = {}
+      StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, data = data } end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanShop().recipes = { { id = 10, count = 1 }, { id = 12, count = 3 } }
+      BavvbScanShop().ret = 15
+      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
+      local before = BAVVB_ROW("Bag").cells[2].text
+      BAVVB_ROW("Bag").spec.cellClick[2]()
+      local text = asked.text
+      asked.data.set("12.5%")
+      local own = BavvbScanDB.shop.retBy[10]
+      local after = BAVVB_ROW("Bag").cells[2].text
+      asked.data.set("")
+      return { before = before, text = text, own = own, after = after, cleared = BavvbScanDB.shop.retBy[10] == nil, which = asked.which }`)
+    expect(out.before).toMatch(/15%/)
+    expect(out.before).toMatch(/^\|cff8c8c8c/) // grey: the queue's
+    expect(out.which).toBe('BAVVBSCAN_RETURN')
+    expect(out.text).toMatch(/Bag.*queue's 15%/s)
+    expect(out.own).toBe(12.5)
+    expect(out.after).toBe('12.5%')
+    expect(out.cleared).toBe(true)
   })
 
   it('Craft next: one press = one order of the first craftable queued recipe; waits for it; moves on', () => {

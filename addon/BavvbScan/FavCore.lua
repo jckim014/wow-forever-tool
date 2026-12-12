@@ -640,7 +640,19 @@ end
 
 -- ---------- profit check and price caps for the shopping list ----------
 
-C.DEFAULT_MARGIN = 1000 -- 10s per craft (Josh, 2026-11-24)
+-- The margin is a return on cost (Josh, 2026-12-12; was a flat amount per craft since 2026-11-24): a recipe must make
+-- at least `pct`% of what its reagents cost (profit / cost), so 100g epic patterns and 40g ones are judged alike.
+-- One % for the queue, and a % per recipe that overrides it. No floor (Josh).
+C.DEFAULT_RETURN = 10
+
+-- `ret`: a number (% for every recipe) or { pct = n, by = { [recipe ID] = n } }. -> pct(rid).
+function C.returnOf(ret)
+  if type(ret) == "table" then
+    local by = ret.by or {}
+    return function(rid) return by[rid] or ret.pct or C.DEFAULT_RETURN end
+  end
+  return function() return ret or C.DEFAULT_RETURN end
+end
 
 -- The exit a recipe is judged on, in the favorites rows and the shopping list alike: `want` (the one Josh picked)
 -- when it applies to that recipe, else Disenchant when the product can be disenchanted, else the best exit.
@@ -657,18 +669,22 @@ function C.exitOf(row, want)
 end
 
 -- For each recipe on the list: the exit it is judged on (`exits[id]`, the one Josh picked, when it applies to that
--- recipe; else Disenchant when the product can be disenchanted, else the best exit), the exits it can switch to, its value and profit per craft (the model's, as the panel's rows), and flagged = profit unknown or
--- under `margin`. Caps: the highest price per unit for each item on the list such that, paying the cap for every
--- AH-bought item, each recipe still makes `margin` per craft:
---   factor = (exit value - margin - off-list reagents) / AH reagents at the queue's prices, cap = that price x factor
--- `qprice` (optional, C.queuePrices): the queue's prices at depth; the profit is then the model's less what the
--- queue's amounts cost above today's prices (info.extra per craft). Without it, today's prices.
+-- recipe; else Disenchant when the product can be disenchanted, else the best exit), the exits it can switch to, its
+-- value and profit per craft (the model's, as the panel's rows), cost = value - profit, the return it must keep (`ret`,
+-- C.returnOf: pct per recipe) and flagged = profit unknown or under pct% of cost (keep = cost x pct / 100).
+-- Caps: the highest price per unit for each item on the list such that, paying the cap for every AH-bought item, each
+-- recipe still returns pct% on what it then costs (cost <= value / (1 + pct/100)):
+--   factor = (exit value / (1 + pct/100) - off-list reagents) / AH reagents at the queue's prices, cap = that price x factor
 -- with the reagents taken as the list buys them (the same crafted-reagent choice as C.shopping, per one craft,
 -- unrounded) at their reagent prices; vendor items are off the list and count at their price. An item used by several
--- recipes gets the lowest cap. A recipe under the margin (flagged) or with an unpriced reagent sets no caps.
--- Returns { recipes = { [id] = { name, exit, exits, value, profit, flagged, factor } }, caps = { [item] = copper } }.
-function C.checkList(fav, price, inter, entries, margin, exits, qprice)
-  margin = margin or C.DEFAULT_MARGIN
+-- recipes gets the lowest cap. A recipe under its return (flagged) or with an unpriced reagent sets no caps.
+-- atCaps = the profit per craft if every cap is paid (value x p / (1 + p)), for C.session.
+-- `qprice` (optional, C.queuePrices): the queue's prices at depth; the profit is then the model's less what the
+-- queue's amounts cost above today's prices (info.extra per craft). Without it, today's prices.
+-- Returns { recipes = { [id] = { name, exit, exits, value, profit, cost, pct, keep, flagged, factor, atCaps } },
+-- caps = { [item] = copper } }.
+function C.checkList(fav, price, inter, entries, ret, exits, qprice)
+  local pctOf = C.returnOf(ret)
   qprice = qprice or price
   local chained = {}
   for _, e in ipairs(entries) do
@@ -682,7 +698,14 @@ function C.checkList(fav, price, inter, entries, margin, exits, qprice)
       local row = C.recipe(fav, price, inter, e.id)
       local exit, names = C.exitOf(row, exits and exits[e.id])
       local info = { name = r.name, exit = exit and exit.name, exits = names, value = exit and exit.value, profit = exit and exit.profit }
-      info.flagged = info.profit == nil or info.profit < margin
+      info.pct = pctOf(e.id)
+      local p = info.pct / 100
+      local function judge()
+        info.cost = (info.value and info.profit) and info.value - info.profit or nil
+        info.keep = info.cost and info.cost * p or nil
+        info.flagged = info.profit == nil or info.keep == nil or info.profit < info.keep
+      end
+      judge()
       -- what one craft buys, as the list buys it
       local qty, order = {}, {}
       local function add(id, q)
@@ -706,13 +729,14 @@ function C.checkList(fav, price, inter, entries, margin, exits, qprice)
       -- at depth: the model's profit less what the queue's amounts cost above today's prices
       if extra ~= 0 and info.profit ~= nil and priced then
         info.profit = info.profit - extra
-        info.flagged = info.profit < margin
+        judge()
       end
       info.extra = extra
       if priced and ah > 0 then
-        local f = (info.value - margin - fixed) / ah
+        local f = (info.value / (1 + p) - fixed) / ah
         info.factor = f
-        if f > 0 and not info.flagged then -- a recipe already under the margin sets no caps (it is flagged instead)
+        if f > 0 and not info.flagged then -- a recipe already under its return sets no caps (it is flagged instead)
+          info.atCaps = info.value * p / (1 + p)
           for _, id in ipairs(order) do
             if not (fav.items[id] or {}).vendor then
               local cap = math.floor(qprice(id).reagent * f)
@@ -735,11 +759,10 @@ function C.searchTermCapped(name, qty, cap)
 end
 
 -- The list as one crafting session, from C.checkList: expected = sum of crafts x profit per craft on each recipe's
--- exit at today's prices; floor = the same if every AH item is bought at its max price (a recipe that sets caps then
--- keeps exactly the margin per craft; one under the margin or with nothing capped keeps its own profit). Recipes
+-- exit at the queue's prices; floor = the same if every AH item is bought at its max price (a recipe that sets caps
+-- then keeps exactly its return, atCaps per craft; one under it or with nothing capped keeps its own profit). Recipes
 -- without a profit are left out and counted. Returns { expected, floor, unpriced }.
-function C.session(check, entries, margin)
-  margin = margin or C.DEFAULT_MARGIN
+function C.session(check, entries)
   local expected, floor, unpriced = 0, 0, 0
   for _, e in ipairs(entries) do
     local c = check.recipes[e.id]
@@ -748,8 +771,7 @@ function C.session(check, entries, margin)
       if c.profit == nil then unpriced = unpriced + 1
       else
         expected = expected + n * c.profit
-        local capped = c.factor ~= nil and c.factor > 0 and not c.flagged
-        floor = floor + n * (capped and margin or c.profit)
+        floor = floor + n * (c.atCaps or c.profit)
       end
     end
   end

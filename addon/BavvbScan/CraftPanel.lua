@@ -88,9 +88,54 @@ function BavvbScanShop()
   local shop = BavvbScanDB.shop
   shop.recipes = shop.recipes or {}
   shop.name = shop.name or DEFAULT_LIST
-  shop.margin = shop.margin or Core.DEFAULT_MARGIN
+  shop.ret = shop.ret or Core.DEFAULT_RETURN -- % return on cost every recipe must keep (2026-12-12; shop.margin was a flat amount)
+  shop.retBy = shop.retBy or {} -- recipe ID -> its own % (overrides shop.ret)
   shop.exits = shop.exits or {} -- recipe ID -> the exit it is judged on
   return shop
+end
+
+local function pctText(n)
+  if n == nil then return "?" end
+  local t = string.format("%.1f", n):gsub("%.0$", "")
+  return t .. "%"
+end
+
+-- A typed % (blank = nil): "15", "12.5%" -> number
+local function parsePct(text)
+  text = (text or ""):gsub("%%", ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if text == "" then return nil, true end
+  return tonumber(text), false
+end
+
+-- Asks for a recipe's own % return in a small Blizzard dialog (blank = back to the queue's %).
+local function askReturn(rid, name)
+  if not (StaticPopupDialogs and StaticPopup_Show) then return end
+  StaticPopupDialogs.BAVVBSCAN_RETURN = StaticPopupDialogs.BAVVBSCAN_RETURN or {
+    text = "%s", button1 = ACCEPT or "Accept", button2 = CANCEL or "Cancel", hasEditBox = true,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    OnShow = function(self, data)
+      local eb = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+      if eb then eb:SetText(data and data.cur or ""); eb:HighlightText() end
+    end,
+    OnAccept = function(self, data)
+      local eb = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+      if eb and data then data.set(eb:GetText()) end
+    end,
+    EditBoxOnEnterPressed = function(self, data)
+      local d = data or (self:GetParent() and self:GetParent().data)
+      if d then d.set(self:GetText()) end
+      self:GetParent():Hide()
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+  }
+  local shop = BavvbScanShop()
+  local cur = shop.retBy[rid]
+  StaticPopup_Show("BAVVBSCAN_RETURN", "Keep at least this % return on " .. name .. "\n(blank = the queue's " .. pctText(shop.ret) .. ")", nil,
+    { cur = cur and tostring(cur) or "", set = function(text)
+      local n, blank = parsePct(text)
+      if blank then shop.retBy[rid] = nil elseif n then shop.retBy[rid] = n end
+      BavvbScanFavRefresh()
+    end })
 end
 
 local function settings()
@@ -566,7 +611,7 @@ end
 -- Column layouts per tab: name stretches, the rest are fixed widths from the right. `click` cells get a button.
 local COLUMNS = {
   crafts = { { w = 44, j = "LEFT" }, { w = 74 }, { w = 74 }, { w = 40 }, { w = 40 } },
-  queue = { { w = 64 }, { w = 74 }, { w = 80 } },
+  queue = { { w = 64 }, { w = 48 }, { w = 74 }, { w = 80 } },
   shop = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 }, { w = 74 } },
 }
 -- room on the right for a box + buttons (crafts: queue box + Add; queue: count box + up/down + x)
@@ -1215,7 +1260,7 @@ local function shopping(fav, res)
   local list = Core.shopping(fav, res.inter, shop.recipes, held)
   local need = Core.toBuy(list, held)
   local qprice, depth = Core.queuePrices(res.book, need)
-  return list, Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits, qprice), need, qprice, depth
+  return list, Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice), need, qprice, depth
 end
 
 local function underMargin(check)
@@ -1227,7 +1272,7 @@ local function underMargin(check)
   return names
 end
 
--- After each /bscan (BavvbScan.lua): name the queued recipes that no longer make the margin.
+-- After each /bscan (BavvbScan.lua): name the queued recipes that no longer make their return.
 function BavvbScanShopCheck()
   local fav = BavvbScanFavorites
   if not fav or fav.format ~= "bavvbfav" or not BavvbScanDB.shop or #BavvbScanShop().recipes == 0 then return end
@@ -1237,7 +1282,7 @@ function BavvbScanShopCheck()
     local c = check.recipes[e.id]
     if c and c.flagged then
       say("queue: " .. color(RED, c.name) .. (c.profit and (" makes " .. money(c.profit) .. " per craft on " .. (c.exit or "?")) or " can't be priced")
-        .. ", under your " .. money(shop.margin) .. " margin.")
+        .. ", under the " .. pctText(c.pct) .. " return it must keep.")
     end
   end
 end
@@ -1412,8 +1457,9 @@ end
 
 local function buildQueue(fav, res)
   local shop = BavvbScanShop()
-  header = { left = color(GREY, "Recipe"), cells = { color(GREY, "Can make"), color(GREY, "Profit each"), color(GREY, "Total"), "" },
-    cellTip = { { "Can make", "Crafts the reagents in your bags allow right now (crafted reagents count only if they are in the bags)." } } }
+  header = { left = color(GREY, "Recipe"), cells = { color(GREY, "Can make"), color(GREY, "Keep"), color(GREY, "Profit each"), color(GREY, "Total") },
+    cellTip = { { "Can make", "Crafts the reagents in your bags allow right now (crafted reagents count only if they are in the bags)." },
+      { "Keep", "The % return on cost the recipe must keep: the queue's (grey, set in Shopping) or its own (white). Click a recipe's cell to set its own; blank goes back to the queue's." } } }
   specs = {}
   if #shop.recipes == 0 then
     specs[1] = { left = "Nothing queued." }
@@ -1444,13 +1490,15 @@ local function buildQueue(fav, res)
     end
     specs[#specs + 1] = { key = "q:" .. rid, rid = rid, item = r and r.product, stock = r and r.product,
       left = r and ((c and c.flagged) and color(RED, r.name) or r.name) .. "" .. color(GREY, "  " .. (c and c.exit and exitShort(c.exit) or "")) .. firstText or color(RED, "Recipe " .. rid .. " (not in Favorites.lua)"),
-      cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can), each, profitText(c and c.profit and e.count * c.profit), "" },
+      cells = { can >= e.count and color(GREEN, tostring(can)) or tostring(can),
+        shop.retBy[rid] and pctText(shop.retBy[rid]) or color(GREY, pctText(shop.ret)), each, profitText(c and c.profit and e.count * c.profit) },
+      cellClick = r and { nil, function() askReturn(rid, r.name) end } or nil,
       tip = r and function()
         local row = res.row(rid)
         local used = Core.exitOf(row, shop.exits[rid])
         local t = recipeTip(row, used, res.book, true)
         t[#t] = color(GREY, "Click: open it in the profession window with " .. e.count .. " filled in, then press Create All.")
-        if c and c.flagged then t[#t + 1] = color(RED, "Under your " .. money(shop.margin) .. " margin at today's prices.") end
+        if c and c.flagged then t[#t + 1] = color(RED, "Under the " .. pctText(c.pct) .. " return it must keep" .. (c.keep and (" (" .. money(math.floor(c.keep + 0.5)) .. " per craft)") or "") .. ".") end
         for _, m in ipairs(first) do
           t[#t + 1] = color(GREY, "Make " .. qtyText(m.short) .. " " .. m.name .. " first: " .. m.crafts .. " x " .. m.recipeName
             .. (m.profession ~= r.profession and (" (" .. m.profession .. ")") or " (Craft next does this)") .. ".")
@@ -1465,7 +1513,7 @@ local function buildQueue(fav, res)
       btn = { text = "x", width = 24, onClick = function() queueRemove(rid); BavvbScanFavRefresh() end } }
   end
   specs[#specs + 1] = { left = "" }
-  specs[#specs + 1] = { left = color(GOLD, "Queued") .. color(GREY, "  ·  " .. crafts .. " crafts, expected at what the queue's amounts cost"), cells = { "", "", profitText(total), "" } }
+  specs[#specs + 1] = { left = color(GOLD, "Queued") .. color(GREY, "  ·  " .. crafts .. " crafts, expected at what the queue's amounts cost"), cells = { "", "", "", profitText(total) } }
 end
 
 -- ---------- Shopping ----------
@@ -1479,9 +1527,10 @@ local function buildShop(fav, res)
     return
   end
   local list, check, need, qprice, depth = shopping(fav, res)
-  specs[#specs + 1] = { key = "margin", left = "Keep at least" .. color(GREY, "  ·  silver per craft, after the AH cut"),
-    tip = { "Margin", "Each recipe must make at least this much per craft at its exit. Max prices keep it there; a recipe under it shows red in the queue and is named after each /bscan." },
-    box = { get = function() return math.floor(shop.margin / 100) end, set = function(n) shop.margin = math.max(0, math.floor(n or 0)) * 100 end } }
+  specs[#specs + 1] = { key = "margin", left = "Keep at least" .. color(GREY, "  ·  % return on cost, after the AH cut"),
+    tip = { "Keep at least", "Each recipe must return at least this % on what its reagents cost (profit / cost, at its exit, after the AH cut). Max prices keep it there; a recipe under it shows red in the queue and is named after each /bscan.",
+      color(GREY, "A recipe can have its own %: click its Keep cell in the Queue.") },
+    box = { get = function() return shop.ret end, set = function(n) if n then shop.ret = n end end } }
   specs[#specs + 1] = { key = "buyMade",
     left = "Crafted reagents" .. color(GREY, "  ·  " .. (shop.buyMade and "buy them ready-made" or "make them when cheaper")),
     btn = { text = shop.buyMade and "Make them" or "Buy them", width = 90, onClick = function()
@@ -1492,7 +1541,7 @@ local function buildShop(fav, res)
     tip = { "Crafted reagents", "Make them (default): where crafting a reagent (an oil, a bar) is cheaper than buying it, the list buys its ingredients and Craft next makes it first.",
       "Buy them: nothing is crafted; the list buys the reagents themselves, and every cost, profit and max price in this window uses their buy price.",
       color(GREY, "Same as switching Allow crafting off for every reagent in the shuffle app, here only.") } }
-  local sess = Core.session(check, shop.recipes, shop.margin)
+  local sess = Core.session(check, shop.recipes)
   specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at what the queue's amounts cost" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
     cells = { "", "", "", "", "", profitText(sess.expected) },
     tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit.", "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
