@@ -22,7 +22,7 @@
 -- falls back (recipe IDs that don't match: all recipes shown, with a note; no recipe selection: rows only highlight).
 
 local Core = BavvbScanFavCore
-local W, H, ROW, PAD, SIZE = 640, 560, 19, 10, 13
+local W, H, ROW, PAD, SIZE = 680, 560, 19, 10, 13 -- 680: room for the 7-day % after the Crafts names (Josh, 2026-12-12; was 640)
 local LIST_TOP = 122 -- the list starts this far below the window's top
 local panel, list, slider
 local rows = {}         -- the visible row buttons
@@ -1862,8 +1862,11 @@ local function placeDocked(p, host)
       p:SetHeight(math.max(360, host:GetHeight() * ratio))
     end
     moveAway(host)
+    p:SetClampedToScreen(true) -- dragged by itself: kept on screen so it can't be lost
   else
     restoreHost(host)
+    -- docked: follows the profession window off the screen's edge rather than being held on screen over it (Josh, 2026-12-12)
+    p:SetClampedToScreen(false)
     p:SetPoint("TOPLEFT", host, "TOPRIGHT", 52, 0) -- clear of the profession tabs on the window's right edge
     p:SetHeight(math.max(360, host:GetHeight()))
   end
@@ -1916,6 +1919,7 @@ function BavvbScanFavToggle()
   if mode == "profession" then restoreHost(ProfessionsFrame or TradeSkillFrame) end
   p.compact:Hide()
   mode = "alone"
+  p:SetClampedToScreen(true) -- dragged by itself: kept on screen so it can't be lost
   p:ClearAllPoints()
   local pos = BavvbScanDB.favPos
   if pos then p:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2]) else p:SetPoint("CENTER") end

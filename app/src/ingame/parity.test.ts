@@ -414,6 +414,7 @@ local function obj(kind)
     if k == "IsShown" then return function(self) return self.shown end end
     if k == "SetScript" or k == "HookScript" then return function(self, name, fn) self.scripts[name] = fn end end
     if k == "SetText" then return function(self, s) self.text = s end end
+    if k == "SetClampedToScreen" then return function(self, v) self.clamped = v end end
     if k == "GetText" then return function(self) return self.text end end
     if k == "GetParent" then return function(self) return self.parent end end
     if k == "Disable" then return function(self) self.disabled = true end end
@@ -641,6 +642,8 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       local p = BavvbScanFavPanel
       local at, h, moving
+      local own = {} -- /bsf's own clamping after each step (docked: off, so it can follow the window off screen)
+      own.docked = p.clamped
       p.GetEffectiveScale = function() return 1 end
       p.SetPoint = function(_, pt, rel, rp, x, y) at = { pt, rel == UIParent and "UIParent" or rel == ProfessionsFrame and "profession" or "?", rp, x, y } end
       p.SetHeight = function(_, v) h = v end
@@ -653,15 +656,20 @@ describe('CraftPanel.lua runs', () => {
       local dragDocked = moving or false
       BavvbScanCompactToggle()
       local compact = { host = hp[1], clamped = clamped, at = at, h = h, label = p.compact.text, saved = BavvbScanDB.compact }
+      own.compact = p.clamped
       p.scripts.OnDragStart(p); p.scripts.OnDragStop(p)
       local dragged = { moving = moving, pos = BavvbScanDB.compactPos }
       BavvbScanCompactToggle()
       local full = { host = hp[1], clamped = clamped, at = at, label = p.compact.text, saved = BavvbScanDB.compact or false }
+      own.full = p.clamped
       BavvbScanCompactToggle()
       local again = at
       BAVVB_EVENT("TRADE_SKILL_CLOSE")
       local closed = { host = hp[1], saved = BavvbScanDB.compact }
-      return { docked = docked, dragDocked = dragDocked, compact = compact, dragged = dragged, full = full, again = again, closed = closed }`)
+      BavvbScanFavToggle()
+      own.alone = p.clamped
+      return { docked = docked, dragDocked = dragDocked, compact = compact, dragged = dragged, full = full, again = again, closed = closed, own = own }`)
+    expect(out.own).toEqual({ docked: false, compact: true, full: false, alone: true })
     expect(out.docked).toEqual({ button: true, label: 'Compact' })
     expect(out.dragDocked).toBe(false) // docked beside the profession window: not draggable
     // 300, 700 at the window's scale 1.2 -> 360, 840 in /bsf's units; height 600 x 1.2 = 720; the window off the left edge
