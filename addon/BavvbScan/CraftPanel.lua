@@ -226,12 +226,17 @@ local function stockCount(id)
   stockCache[id] = n
   return n
 end
--- a row's name with the stock of its product after it ("" in the name marks the place; none held = nothing shown)
+-- a row's name with the stock of its product after it ("\001" in the name marks the place; none held = nothing shown),
+-- then the row's tag (s.tag(), worked out when drawn: the Crafts rows' cost now vs the 7-day average)
+local function marks(s)
+  local n = s.stock and stockCount(s.stock) or 0
+  return (n > 0 and (" (" .. n .. ")") or "") .. (s.tag and s.tag() or "")
+end
 local function withStock(s)
   local text = s.left or ""
-  if not s.stock then return text end
-  local n = stockCount(s.stock)
-  return (text:gsub("", n > 0 and (" (" .. n .. ")") or "", 1))
+  if not (s.stock or s.tag) then return text end
+  local m = marks(s)
+  return (text:gsub("\001", function() return m end, 1))
 end
 -- The name shortened to fit `avail` pixels with its "(n)" whole (Josh, 2026-12-12: the pooled count made long names cut
 -- off the count): `pre` = the text before the stock mark (plain at its end), `tail` = " (n)" and what follows;
@@ -250,17 +255,17 @@ function BavvbScanFitName(pre, tail, measure, avail)
   return best or ("..." .. tail)
 end
 
--- sets a row's name with its stock, shortened to fit when needed
+-- sets a row's name with its stock (and tag), shortened to fit when needed
 local function setName(fs, s, avail)
   local text = withStock(s)
   fs:SetText(text)
-  if not s.stock or not (avail and avail > 0) or not fs.GetStringWidth then return end
+  if not (s.stock or s.tag) or not (avail and avail > 0) or not fs.GetStringWidth then return end
   local w = fs:GetStringWidth()
   if not w or w <= avail then return end
   local pre, post = string.match(s.left or "", "^(.-)\001(.*)$")
-  local n = stockCount(s.stock)
-  if not pre or n <= 0 then return end
-  fs:SetText(BavvbScanFitName(pre, " (" .. n .. ")" .. post, function(t) fs:SetText(t); return fs:GetStringWidth() or 0 end, avail))
+  local m = marks(s)
+  if not pre or m == "" then return end
+  fs:SetText(BavvbScanFitName(pre, m .. post, function(t) fs:SetText(t); return fs:GetStringWidth() or 0 end, avail))
 end
 local function mailCount(id)
   if BavvbScanMailHeld then return (BavvbScanMailHeld(id)) end
@@ -1199,6 +1204,18 @@ local function apiTip(book)
   return "° Hourly API price (" .. (t or "?") .. "): not in your /bscan" .. (book.scanTime and "" or " (no scan on this faction yet)") .. "."
 end
 
+-- The Crafts row's tag after the name (Josh, 2026-12-12): cost now vs the 7-day average, green below, red above; nothing
+-- when the history is missing or the two round to the same %. Worked out when the row is drawn (rows on screen only).
+local function historyTag(r)
+  local fav = BavvbScanFavorites
+  local h = r.cheapest and fav and fav.recipes and fav.recipes[r.id] and prices(fav).history(r.id)
+  if not (h and h.avg and h.avg > 0) then return "" end
+  local pct = math.floor(math.abs(r.cheapest / h.avg - 1) * 100 + 0.5) -- rounded as in the hover's "(now N% below)"
+  if pct == 0 then return "" end
+  if r.cheapest < h.avg then return "  " .. color(GREEN, "-" .. pct .. "%") end
+  return "  " .. color(RED, "+" .. pct .. "%")
+end
+
 -- Under Cost: the recipe's 7-day average and low cost (Josh, 2026-12-11: craft ahead when making it is cheap now).
 -- Cost now stays this window's own (your /bscan, API filling gaps); the history is the hourly API data.
 local function historyLines(t, r)
@@ -1417,6 +1434,7 @@ local function buildCrafts(fav, res)
     if known and not x.known then name = color(GREY, name) end
     if q then name = name .. color(GREY, "  (" .. q .. " queued)") end
     specs[#specs + 1] = { key = "c:" .. rid, rid = rid, left = name, star = x.star, item = r.product, stock = r.product,
+      tag = function() return historyTag(r) end,
       starClick = function() stars[rid] = not stars[rid] or nil; BavvbScanFavRefresh() end,
       cells = { color(GREY, used and exitShort(used.name) or "-"),
         r.ahPrice and (x.spike and color(AMBER, money(r.ahPrice) .. " !") or priced(r.ahPrice, r.ahSource)) or color(GREY, "-"),

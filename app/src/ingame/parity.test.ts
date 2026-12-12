@@ -589,10 +589,15 @@ describe('CraftPanel.lua runs', () => {
       local tip = BAVVB_ROW("Bag").spec.tip()
       local out = {}
       for _, l in ipairs(tip) do out[#out + 1] = type(l) == "table" and (BAVVB_PLAIN(l[1]) .. " = " .. BAVVB_PLAIN(l[2])) or BAVVB_PLAIN(l) end
-      return { text = table.concat(out, "\\n") }`).text as string
-    const tip = tipOf(withHistory)
+      return { text = table.concat(out, "\\n"), name = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text) }`)
+    const tip = tipOf(withHistory).text as string
     expect(tip).toMatch(/\nCost = [^\n]+\n7-day average  \(now (\d+% (below|above)|about the same)\) = [^\n]+\n7-day low  \(1 hour in 10 was cheaper\) = /)
-    expect(tipOf(apiLua)).not.toMatch(/7-day/)
+    expect(tipOf(apiLua).text).not.toMatch(/7-day/)
+    // the row's name carries the same % (Josh, 2026-12-12): -N% below the 7-day average, +N% above, nothing without history
+    const m = /now (\d+)% (below|above)/.exec(tip)
+    expect(m).not.toBeNull()
+    expect(tipOf(withHistory).name).toBe(`Bag  ${m![2] === 'below' ? '-' : '+'}${m![1]}%`)
+    expect(tipOf(apiLua).name).toBe('Bag')
   })
 
   it('(n) after a product\'s name: TSM\'s totals (bags, bank, mail, AH, alts), else bags + bank; nothing when none', () => {
