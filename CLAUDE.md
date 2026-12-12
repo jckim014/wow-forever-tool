@@ -414,7 +414,22 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-10 evening, last): talk only, no code or data changes. Reversal of the earlier
+**Where we left off** (2026-12-11 to 12-12, last): **paid cost + live common pool between the two clients**
+(BavvbScan 2.11-2.14; 35d8f11, 7ba17ff, 3136a1e, 616a4b8, 50b8740, e82045c, all pushed; copied to the WoW folder;
+TSM patch re-applied with BSCostNow and BSPaid). BSCost = what he paid (FIFO lots from the mail ledger,
+`collector/paidCosts.mjs` -> PaidCosts.lua + SharedCrafts.lua `pc`; no-record units at today's price; his crafted
+reagents at their own paid craft cost), BSCostNow = market, BSPaid = his purchase cost per unit held (TSM tooltip).
+CraftSync.lua: Simone-Sharpe and John-Johnson share crafts, purchases and stock (recipe-file items) live by addon
+whispers (no TSM sync, friends list or guild; nothing hidden from chat; no ping safety net, Josh's choices); /bsf shows
+the pooled count; offline partner = last known stock; `/bsf sync` for status. Fixes from his tests: login check case,
+a 3 s freeze per bag change (now slot/mail change detection + batched recount, measured 0.5-1 ms per 100 lookups),
+bye sent on Logout press, TSM's unopened-mail gap filled from the saved mailbox look, hourly sync "database is not
+open" (own handle; 00:56 run wrote 2224 crafts / 205 items). Explained: Flask cost climbing in a 64 batch (FIFO uses
+the 12-10 expensive lots), 1c BSPaid gap between accounts (each uses its own today's price), simultaneous logout
+(self-correcting at the next hello). Josh clears the stale Tailoring recipe flags himself (/run line given).
+Details: docs/bavvbscan.md.
+
+Before that (2026-12-10 evening): talk only, no code or data changes. Reversal of the earlier
 debrief: the flask recipes turned out to be open to everyone, and Josh is the main crafter posting flasks, with
 nobody undercutting him. He was happy and a little guilty: about his outburst earlier that day, and about not
 deserving the luck. Then economics: derived demand, Ricardian rent and fixed proportions (when one reagent gets
@@ -547,7 +562,11 @@ Open items to raise when relevant:
   after copying new ledger records (Market's Crafting Refresh or collector/ledger.mjs updateLedger). Lead with what
   changed since the previous report (reports/, baseline 2026-12-05 before raids), Alliance only; figures first, then
   discuss. His primary risk: raider demand falling off slowly and unseen.
-- **TSM patch** (2026-12-05; 12-06 adds BSCost and the tooltip's crafting cost line): a TSM update replaces it; BavvbScan prints a red line at login (price sources only; the
+- **Craft sync** (2026-12-12): more partner characters later (Josh: "add characters at a later time"; PARTNERS in
+  CraftSync.lua). Known small gap: a purchase saved with a time older than an already-sent craft can be skipped in
+  catch-up after a logout (the hourly PC sync fills it); possible fix = a separate "since" for purchases, only if he
+  asks. Offered, unanswered: rename the "at today's prices" label; delete the leftover FavPanel.lua in the WoW folder.
+- **TSM patch** (2026-12-05; 12-06 adds BSCost and the tooltip's crafting cost line; 12-11/12 BSCostNow, BSPaid): a TSM update replaces it; BavvbScan prints a red line at login (price sources only; the
   tooltip labels aren't checked). Fix: Josh's "Apply TSM patch" shortcut (Desktop and Documents\Forever Web App; also
   runs the 11-18 Dashboard Activity Log fix, F:\World of Warcraft\TSM-DisableActivityLog.ps1), or
   `node data/private/tsm-patch/apply.mjs` + /reload (stops with an error if TSM

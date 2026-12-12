@@ -532,3 +532,13 @@ are normal background Node processes; don't stop them).
   proportions: a cheaper reagent's saving moves to the limited reagent while the product price holds; cost sets the
   price only when supply can grow (Marshall's scissors). Established ideas, with assumptions (crafters compete,
   no substitutes, prices adjust quickly). No code or data changes.
+
+2026-12-11 to 12-12 (paid cost + live common pool; 35d8f11, 7ba17ff, 3136a1e, 616a4b8, 50b8740, e82045c, pushed):
+  ecosystem check (all healthy; /bsf "out of sync" = 101 stale Tailoring recipe flags, Josh clears them). Josh: BSCost
+  = his purchase cost from now on (his cheap stock is used up). BavvbScan 2.11 BSCost paid / BSCostNow market
+  (collector/paidCosts.mjs FIFO replay -> PaidCosts.lua, SharedCrafts pc); 2.12-2.13 CraftSync.lua: crafts, purchases
+  and stock in one pool between Simone-Sharpe and John-Johnson via addon whispers (no TSM account sync, friends list,
+  guild or chat filter; ToS-clean, information only); 2.14 BSPaid on TSM's tooltip. Bugs found in his tests and fixed:
+  TSM-patch check case, 3 s freeze per bag change (measured with his /run, now ~1 ms), bye at Logout press, stock drop
+  at logout/reload (TSM mail counted only after the mailbox opens: saved look used), hourly sync db handle. Talks:
+  Marefoil/Death Lotus position from the ledger, Flask cost climb in a batch (FIFO), simultaneous logout.
