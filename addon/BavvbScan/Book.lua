@@ -71,9 +71,10 @@ end
 -- sharedCrafts.mjs) from every account's saved book; it includes this account's own records, possibly older copies,
 -- so a record is known by character GUID + record id and this account's own copy wins, except for the paid cost: the
 -- PC's (pc, from both accounts' ledgers, 2026-12-11) replaces the one worked out in game. Each record comes back with
--- cost = paid (nil when not known: an old record the PC hasn't priced) and costNow = market at craft time. Returns
--- the craft records oldest first (as heldCost expects).
-function Core.mergeCrafts(own, shared)
+-- cost = paid (nil when not known: an old record the PC hasn't priced) and costNow = market at craft time. `remote` =
+-- crafts the other account's client whispered (CraftSync.lua, same fields as the file's), used where neither has
+-- the record. Returns the craft records oldest first (as heldCost expects).
+function Core.mergeCrafts(own, shared, remote)
   local out, byKey = {}, {}
   local function key(g, i) return tostring(g) .. "|" .. tostring(i) end
   for _, s in ipairs(shared or {}) do byKey[key(s.g, s.i)] = s end
@@ -90,6 +91,13 @@ function Core.mergeCrafts(own, shared)
     end
   end
   for _, s in ipairs(shared or {}) do
+    local k = key(s.g, s.i)
+    if not seen[k] then
+      seen[k] = true
+      out[#out + 1] = { kind = "craft", guid = s.g, id = s.i, t = s.t, product = s.p, made = s.m, cost = s.pc, costNow = s.c, faction = s.f }
+    end
+  end
+  for _, s in ipairs(remote or {}) do
     local k = key(s.g, s.i)
     if not seen[k] then
       seen[k] = true
@@ -304,13 +312,18 @@ local function settleCrafts(force)
   for product, w in pairs(waiting) do
     local cur = count(product)
     local each = Core.share(cur - (last[product] or cur), #w.records)
+    local done
     if each then
       for _, rec in ipairs(w.records) do rec.made, rec.madeSrc = each, "bags" end
       BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1
       waiting[product], last[product] = nil, nil
+      done = true
     elseif force or now() - w.at > BAG_WAIT then
       waiting[product], last[product] = nil, nil -- nothing arrived: the recipe's amount stays
+      done = true
     end
+    -- units made are final: the other account's client gets the craft (CraftSync.lua)
+    if done and BavvbScanCraftSettled then for _, rec in ipairs(w.records) do pcall(BavvbScanCraftSettled, rec) end end
   end
 end
 

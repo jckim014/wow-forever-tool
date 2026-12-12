@@ -2,7 +2,7 @@
 ## Title: BavvbScan
 ## Notes: Full auction house scans on request (/bscan), a log of auction sales collected at the mailbox, and a crafting window with live costs, a queue and an Auctionator shopping list (/bsf); buys the queue's vendor items at a merchant; skips chosen NPC dialogue windows; gives its prices to TSM (BSNow etc., and BSCost: what the units you hold cost to craft); records crafts, auction posts and vendor purchases for the crafting ledger; warns when a recipe in the game differs from the app.
 ## Author: Bavvb
-## Version: 2.11
+## Version: 2.12
 ## SavedVariables: BavvbScanDB
 
 FavCore.lua
@@ -14,6 +14,7 @@ PriceSource.lua
 BavvbScan.lua
 Sales.lua
 Book.lua
+CraftSync.lua
 MailStock.lua
 RecipeCheck.lua
 CraftPanel.lua

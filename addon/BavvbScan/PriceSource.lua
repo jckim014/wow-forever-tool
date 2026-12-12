@@ -74,8 +74,8 @@ local function held(id)
   return n or 0
 end
 
--- this account's crafts plus the other accounts' from SharedCrafts.lua (BavvbScanSharedCrafts, written by the PC),
--- merged once per change of either (TSM asks for BSCost often)
+-- this account's crafts plus the other accounts' from SharedCrafts.lua (BavvbScanSharedCrafts, written by the PC) and
+-- from the other client live (CraftSync.lua), merged once per change of any (TSM asks for BSCost often)
 local merged, mergedKey = nil, nil
 local function craftRecords()
   local book = BavvbScanDB and BavvbScanDB.book
@@ -83,7 +83,10 @@ local function craftRecords()
   local shared = BavvbScanSharedCrafts and BavvbScanSharedCrafts.records
   local key = tostring(own) .. "|" .. #own .. "|" .. tostring(book and book.next) .. "|" .. tostring(shared)
     .. "|" .. tostring(BavvbScanBookVersion) -- Book.lua: bumped when a record is added or a craft's units made settle
-  if key ~= mergedKey then merged, mergedKey = BavvbScanBookCore.mergeCrafts(own, shared), key end
+    .. "|" .. tostring(BavvbScanSyncVersion) -- CraftSync.lua: bumped when the other account's client sends a craft
+  if key ~= mergedKey then
+    merged, mergedKey = BavvbScanBookCore.mergeCrafts(own, shared, BavvbScanSyncCrafts and BavvbScanSyncCrafts() or nil), key
+  end
   return merged
 end
 

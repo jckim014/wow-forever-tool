@@ -396,6 +396,7 @@ const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8'
 const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
 const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
 const BOOK = readFileSync(resolve(ROOT, 'addon/BavvbScan/Book.lua'), 'utf8')
+const SYNC = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftSync.lua'), 'utf8')
 export const WOW_STUBS = `
 local frames = {}
 BAVVB_FRAMES = frames
@@ -1440,5 +1441,109 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       return { first = first.cost, second = second.cost, want1 = perUnit1, want2 = perUnit2 }`)
     expect(out.first).toBe(out.want1)
     expect(out.second).toBe(out.want2)
+  })
+})
+
+describe('CraftSync.lua shares crafts with the other account\'s client', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  const STUBS = `
+    function hooksecurefunc() end
+    function UnitName() return "Simone" end
+    function UnitFullName() return "Simone", "Sharpe" end
+    function GetRealmName() return "R" end
+    ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+    BAVVB_SENT = {}
+    C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end,
+      SendAddonMessage = function(prefix, msg, kind, target) BAVVB_SENT[#BAVVB_SENT + 1] = target .. " " .. msg end }
+    function BAVVB_TAKE() local o = BAVVB_SENT; BAVVB_SENT = {}; return o end
+  `
+  it('encodes and decodes a craft, rejects junk, and works out what the other side already has', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, BOOK, SYNC], `
+      local C = BavvbScanSyncCore
+      local r = { g = "Player-1-B", i = "b-John-5-1", t = 500, p = 7, m = 2, pc = 300, c = 450, f = "Alliance" }
+      local back = C.decode(C.encode(r))
+      local noCost = C.decode(C.encode({ g = "G", i = "x", t = 1, p = 7, m = 1 }))
+      local shared = { { g = "OWN", t = 900 }, { g = "Player-1-B", t = 400 }, { g = "Player-1-B", t = 450 } }
+      local book = { { kind = "craft", t = 10, made = 1, product = 7, guid = "OWN", id = "a", cost = 5 },
+        { kind = "craft", t = 30, made = 2, product = 7, guid = "OWN", id = "b", cost = 8, costNow = 9, paid = true },
+        { kind = "post", t = 40 }, { kind = "craft", t = 50, made = 0, product = 7 } }
+      local newer = C.newer(book, 20)
+      return { enc = C.encode(r), same = back.g == r.g and back.i == r.i and back.t == 500 and back.p == 7 and back.m == 2 and back.pc == 300 and back.c == 450 and back.f == "Alliance",
+        noCost = tostring(noCost.pc) .. tostring(noCost.c), junk = tostring(C.decode("C~~x~1~7~1~~~")) .. tostring(C.decode("hello")),
+        sinceFile = C.since({}, "John-Johnson", shared, { OWN = true }), sinceGot = C.since({ newest = { ["John-Johnson"] = 600 } }, "John-Johnson", shared, { OWN = true }),
+        newer = #newer, nb = newer[1].i .. ":" .. tostring(newer[1].pc) .. ":" .. tostring(newer[1].c),
+        old = C.fromBook(book[1]).c .. ":" .. tostring(C.fromBook(book[1]).pc), norm = C.norm("John-Johnson") == C.norm("john johnson") }`)
+    expect(out.enc).toBe('C~Player-1-B~b-John-5-1~500~7~2~300~450~Alliance')
+    expect(out.same).toBe(true)
+    expect(out.noCost).toBe('nilnil')
+    expect(out.junk).toBe('nilnil')
+    expect(out.sinceFile).toBe(450) // the other account's newest craft in SharedCrafts.lua (own account's ignored)
+    expect(out.sinceGot).toBe(600)
+    expect(out.newer).toBe(1)
+    expect(out.nb).toBe('b:8:9')
+    expect(out.old).toBe('5:nil')    // a pre-2.11 record: its cost is the market figure, no paid cost
+    expect(out.norm).toBe(true)
+  })
+  it('says hello at login, stops after "no player named", catches up and sends new crafts once the partner says hello, counts received crafts in BSCost', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      BAVVB_HELD = 0
+      TSM_API = { GetPlayerTotals = function(s) return BAVVB_HELD, 0, 0, 0 end }
+      BavvbScanDB = { book = { format = "bavvbbook", version = 1, next = 2, records = {
+        { kind = "craft", guid = "Player-1-ABC", id = "b-Simone-100-1", t = 100, product = 7, made = 1, cost = 40, costNow = 50, paid = true, faction = "Alliance" } } } }
+      local o = {}
+      E("PLAYER_LOGIN")
+      o.login = BAVVB_TAKE()
+      -- John is offline: the game says so (left in chat); a craft then goes nowhere
+      E("CHAT_MSG_SYSTEM", "No player named 'John-Johnson' is currently playing.")
+      BAVVB_BAGS = { [7] = 0 }
+      E("UNIT_SPELLCAST_START", "player", "c1", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 13)
+      BAVVB_BAGS[7] = 2; E("BAG_UPDATE_DELAYED")
+      o.offline = BAVVB_TAKE()
+      -- John logs in and says hello: he has nothing from Simone after t 100
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~100", "WHISPER", "John-Johnson")
+      o.hello = BAVVB_TAKE()
+      -- a new craft goes to him as soon as its units made settle
+      BAVVB_BAGS[7] = 2
+      E("UNIT_SPELLCAST_START", "player", "c2", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c2", 13)
+      o.beforeSettle = #BAVVB_SENT
+      BAVVB_BAGS[7] = 4; E("BAG_UPDATE_DELAYED")
+      o.live = BAVVB_TAKE()
+      -- John's craft arrives: 3 units at a paid cost of 300 (100 each); BSCost here counts it at once
+      BAVVB_HELD = 3
+      o.costBefore = BavvbScanPrice(8, "cost")
+      E("CHAT_MSG_ADDON", "BavvbSync", "C~Player-1-B~b-John-500-1~2000000000~8~3~300~450~Alliance", "WHISPER", "John-Johnson")
+      o.costAfter = BavvbScanPrice(8, "cost")
+      o.costNowAfter = BavvbScanPrice(8, "costnow")
+      -- the same craft again (and later in SharedCrafts.lua) counts once; a stranger's message is ignored
+      E("CHAT_MSG_ADDON", "BavvbSync", "C~Player-1-B~b-John-500-1~2000000000~8~3~300~450~Alliance", "WHISPER", "John-Johnson")
+      E("CHAT_MSG_ADDON", "BavvbSync", "C~Player-9-Z~z~2000000001~8~1~1~1~Alliance", "WHISPER", "Someone-Else")
+      local n = 0
+      for _ in pairs(BavvbScanDB.sync.crafts) do n = n + 1 end
+      o.kept = n
+      o.newest = BavvbScanDB.sync.newest["John-Johnson"]
+      -- he logs out
+      E("CHAT_MSG_ADDON", "BavvbSync", "B", "WHISPER", "John-Johnson")
+      BAVVB_BAGS[7] = 4
+      E("UNIT_SPELLCAST_START", "player", "c3", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c3", 13)
+      BAVVB_BAGS[7] = 6; E("BAG_UPDATE_DELAYED")
+      o.afterBye = BAVVB_TAKE()
+      return o`)
+    expect(out.login).toEqual(['John-Johnson H~0'])
+    expect(out.offline).toEqual([])
+    // reply first, then the crafts he is missing (only after t 100: the craft made while he was offline)
+    expect(out.hello[0]).toBe('John-Johnson W~0')
+    expect(out.hello.length).toBe(2)
+    expect(out.hello[1]).toMatch(/^John-Johnson C~Player-1-ABC~b-Xria-|^John-Johnson C~Player-1-ABC~b-Simone-/)
+    expect(out.beforeSettle).toBe(0)
+    expect(out.live.length).toBe(1)
+    expect(out.live[0]).toMatch(/^John-Johnson C~Player-1-ABC~.*~7~2~/)
+    expect(out.costAfter).toBe(100)
+    expect(out.costNowAfter).toBe(150)
+    expect(out.costAfter).not.toBe(out.costBefore)
+    expect(out.kept).toBe(1)
+    expect(out.newest).toBe(2000000000)
+    expect(out.afterBye).toEqual([])
   })
 })
