@@ -10,9 +10,12 @@
 --           from 10 up, one decimal below)
 --   cost    what the units you hold cost to craft (Josh, 2026-12-06: a floor near breakeven for the batch being sold):
 --           the newest crafts in the crafting book cover the units held (TSM's totals: bags, bank, mail, AH, on every
---           character TSM knows), each at the cost /bsf showed when it was crafted; units no craft covers at today's
---           cost to craft one (Book.lua Core.heldCost). Nothing held = today's cost to craft one.
+--           character TSM knows), each at what its reagents were paid (2.11, Josh 2026-12-11; the PC's figure from
+--           SharedCrafts.lua where it has one); units no craft covers, or a craft with no paid cost, at today's cost
+--           to craft one (Book.lua Core.heldCost). Nothing held = today's cost to craft one.
 --           Crafts come from this account's book plus SharedCrafts.lua (every account's crafts, written by the PC).
+--   costnow the same with each craft at the market cost /bsf showed when it was crafted (BSCost until 2.10; Josh
+--           may switch his TSM formulas to it).
 -- BavvbScanPriceListen(fn): fn(which) runs when the figures change: which = nil after a new /bscan (BavvbScan.lua
 -- calls BavvbScanPriceChanged()), "cost" when only BSCost can have changed (a craft, bags, mail, auctions).
 -- Reads only BavvbScan's own data and TSM's public stock totals (TSM_API.GetPlayerTotals).
@@ -79,21 +82,25 @@ local function craftRecords()
   local own = (book and book.records) or {}
   local shared = BavvbScanSharedCrafts and BavvbScanSharedCrafts.records
   local key = tostring(own) .. "|" .. #own .. "|" .. tostring(book and book.next) .. "|" .. tostring(shared)
+    .. "|" .. tostring(BavvbScanBookVersion) -- Book.lua: bumped when a record is added or a craft's units made settle
   if key ~= mergedKey then merged, mergedKey = BavvbScanBookCore.mergeCrafts(own, shared), key end
   return merged
 end
 
-local function heldCost(id)
+-- for Book.lua: a craft's reagents held when it starts
+BavvbScanHeld = held
+
+local function heldCost(id, field)
   local nowEach = BavvbScanCostEachNow and BavvbScanCostEachNow(id) or nil
-  local v = BavvbScanBookCore.heldCost(craftRecords(), id, faction(), held(id), nowEach)
+  local v = BavvbScanBookCore.heldCost(craftRecords(), id, faction(), held(id), nowEach, field)
   return v and math.floor(v + 0.5) or nil
 end
 
 function BavvbScanPrice(id, key)
   id = tonumber(id)
   if not id then return nil end
-  if key == "cost" then
-    local ok, v = pcall(heldCost, id)
+  if key == "cost" or key == "costnow" then
+    local ok, v = pcall(heldCost, id, key == "costnow" and "costNow" or "cost")
     return ok and v or nil
   end
   local scan, api, k = sources()
@@ -157,7 +164,11 @@ f:SetScript("OnEvent", function()
     if not ok or type(keys) ~= "table" then return end
     local have = {}
     for _, k in ipairs(keys) do have[k] = true end
-    if have.bsnow and have.bscost then return end
+    if have.bsnow and have.bscost and have.bscostnow then return end
+    if have.bsnow and have.bscost then
+      print("|cffffd100BavvbScan|r: |cffff5050TSM's BavvbScan patch is from before BSCostNow: run the re-apply script (data/private/tsm-patch), then /reload.|r")
+      return
+    end
     if have.bsnow then
       print("|cffffd100BavvbScan|r: |cffff5050TSM's BavvbScan patch is from before BSCost: run the re-apply script (data/private/tsm-patch), then /reload.|r")
       return

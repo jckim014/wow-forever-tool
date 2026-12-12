@@ -3,9 +3,12 @@
 --   craft   a finished craft: recipe, product, units made, reagents used (UNIT_SPELLCAST_SUCCEEDED for a recipe in
 --           Favorites.lua; reagents from the recipe, x1 per craft). made = the product units that reached the bags
 --           (madeSrc "bags"), else the recipe's amount (madeSrc "recipe": nothing arrived in time, e.g. bags moved).
---           cost = what one craft cost at that moment, as /bsf showed it (the recipe's cheapest path at this
---           character's prices, with the window's make/buy switch; Josh, 2026-12-06: the floor for TSM's BSCost);
---           none when a reagent had no price.
+--           cost = what the craft's reagents were paid (2.11, Josh 2026-12-11: BSCost is his purchase cost): each
+--           reagent from its oldest lots held (PaidCosts.lua, written by the PC from the ledger, plus this account's
+--           own purchases and crafts since; Core.paidCost), units with no record at the price /bsf shows today;
+--           costNow = what one craft cost at today's prices, as /bsf showed it (the recipe's cheapest path at this
+--           character's prices, with the window's make/buy switch; BSCost until 2.10, now BSCostNow); paid = true
+--           (2.11+; older records have only cost = the market figure). Either is none when a reagent had no price.
 --   post    an auction posted (C_AuctionHouse.PostCommodity / PostItem, whoever calls them: Blizzard's UI, TSM,
 --           Auctionator): itemID, item (name), count, unit price, duration, deposit = the game's own deposit calculation for that
 --           post. status "ok" once AUCTION_HOUSE_AUCTION_CREATED came, "unconfirmed" when it didn't within 30 s (a post
@@ -40,7 +43,9 @@ end
 -- until `held` units are covered; each unit at its craft's cost / units made. Units no craft accounts for, or from a
 -- craft with no cost (unpriced, or crafted before costs were recorded), count at `nowEach` (today's cost to craft one).
 -- Returns the average per unit, or nil when nothing is priced. With nothing held: `nowEach`.
-function Core.heldCost(records, id, faction, held, nowEach)
+-- `field` = the record's cost to use: "cost" (paid, BSCost; the default) or "costNow" (market at craft time, BSCostNow).
+function Core.heldCost(records, id, faction, held, nowEach, field)
+  field = field or "cost"
   if not held or held <= 0 then return nowEach end
   local left, sum, priced = held, 0, 0
   for i = #records, 1, -1 do
@@ -48,7 +53,8 @@ function Core.heldCost(records, id, faction, held, nowEach)
     if left <= 0 then break end
     if r.kind == "craft" and r.product == id and r.faction == faction and (r.made or 0) > 0 then
       local take = math.min(left, r.made)
-      if r.cost then sum = sum + take * r.cost / r.made; priced = priced + take end
+      local c = r[field]
+      if c then sum = sum + take * c / r.made; priced = priced + take end
       left = left - take
     end
   end
@@ -63,21 +69,31 @@ end
 -- This account's book plus the crafts of every account in SharedCrafts.lua (Josh, 2026-12-07: he crafts on one account
 -- and posts from the other, so BSCost there needs the first account's crafts). The PC writes that file (collector/
 -- sharedCrafts.mjs) from every account's saved book; it includes this account's own records, possibly older copies,
--- so a record is known by character GUID + record id and this account's own copy wins. Returns the craft records
--- oldest first (as heldCost expects).
+-- so a record is known by character GUID + record id and this account's own copy wins, except for the paid cost: the
+-- PC's (pc, from both accounts' ledgers, 2026-12-11) replaces the one worked out in game. Each record comes back with
+-- cost = paid (nil when not known: an old record the PC hasn't priced) and costNow = market at craft time. Returns
+-- the craft records oldest first (as heldCost expects).
 function Core.mergeCrafts(own, shared)
-  local out, seen = {}, {}
+  local out, byKey = {}, {}
+  local function key(g, i) return tostring(g) .. "|" .. tostring(i) end
+  for _, s in ipairs(shared or {}) do byKey[key(s.g, s.i)] = s end
+  local seen = {}
   for _, r in ipairs(own or {}) do
     if r.kind == "craft" then
-      out[#out + 1] = r
-      seen[tostring(r.guid) .. "|" .. tostring(r.id)] = true
+      local k = key(r.guid, r.id)
+      local s = byKey[k]
+      local paid = r.paid and r.cost or nil
+      if s and s.pc then paid = s.pc end
+      out[#out + 1] = { kind = "craft", guid = r.guid, id = r.id, t = r.t, product = r.product, made = r.made, faction = r.faction,
+        cost = paid, costNow = r.paid and r.costNow or (not r.paid and r.cost) or nil }
+      seen[k] = true
     end
   end
   for _, s in ipairs(shared or {}) do
-    local k = tostring(s.g) .. "|" .. tostring(s.i)
+    local k = key(s.g, s.i)
     if not seen[k] then
       seen[k] = true
-      out[#out + 1] = { kind = "craft", guid = s.g, id = s.i, t = s.t, product = s.p, made = s.m, cost = s.c, faction = s.f }
+      out[#out + 1] = { kind = "craft", guid = s.g, id = s.i, t = s.t, product = s.p, made = s.m, cost = s.pc, costNow = s.c, faction = s.f }
     end
   end
   table.sort(out, function(a, b)
@@ -86,6 +102,70 @@ function Core.mergeCrafts(own, shared)
     return tostring(a.id) < tostring(b.id)
   end)
   return out
+end
+
+-- PaidCosts.lua's lots of one item ("units:each,units:,..." oldest first; no each = no record) -> { { units, unit } }.
+function Core.parseLots(str)
+  local out = {}
+  for u, e in string.gmatch(str or "", "([%d%.]+):([%d%.]*)") do
+    out[#out + 1] = { units = tonumber(u), unit = tonumber(e) }
+  end
+  return out
+end
+
+-- What `qty` units of an item cost when a craft uses them (Josh, 2026-12-11: his purchase cost). `lots` = every lot,
+-- oldest first ({ units, unit }; unit nil = no record); the newest of them are the `held` units held now (before
+-- this craft), and the craft takes the oldest `qty` of those (first in, first out). Units that no lot covers (held
+-- beyond the lots, or the craft needs more than is held) and lots with no record cost `fallback` each (today's
+-- price). Returns the copper for the `qty` units, or nil when a unit needs the fallback and there is none.
+function Core.paidCost(lots, held, qty, fallback)
+  if not qty or qty <= 0 then return 0 end
+  held = math.max(0, held or 0)
+  local total = 0
+  for _, l in ipairs(lots or {}) do total = total + (l.units or 0) end
+  -- positions from the oldest lot: the craft takes [lo, hi)
+  local lo = total - held
+  local hi = lo + qty
+  local sum, missing = 0, 0
+  if lo < 0 then missing = missing + math.min(hi, 0) - lo end -- held beyond every lot: no record
+  local pos = 0
+  for _, l in ipairs(lots or {}) do
+    local a, b = math.max(lo, pos), math.min(hi, pos + l.units)
+    if b > a then
+      if l.unit then sum = sum + (b - a) * l.unit else missing = missing + (b - a) end
+    end
+    pos = pos + l.units
+  end
+  if hi > total then missing = missing + hi - math.max(lo, total) end -- needs more than is held
+  if missing > 1e-9 then
+    if not fallback then return nil end
+    sum = sum + missing * fallback
+  end
+  return sum
+end
+
+-- This account's acquisitions of `id` on `faction` newer than the PC's file (upTo[guid] = its newest buy, vendor
+-- purchase or craft for that character), oldest first as lots: AH buys (mail log), vendor purchases and crafts (at
+-- their paid cost; a craft with none is a lot with no record).
+function Core.ownLots(book, sales, id, faction, upTo)
+  local list = {}
+  local function newer(r) return (r.t or 0) > ((upTo or {})[r.guid] or -1) end
+  for _, r in ipairs(book or {}) do
+    if r.faction == faction and newer(r) then
+      if r.kind == "vendor" and r.itemID == id and (r.count or 0) > 0 then
+        list[#list + 1] = { t = r.t, units = r.count, unit = r.price / r.count }
+      elseif r.kind == "craft" and r.product == id and (r.made or 0) > 0 then
+        list[#list + 1] = { t = r.t, units = r.made, unit = (r.paid and r.cost) and r.cost / r.made or nil }
+      end
+    end
+  end
+  for _, r in ipairs(sales or {}) do
+    if r.kind == "buy" and r.status == "ok" and r.itemID == id and r.faction == faction and (r.count or 0) > 0 and newer(r) then
+      list[#list + 1] = { t = r.t, units = r.count, unit = r.price / r.count }
+    end
+  end
+  table.sort(list, function(a, b) return a.t < b.t end)
+  return list
 end
 
 function Core.prune(book, now)
@@ -121,6 +201,7 @@ local function add(r)
   r.id = "b-" .. r.char .. "-" .. r.t .. "-" .. b.next
   b.next = b.next + 1
   b.records[#b.records + 1] = r
+  BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1
   return r
 end
 
@@ -145,9 +226,45 @@ local function recipeOf(spellID)
   return fav and fav.recipes and fav.recipes[spellID]
 end
 
+-- Every lot of `id` on `faction`, oldest first: PaidCosts.lua's (the PC's ledger replay, matched to TSM's counts) plus
+-- this account's own purchases and crafts since (Core.ownLots). For Core.paidCost.
+function BavvbScanLots(id, faction)
+  local file = BavvbScanPaidCosts
+  local lots = {}
+  if file and file.format == "bavvbpaid" and file.lots and file.lots[faction] then
+    lots = Core.parseLots(file.lots[faction][id])
+  end
+  local book = BavvbScanDB and BavvbScanDB.book and BavvbScanDB.book.records
+  local sales = BavvbScanDB and BavvbScanDB.sales and BavvbScanDB.sales.records
+  for _, l in ipairs(Core.ownLots(book, sales, id, faction, file and file.upTo)) do lots[#lots + 1] = l end
+  return lots
+end
+
+-- Reagents held when a craft starts (TSM's totals, before the craft uses them), for its paid cost. In a batch TSM may
+-- not have counted the last craft's reagents yet: a count above what the last craft left (within 30 s) is taken as
+-- what it left, so each craft of a batch takes the next units.
+local heldMemo = {}   -- reagent id -> { held, qty, at }
+local heldStart = {}  -- spellID -> { [reagent id] = held }
+
+local function heldNow(r)
+  local out = {}
+  for _, g in ipairs(r.reagents or {}) do
+    local id = g[1]
+    local h = BavvbScanHeld and BavvbScanHeld(id) or count(id)
+    local m = heldMemo[id]
+    if m and now() - m.at < 30 and h > m.held - m.qty then h = m.held - m.qty end
+    out[id] = h
+  end
+  return out
+end
+
 local function craftStarted(spellID)
   local r = recipeOf(spellID)
   if r and r.product and not waiting[r.product] then last[r.product] = count(r.product) end
+  if r then
+    local ok, h = pcall(heldNow, r)
+    heldStart[spellID] = ok and h or nil
+  end
 end
 
 local function crafted(spellID)
@@ -155,13 +272,26 @@ local function crafted(spellID)
   if not r or not r.product then return end
   local reagents = {}
   for _, g in ipairs(r.reagents or {}) do reagents[#reagents + 1] = { g[1], g[2] } end
-  local cost
+  local costNow, cost
   if BavvbScanCraftCost then
     local ok, c = pcall(BavvbScanCraftCost, spellID)
+    if ok and type(c) == "number" then costNow = math.floor(c + 0.5) end
+  end
+  local held = heldStart[spellID]
+  heldStart[spellID] = nil
+  if not held then
+    local ok, h = pcall(heldNow, r)
+    held = ok and h or nil
+  end
+  if BavvbScanPaidCraftCost and held then
+    local ok, c = pcall(BavvbScanPaidCraftCost, spellID, held)
     if ok and type(c) == "number" then cost = math.floor(c + 0.5) end
   end
+  for _, g in ipairs(r.reagents or {}) do
+    if held and held[g[1]] then heldMemo[g[1]] = { held = held[g[1]], qty = g[2], at = now() } end
+  end
   local rec = add({ kind = "craft", recipe = spellID, name = r.name, profession = r.profession, product = r.product,
-    made = r.made, madeSrc = "recipe", reagents = reagents, cost = cost })
+    made = r.made, madeSrc = "recipe", reagents = reagents, cost = cost, costNow = costNow, paid = true })
   if BavvbScanCostChanged then BavvbScanCostChanged() end
   local w = waiting[r.product] or { records = {} }
   w.records[#w.records + 1] = rec
@@ -176,6 +306,7 @@ local function settleCrafts(force)
     local each = Core.share(cur - (last[product] or cur), #w.records)
     if each then
       for _, rec in ipairs(w.records) do rec.made, rec.madeSrc = each, "bags" end
+      BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1
       waiting[product], last[product] = nil, nil
     elseif force or now() - w.at > BAG_WAIT then
       waiting[product], last[product] = nil, nil -- nothing arrived: the recipe's amount stays

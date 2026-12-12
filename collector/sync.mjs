@@ -26,7 +26,7 @@ import { updateDepartures } from './departuresUpdate.mjs';
 import { salesDoc, writeSalesFile } from './salesFile.mjs';
 import { writeAddonPrices } from './addonPrices.mjs';
 import { updateLedger } from './ledger.mjs';
-import { writeSharedCrafts } from './sharedCrafts.mjs';
+import { writePaidFiles } from './paidCosts.mjs';
 import { updateHoldingsLog } from './holdings.mjs';
 
 const REPO = 'jckim014/wow-forever-tool';
@@ -388,13 +388,6 @@ if (!dryRun && !conditions.drive) {
     log(`ledger: ${r.added} new entr${r.added === 1 ? 'y' : 'ies'} from ${r.accounts} account(s)${r.files.length ? ` (${r.files.join(', ')})` : ''}`);
     if (r.recipeGame) log(`recipe-game.json: ${r.recipeGame} recipe(s) added or updated from the game`);
     if (r.recipeChanges) log(`recipe-changes.jsonl: ${r.recipeChanges} new record(s) from the addon's recipe check`);
-    // SharedCrafts.lua: every account's crafts for BSCost on the other account (sharedCrafts.mjs)
-    try {
-      log(`SharedCrafts.lua: ${writeSharedCrafts(r.entries)} crafts`);
-    } catch (e) {
-      events.push({ title: 'Auction sync: SharedCrafts.lua not written', message: `${e.message}. BSCost on one account won't know crafts from the other until it is written (Forever Market's Crafting Refresh also writes it).`, url: ACTIONS_URL });
-      log(`SharedCrafts.lua: ${e.message}`);
-    }
   } catch (e) {
     conditions.ledger = `Mail ledger not updated: ${e.message}. Records stay in BavvbScan.lua for 60 days; retried every hour.`;
     log(`ledger: ${e.message}`);
@@ -410,6 +403,19 @@ if (!dryRun && !conditions.drive) {
   } catch (e) {
     conditions.holdings = `Holdings log not updated: ${e.message}. Retried every hour.`;
     log(`holdings: ${e.message}`);
+  }
+}
+
+// ---- SharedCrafts.lua + PaidCosts.lua (paidCosts.mjs): every account's crafts and what the units held were paid, for
+// BSCost in the addon (after the ledger and the holdings log, which it reads) ----
+if (!dryRun && !conditions.drive) {
+  try {
+    marketDb ??= openDb(path.join(dataRoot, 'market.db'));
+    const r = writePaidFiles({ ledgerDir: path.join(dataRoot, 'ledger'), holdingsDir: path.join(dataRoot, 'holdings'), wtfAccountDir, getDb: () => marketDb });
+    log(`SharedCrafts.lua: ${r.crafts} crafts (${r.paid} with a paid cost); PaidCosts.lua: ${r.items} items`);
+  } catch (e) {
+    events.push({ title: 'Auction sync: BSCost files not written', message: `${e.message}. BSCost won't know the other account's crafts or new purchases until SharedCrafts.lua and PaidCosts.lua are written (Forever Market's Crafting Refresh also writes them).`, url: ACTIONS_URL });
+    log(`SharedCrafts.lua / PaidCosts.lua: ${e.message}`);
   }
 }
 

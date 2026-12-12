@@ -1326,37 +1326,73 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out[2]).toBeCloseTo(75, 6)            // no cost today: the 4 recorded units only
     expect(out.slice(3)).toEqual([70, 100, 450, 'nil', 65]) // nothing held = today's cost; a craft with no cost counts at today's (80 + 50) / 2
   })
-  it("mergeCrafts: own crafts plus the shared file, own copy wins, oldest first; BSCost uses the other account's crafts", () => {
+  it("mergeCrafts: own crafts plus the shared file, own copy wins but the PC's paid cost replaces its own, oldest first; BSCost uses the other account's crafts", () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
       local M = BavvbScanBookCore.mergeCrafts
       local own = {
-        { kind = "craft", guid = "A1", id = "b-A-100-1", t = 100, product = 7, faction = "Alliance", made = 2, cost = 100 },
+        { kind = "craft", guid = "A1", id = "b-A-100-1", t = 100, product = 7, faction = "Alliance", made = 2, cost = 100 }, -- before 2.11: cost = market
         { kind = "post", guid = "A1", id = "b-A-150-2", t = 150, itemID = 7, faction = "Alliance", count = 2 },
       }
       local shared = {
-        { g = "A1", i = "b-A-100-1", t = 100, p = 7, m = 2, c = 999, f = "Alliance" },   -- this account's own record: own copy wins
-        { g = "B1", i = "b-B-200-1", t = 200, p = 7, m = 4, c = 400, f = "Alliance" },   -- the other account, newer
-        { g = "B1", i = "b-B-50-2", t = 50, p = 7, m = 1, f = "Alliance" },             -- older, no cost
+        { g = "A1", i = "b-A-100-1", t = 100, p = 7, m = 2, c = 999, pc = 60, f = "Alliance" }, -- own record: own copy wins, the PC's paid cost too
+        { g = "B1", i = "b-B-200-1", t = 200, p = 7, m = 4, c = 400, pc = 320, f = "Alliance" }, -- the other account, newer
+        { g = "B1", i = "b-B-50-2", t = 50, p = 7, m = 1, f = "Alliance" },                     -- older, no cost
       }
       local m = M(own, shared)
       local order = {}
-      for _, r in ipairs(m) do order[#order + 1] = r.guid .. ":" .. r.id .. ":" .. ":" .. tostring(r.cost) end
-      -- through BavvbScanPrice: 6 held = 4 from the other account (100 each) + 2 own (50 each)
+      for _, r in ipairs(m) do order[#order + 1] = r.guid .. ":" .. r.id .. ":" .. tostring(r.cost) .. ":" .. tostring(r.costNow) end
+      -- through BavvbScanPrice: 6 held = 4 from the other account + 2 own
       BavvbScanDB = BavvbScanDB or {}
       BavvbScanDB.book = { format = "bavvbbook", version = 1, next = 3, records = own }
       BavvbScanSharedCrafts = { format = "bavvbshared", version = 1, records = shared }
       TSM_API = { GetPlayerTotals = function(s) return 6, 0, 0, 0 end }
-      local both = BavvbScanPrice(7, "cost")
+      local both, bothNow = BavvbScanPrice(7, "cost"), BavvbScanPrice(7, "costnow")
       BavvbScanSharedCrafts = nil
       TSM_API = { GetPlayerTotals = function(s) return 2, 0, 0, 0 end }
-      local ownOnly = BavvbScanPrice(7, "cost")
-      return { n = #m, order = table.concat(order, " "), both = both, ownOnly = ownOnly }`)
+      local ownOnly, ownOnlyNow = BavvbScanPrice(7, "cost"), BavvbScanPrice(7, "costnow")
+      return { n = #m, order = table.concat(order, " "), both = both, bothNow = bothNow, ownOnly = ownOnly, ownOnlyNow = ownOnlyNow,
+        nowEach = BavvbScanCostEachNow(7) }`)
     expect(out.n).toBe(3)
-    expect(out.order).toBe('B1:b-B-50-2::nil A1:b-A-100-1::100 B1:b-B-200-1::400')
-    expect(out.both).toBe(Math.round((4 * 100 + 2 * 50) / 6))
-    expect(out.ownOnly).toBe(50)
+    expect(out.order).toBe('B1:b-B-50-2:nil:nil A1:b-A-100-1:60:100 B1:b-B-200-1:320:400')
+    expect(out.both).toBe(Math.round((320 + 60) / 6))
+    expect(out.bothNow).toBe(Math.round((400 + 100) / 6))
+    expect(out.ownOnly).toBe(Math.round(out.nowEach)) // an old record with no paid cost: today's cost to craft one
+    expect(out.ownOnlyNow).toBe(50)
   })
-  it("a craft records its cost as /bsf shows it, and BavvbScanPrice(id, 'cost') averages over TSM's stock", () => {
+  it("paidCost: the craft takes the oldest of the units held; no record, too few lots or too few held at the fallback", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local P, L = BavvbScanBookCore.paidCost, BavvbScanBookCore.parseLots
+      local lots = L("2:10,1:,3:30")
+      local function z(x) if x == nil then return "nil" end return x end
+      local parsed = L("1:,2:12.5")
+      return { P(lots, 6, 2, 20), P(lots, 4, 2, 20), P(lots, 8, 3, 20), P(lots, 1, 2, 20), z(P(lots, 4, 2, nil)), P(lots, 6, 2, nil),
+        P(lots, 3, 0, nil), P({}, 5, 2, 7), z(parsed[1].unit), parsed[2].units, parsed[2].unit }`)
+    expect(out).toEqual([
+      20,          // all 6 held: the 2 oldest at 10
+      50,          // 4 held (2 used before): the no-record unit at 20 + one at 30
+      50,          // 8 held, 2 beyond every lot (no record) + one at 10
+      50,          // 1 held: it at 30, the other needed unit isn't held (20)
+      'nil', 20, 0, 14,
+      'nil', 2, 12.5,
+    ])
+  })
+  it("ownLots: this account's buys, vendor purchases and crafts newer than the PC's file, oldest first", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local book = {
+        { kind = "vendor", guid = "G", t = 5, itemID = 2, count = 4, price = 40, faction = "Alliance" },       -- in the file already
+        { kind = "vendor", guid = "G", t = 15, itemID = 2, count = 2, price = 30, faction = "Alliance" },
+        { kind = "craft", guid = "G", t = 20, product = 2, made = 2, cost = 50, paid = true, faction = "Alliance" },
+        { kind = "craft", guid = "G", t = 21, product = 2, made = 1, cost = 50, faction = "Alliance" },            -- old record: no paid cost
+        { kind = "vendor", guid = "G", t = 16, itemID = 2, count = 1, price = 1, faction = "Horde" },
+      }
+      local sales = { { kind = "buy", status = "ok", guid = "H", t = 12, itemID = 2, count = 1, price = 9, faction = "Alliance" },
+        { kind = "buy", status = "noitem", guid = "H", t = 13, itemID = 2, count = 1, price = 9, faction = "Alliance" } }
+      local o = {}
+      for _, l in ipairs(BavvbScanBookCore.ownLots(book, sales, 2, "Alliance", { G = 10 })) do o[#o + 1] = l.t .. ":" .. l.units .. ":" .. (l.unit and string.format("%g", l.unit) or "nil") end
+      return o`)
+    expect(out).toEqual(['12:1:9', '15:2:15', '20:2:25', '21:1:nil'])
+  })
+  it("a craft records its paid cost and today's cost as /bsf shows it, and BavvbScanPrice(id, 'cost') averages over TSM's stock", () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
       local E = BAVVB_EVENT
       BAVVB_HELD = 0
@@ -1372,12 +1408,37 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       local held2 = BavvbScanPrice(7, "cost")
       BAVVB_HELD = 0
       local none = BavvbScanPrice(7, "cost")
-      return { before = before, cost = rec.cost, made = rec.made, held2 = held2, none = none, nowEach = BavvbScanCostEachNow(7), heard = heard[1] }`)
+      return { before = before, cost = rec.cost, costNow = rec.costNow, paid = rec.paid, made = rec.made, held2 = held2, none = none,
+        nowEach = BavvbScanCostEachNow(7), heard = heard[1] }`)
     expect(typeof out.before).toBe('number')
-    expect(out.cost).toBe(Math.round(out.before))
+    expect(out.costNow).toBe(Math.round(out.before))
+    expect(out.cost).toBe(Math.round(out.before)) // nothing recorded as bought: every reagent at today's price
+    expect(out.paid).toBe(true)
     expect(out.made).toBe(2)
     expect(out.held2).toBe(Math.round(out.cost / 2))
     expect(out.none).toBe(Math.round(out.nowEach))
     expect(out.heard).toBe('cost')
+  })
+  it("paid cost in a batch: each craft takes the next oldest lots, even when TSM hasn't counted the last craft yet", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+      local E = BAVVB_EVENT
+      local r = BavvbScanFavorites.recipes[13]
+      local lots, held, perUnit1, perUnit2 = {}, {}, 0, 0
+      for _, g in ipairs(r.reagents) do
+        lots[g[1]] = g[2] .. ":1," .. g[2] .. ":2"   -- one craft's worth at 1c each (oldest), then at 2c each
+        held[g[1]] = 2 * g[2]
+        perUnit1, perUnit2 = perUnit1 + g[2], perUnit2 + 2 * g[2]
+      end
+      BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = lots } }
+      -- TSM's count never moves (it hasn't caught up with the batch)
+      TSM_API = { GetPlayerTotals = function(s) return held[tonumber(s:match("%d+"))] or 0, 0, 0, 0 end }
+      BAVVB_BAGS = { [7] = 0 }
+      E("UNIT_SPELLCAST_START", "player", "c1", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 13)
+      local first = BavvbScanDB.book.records[#BavvbScanDB.book.records]
+      E("UNIT_SPELLCAST_START", "player", "c2", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c2", 13)
+      local second = BavvbScanDB.book.records[#BavvbScanDB.book.records]
+      return { first = first.cost, second = second.cost, want1 = perUnit1, want2 = perUnit2 }`)
+    expect(out.first).toBe(out.want1)
+    expect(out.second).toBe(out.want2)
   })
 })

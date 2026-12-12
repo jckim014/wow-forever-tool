@@ -25,6 +25,16 @@ test('sharedCraftsLua: only crafts that made something, oldest first, cost round
   ]);
 });
 
+test('sharedCraftsLua: c = market cost, pc = paid (the PC\'s figure first, else a 2.11 record\'s own)', () => {
+  const list = [
+    { kind: 'craft', guid: 'G', id: 'old', t: 1, product: 7, made: 1, cost: 500, faction: 'Alliance' },               // before 2.11: cost = market
+    { kind: 'craft', guid: 'G', id: 'new', t: 2, product: 7, made: 1, cost: 300, costNow: 450, paid: true, faction: 'Alliance' },
+    { kind: 'craft', guid: 'G', id: 'pc', t: 3, product: 7, made: 1, cost: 300, costNow: 450, paid: true, faction: 'Alliance' },
+  ];
+  const v = parseSavedVariables(sharedCraftsLua(list, 1000, new Map([['G|old', 250], ['G|pc', 280], ['G|new', null]]))).BavvbScanSharedCrafts;
+  assert.deepEqual(v.records.map((r) => [r.i, r.c, r.pc]), [['old', 500, 250], ['new', 450, 300], ['pc', 450, 280]]);
+});
+
 test('writeSharedCrafts: writes into the addon folder, refuses a folder without BavvbScan', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-crafts-'));
   try {

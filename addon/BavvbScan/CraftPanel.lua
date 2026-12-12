@@ -1061,6 +1061,23 @@ function BavvbScanCraftCost(rid)
   return prices(fav).row(rid).cheapest
 end
 
+-- What one craft's reagents were paid (Josh, 2026-12-11: BSCost = his purchase cost), or nil when unpriced: each
+-- reagent of the recipe from its oldest lots held (BavvbScanLots: the PC's PaidCosts.lua plus this account's newer
+-- records; `held` = units of each held when the craft started), units with no record at the price /bsf shows for it
+-- today (its line in the cost breakdown). Book.lua stores it with each craft as cost.
+function BavvbScanPaidCraftCost(rid, held)
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav" and fav.recipes and fav.recipes[rid]) then return nil end
+  local faction = UnitFactionGroup("player")
+  local total = 0
+  for _, line in ipairs(prices(fav).row(rid).lines) do
+    local c = BavvbScanBookCore.paidCost(BavvbScanLots(line.item, faction), held and held[line.item] or 0, line.qty, line.unit)
+    if c == nil then return nil end
+    total = total + c
+  end
+  return total
+end
+
 -- What one unit of an item costs to craft now (the cheapest recipe in the recipe file that makes it), or nil.
 function BavvbScanCostEachNow(id)
   local fav = BavvbScanFavorites

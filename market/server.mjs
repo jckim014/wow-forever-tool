@@ -20,7 +20,7 @@ import { holdingsReader, writeAccepted } from './holdings.mjs';
 import { netWorthReader } from './networth.mjs';
 import { craftingReader } from './crafting.mjs';
 import { updateLedger } from '../collector/ledger.mjs';
-import { writeSharedCrafts } from '../collector/sharedCrafts.mjs';
+import { writePaidFiles } from '../collector/paidCosts.mjs';
 
 // TSM region sale data (TSM desktop app's file), re-read when TSM rewrites it. null when the file is missing.
 const tsmFile = process.env.FOREVER_TSM_FILE || 'F:\\World of Warcraft\\_forever_\\Interface\\AddOns\\TradeSkillMaster_AppHelper\\AppData.lua';
@@ -439,8 +439,8 @@ const api = {
   '/api/crafting': (params) => {
     // Refresh (Josh, 2026-12-05): copy new records from every account's BavvbScan.lua into the ledger first, as the
     // hourly sync does (collector/ledger.mjs; lines are never written twice), so a /reload shows up at once.
-    // It also writes SharedCrafts.lua (collector/sharedCrafts.mjs; Josh, 2026-12-07): every account's crafts, so BSCost
-    // on the posting account knows what the other account's crafts cost after a /reload there.
+    // It also writes SharedCrafts.lua and PaidCosts.lua (collector/paidCosts.mjs; Josh, 2026-12-07 and 12-11): every
+    // account's crafts and what the units held were paid, so BSCost on either account is current after a /reload there.
     let copied = null, copyError = null, sharedCrafts = null, sharedError = null;
     if (params.get('refresh') === '1') {
       let r = null;
@@ -451,7 +451,10 @@ const api = {
         copied = r.added;
       } catch (e) { copyError = e.message; }
       if (r) {
-        try { sharedCrafts = writeSharedCrafts(r.entries); } catch (e) { sharedError = e.message; }
+        try {
+          sharedCrafts = writePaidFiles({ ledgerDir: process.env.FOREVER_LEDGER_DIR || path.join(dataRoot, 'ledger'),
+            holdingsDir: process.env.FOREVER_HOLDINGS_DIR || path.join(dataRoot, 'holdings'), wtfAccountDir: wtfAccounts, getDb }).crafts;
+        } catch (e) { sharedError = e.message; }
       }
     }
     const days = Number(params.get('days'));

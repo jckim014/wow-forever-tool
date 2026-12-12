@@ -33,8 +33,8 @@ tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua);
                                 merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
-                                prices for TSM incl. BSCost, your crafting cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
-                                both accounts' crafts via SharedCrafts.lua, written by collector/sharedCrafts.mjs);
+                                prices for TSM incl. BSCost = what you paid for the reagents and BSCostNow = market (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
+                                both accounts' crafts and paid lots via SharedCrafts.lua + PaidCosts.lua, written by collector/paidCosts.mjs);
                                 crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger;
                                 recipe check vs the game on window open, big red warning, game's recipes used (RecipeCheck.lua)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
