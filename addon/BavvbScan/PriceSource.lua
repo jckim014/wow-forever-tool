@@ -166,7 +166,8 @@ f:SetScript("OnEvent", function()
     local ok, keys = pcall(TSM_API.GetPriceSourceKeys, {})
     if not ok or type(keys) ~= "table" then return end
     local have = {}
-    for _, k in ipairs(keys) do have[k] = true end
+    -- TSM lists its sources as registered ("BSNow"), not lower case (fixed 2026-12-11: the warning showed at every login)
+    for _, k in ipairs(keys) do if type(k) == "string" then have[string.lower(k)] = true end end
     if have.bsnow and have.bscost and have.bscostnow then return end
     if have.bsnow and have.bscost then
       print("|cffffd100BavvbScan|r: |cffff5050TSM's BavvbScan patch is from before BSCostNow: run the re-apply script (data/private/tsm-patch), then /reload.|r")

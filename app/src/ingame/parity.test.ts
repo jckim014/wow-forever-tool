@@ -1444,6 +1444,20 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
   })
 })
 
+describe('PriceSource.lua login check for the TSM patch', () => {
+  it('stays quiet when TSM lists the sources (TSM keeps their capitals), warns when one is missing', () => {
+    const run = (keys: string) => runLua([WOW_STUBS, CORE, PRICESRC], `
+      local said = {}
+      print = function(s) said[#said + 1] = s end
+      TSM_API = { GetPriceSourceKeys = function(t) for _, k in ipairs({ ${keys} }) do t[#t + 1] = k end return t end }
+      BAVVB_EVENT("PLAYER_LOGIN")
+      return said`)
+    expect(run('"DBMarket", "BSNow", "BSCost", "BSCostNow"')).toEqual([])
+    expect(run('"BSNow", "BSCost"')[0]).toMatch(/before BSCostNow/)
+    expect(run('"DBMarket"')[0]).toMatch(/no BavvbScan price sources/)
+  })
+})
+
 describe('CraftSync.lua shares crafts with the other account\'s client', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
