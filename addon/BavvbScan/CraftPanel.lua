@@ -1099,6 +1099,13 @@ function BavvbScanCraftCost(rid)
   return prices(fav).row(rid).cheapest
 end
 
+-- Today's price of an item as /bsf prices a reagent (custom, vendor, AH), or nil (BSPaid's units with no record).
+function BavvbScanReagentNow(id)
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav") then return nil end
+  return prices(fav).book.price(id).reagent
+end
+
 -- What one craft's reagents were paid (Josh, 2026-12-11: BSCost = his purchase cost), or nil when unpriced: each
 -- reagent of the recipe from its oldest lots held (BavvbScanLots: the PC's PaidCosts.lua plus this account's newer
 -- records; `held` = units of each held when the craft started), units with no record at the price /bsf shows for it

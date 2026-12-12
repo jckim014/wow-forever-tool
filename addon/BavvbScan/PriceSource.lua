@@ -16,6 +16,10 @@
 --           Crafts come from this account's book plus SharedCrafts.lua (every account's crafts, written by the PC).
 --   costnow the same with each craft at the market cost /bsf showed when it was crafted (BSCost until 2.10; Josh
 --           may switch his TSM formulas to it).
+--   paid    what you paid per unit for the units you hold (Josh, 2026-12-12: "Your purchase cost" on reagents in TSM's
+--           tooltip): the average over all units held in the common pool (both accounts), the newest purchases and
+--           crafts covering them (Book.lua BavvbScanLots, first in first out); units with no purchase record at
+--           today's price (Josh's choice), as /bsf prices the reagent. Nothing held = none.
 -- BavvbScanPriceListen(fn): fn(which) runs when the figures change: which = nil after a new /bscan (BavvbScan.lua
 -- calls BavvbScanPriceChanged()), "cost" when only BSCost can have changed (a craft, bags, mail, auctions).
 -- Reads only BavvbScan's own data and TSM's public stock totals (TSM_API.GetPlayerTotals).
@@ -87,6 +91,7 @@ end
 -- TSM takes about 1.3 ms per item (measured 2026-12-12), and TSM asks for BSCost item by item: each count is kept
 -- until stock may have changed (the events below; emptied again a second later, after TSM has counted)
 local heldCache = {}
+local paidCache, paidKey = {}, nil -- BSPaid per item, until stock, records or the PC's file change
 local function ownHeld(id)
   local c = heldCache[id]
   if c == nil then c = tsmCount(id); heldCache[id] = c end
@@ -98,8 +103,8 @@ local function freshHeld(id)
   return c
 end
 local function forgetHeld()
-  heldCache = {}
-  if C_Timer and C_Timer.After then C_Timer.After(1, function() heldCache = {} end) end
+  heldCache, paidCache = {}, {}
+  if C_Timer and C_Timer.After then C_Timer.After(1, function() heldCache, paidCache = {}, {} end) end
 end
 
 -- this account's crafts plus the other accounts' from SharedCrafts.lua (BavvbScanSharedCrafts, written by the PC) and
@@ -144,9 +149,30 @@ local function heldCost(id, field)
   return v and math.floor(v + 0.5) or nil
 end
 
+local function paidEach(id)
+  local key = tostring(BavvbScanBookVersion) .. "|" .. tostring(BavvbScanSyncVersion) .. "|" .. tostring(BavvbScanPaidCosts) .. "|" .. tostring(faction())
+  if key ~= paidKey then paidCache, paidKey = {}, key end
+  local c = paidCache[id]
+  if c ~= nil then return c or nil end
+  local h = held(id)
+  local v
+  if h > 0 and BavvbScanLots and BavvbScanBookCore then
+    local now = BavvbScanReagentNow and BavvbScanReagentNow(id)
+    if now == nil then now = BavvbScanPrice(id, "now") end
+    local total = BavvbScanBookCore.paidCost(BavvbScanLots(id, faction()), h, h, now)
+    if total then v = math.floor(total / h + 0.5) end
+  end
+  paidCache[id] = v or false
+  return v
+end
+
 function BavvbScanPrice(id, key)
   id = tonumber(id)
   if not id then return nil end
+  if key == "paid" then
+    local ok, v = pcall(paidEach, id)
+    return ok and v or nil
+  end
   if key == "cost" or key == "costnow" then
     local ok, v = pcall(heldCost, id, key == "costnow" and "costNow" or "cost")
     return ok and v or nil
@@ -220,9 +246,9 @@ f:SetScript("OnEvent", function()
     local have = {}
     -- TSM lists its sources as registered ("BSNow"), not lower case (fixed 2026-12-11: the warning showed at every login)
     for _, k in ipairs(keys) do if type(k) == "string" then have[string.lower(k)] = true end end
-    if have.bsnow and have.bscost and have.bscostnow then return end
+    if have.bsnow and have.bscost and have.bscostnow and have.bspaid then return end
     if have.bsnow and have.bscost then
-      print("|cffffd100BavvbScan|r: |cffff5050TSM's BavvbScan patch is from before BSCostNow: run the re-apply script (data/private/tsm-patch), then /reload.|r")
+      print("|cffffd100BavvbScan|r: |cffff5050TSM's BavvbScan patch is from before " .. (have.bscostnow and "BSPaid" or "BSCostNow") .. ": run the re-apply script (data/private/tsm-patch), then /reload.|r")
       return
     end
     if have.bsnow then

@@ -1471,8 +1471,9 @@ describe('PriceSource.lua login check for the TSM patch', () => {
       TSM_API = { GetPriceSourceKeys = function(t) for _, k in ipairs({ ${keys} }) do t[#t + 1] = k end return t end }
       BAVVB_EVENT("PLAYER_LOGIN")
       return said`)
-    expect(run('"DBMarket", "BSNow", "BSCost", "BSCostNow"')).toEqual([])
+    expect(run('"DBMarket", "BSNow", "BSCost", "BSCostNow", "BSPaid"')).toEqual([])
     expect(run('"BSNow", "BSCost"')[0]).toMatch(/before BSCostNow/)
+    expect(run('"BSNow", "BSCost", "BSCostNow"')[0]).toMatch(/before BSPaid/)
     expect(run('"DBMarket"')[0]).toMatch(/no BavvbScan price sources/)
   })
 })
@@ -1744,6 +1745,28 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       return { before = before, after = after }`)
     expect(out.before).toBe(25)
     expect(out.after).toBe(25) // TSM counts the mail itself now; the saved look isn't added twice
+  })
+  it("BSPaid: the average paid over the units held (newest lots cover them), no-record units at today's reagent price, none when nothing is held", () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local id = BavvbScanFavorites.recipes[13].reagents[1][1]
+      BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [id] = "2:,3:100" } } }
+      BAVVB_N = 5
+      TSM_API = { GetPlayerTotals = function(s) return tonumber(s:match("%d+")) == id and BAVVB_N or 0, 0, 0, 0 end }
+      local o = { now = BavvbScanReagentNow(id) }
+      o.five = BavvbScanPrice(id, "paid")
+      BAVVB_N = 3; E("BAG_UPDATE_DELAYED")
+      o.three = BavvbScanPrice(id, "paid")
+      BAVVB_N = 7; E("BAG_UPDATE_DELAYED")
+      o.seven = BavvbScanPrice(id, "paid")
+      BAVVB_N = 0; E("BAG_UPDATE_DELAYED")
+      o.none = tostring(BavvbScanPrice(id, "paid"))
+      return o`)
+    expect(typeof out.now).toBe('number')
+    expect(out.five).toBe(Math.round((2 * out.now + 300) / 5))
+    expect(out.three).toBe(100)                               // the 3 newest units: all bought at 100
+    expect(out.seven).toBe(Math.round((4 * out.now + 300) / 7)) // 2 beyond every lot + the 2 with no record
+    expect(out.none).toBe('nil')
   })
 })
 
