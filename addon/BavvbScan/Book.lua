@@ -239,6 +239,8 @@ end
 function BavvbScanLots(id, faction)
   local file = BavvbScanPaidCosts
   local lots = {}
+  -- items counted at today's price whatever was paid (PaidCosts.lua `market`; Josh, 2026-12-12: Death Lotus): no lots
+  if file and file.market and file.market[id] then return lots end
   if file and file.format == "bavvbpaid" and file.lots and file.lots[faction] then
     lots = Core.parseLots(file.lots[faction][id])
   end

@@ -106,3 +106,15 @@ test('writePaidFiles: both files from the ledger, holdings and prices; refuses a
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('paidReplay: a market-priced item\'s purchases count as no record, so a craft uses the market price when used', () => {
+  const entries = [
+    { kind: 'vendor', faction: A, itemID: 2, count: 1, price: 5, t: 100, account: 'a', guid: 'G' },
+    { kind: 'buy', status: 'ok', faction: A, itemID: 9, count: 3, price: 3000, t: 110, account: 'a', guid: 'G' }, // 1000 each paid
+    { kind: 'craft', faction: A, product: 3, made: 1, reagents: [[9, 1], [2, 1]], t: 120, account: 'a', guid: 'G', id: 'c1' },
+  ];
+  const r = paidReplay({ entries, readings: [], heldNow: held({ 9: 2, 3: 1 }), faction: A, priceAt: () => 400, marketPriced: new Set([9]) });
+  assert.equal(r.paid.get('G|c1'), 400 + 5);
+  assert.equal(r.lots.has(9), false); // nothing paid left: the addon uses today's price
+  assert.match(paidCostsLua({ lots: { Alliance: r.lots }, upTo: {}, marketPriced: new Set([9]) }), /market = \{\n {4}\[9\] = true,/);
+});

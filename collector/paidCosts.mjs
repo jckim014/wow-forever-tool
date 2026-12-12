@@ -12,6 +12,7 @@
 //   a lot of its product at that paid cost per unit (decision 2: a reagent he crafted costs its own paid craft cost).
 // - A unit with no lot (farmed, older than the records, unrecorded) costs today's price (decision 1): in the replay the
 //   market price when it was used (cheapest 15%, that faction's house); in game the reagent price /bsf shows.
+// - Items in MARKET_PRICED (Death Lotus) always cost today's price: their purchases count as no record (2026-12-12).
 // - TSM's counts are the truth (Josh, 2026-12-11): at the end each queue is matched to the units TSM says are held,
 //   dropping the oldest lots (used without a record) or adding a no-record lot as the oldest.
 // Never imported by the cloud collector (collect.mjs); runs in the PC sync and Forever Market's Crafting Refresh.
@@ -22,6 +23,10 @@ import { readHoldingsLog, tsmFiles, readTsm } from './holdings.mjs';
 import { sharedCraftsLua, craftsOf } from './sharedCrafts.mjs';
 
 export const FACTIONS = { Alliance: 111, Horde: 114 };
+// Items counted at today's market price, never at what was paid (Josh, 2026-12-12: Death Lotus; he has written off its
+// loss and its paid price would hold up the price of everything made from it). Purchases of these add lots with no
+// record, so the replay uses the market price when used and the addon today's price (PaidCosts.lua's `market`).
+export const MARKET_PRICED = new Set([248822]); // Death Lotus
 const BOOK = new Set(['craft', 'post', 'vendor']);
 
 export const craftKey = (e) => `${e.guid ?? ''}|${e.id}`;
@@ -94,7 +99,7 @@ function openingAt(readings, entries, faction, start) {
  * Returns { start, paid: Map(craftKey -> copper per craft, or null when a reagent had no price), lots: Map(itemID ->
  * [{ units, unit }] oldest first; unit null = no record) }.
  */
-export function paidReplay({ entries, readings, heldNow, faction, priceAt }) {
+export function paidReplay({ entries, readings, heldNow, faction, priceAt, marketPriced = MARKET_PRICED }) {
   const book = entries.filter((e) => BOOK.has(e.kind));
   const paid = new Map();
   const lots = new Map();
@@ -116,7 +121,7 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt }) {
     for (const b of (before.get(id) ?? []).sort((x, y) => y.t - x.t)) {
       if (left <= 0) break;
       const k = Math.min(left, b.count);
-      list.unshift({ units: k, unit: b.price / b.count });
+      list.unshift({ units: k, unit: marketPriced.has(id) ? null : b.price / b.count });
       left -= k;
     }
     if (left > 0) list.unshift({ units: left, unit: null });
@@ -125,10 +130,9 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt }) {
 
   const lines = entries.filter((e) => e.faction === faction && (e.t ?? 0) >= start).sort((a, b) => a.t - b.t);
   for (const e of lines) {
-    if (e.kind === 'buy' && e.status === 'ok' && e.itemID && e.count > 0) {
-      q(Number(e.itemID)).push({ units: e.count, unit: e.price / e.count });
-    } else if (e.kind === 'vendor' && e.itemID && e.count > 0) {
-      q(Number(e.itemID)).push({ units: e.count, unit: e.price / e.count });
+    if ((e.kind === 'buy' && e.status === 'ok' || e.kind === 'vendor') && e.itemID && e.count > 0) {
+      const id = Number(e.itemID);
+      q(id).push({ units: e.count, unit: marketPriced.has(id) ? null : e.price / e.count });
     } else if (e.kind === 'craft' && e.product && e.made > 0) {
       const made = Math.max(1, e.made); // every recipe makes at least 1 (BavvbScan 2.4's mid-batch shares, Market's rule)
       let cost = 0, unknown = 0;
@@ -175,7 +179,7 @@ const lq = (s) => '"' + String(s).replace(/[\\"]/g, (c) => '\\' + c) + '"';
 
 /** PaidCosts.lua text: lots = { Alliance = Map(id -> lots) , ... }. Each item's lots as "units:each,..." oldest
  *  first, each left out for a lot with no record. */
-export function paidCostsLua({ lots, upTo, now = Date.now() }) {
+export function paidCostsLua({ lots, upTo, now = Date.now(), marketPriced = MARKET_PRICED }) {
   const out = [
     '-- Written by collector/paidCosts.mjs (hourly sync, Forever Market Crafting Refresh). Do not edit: it is replaced.',
     '-- What the units you hold were paid, per faction and item: "units:copper each,..." oldest first (no price = no',
@@ -186,6 +190,8 @@ export function paidCostsLua({ lots, upTo, now = Date.now() }) {
     '  upTo = {',
   ];
   for (const g of Object.keys(upTo).sort()) out.push(`    [${lq(g)}] = ${Math.floor(upTo[g])},`);
+  out.push('  },', '  -- counted at today\'s price, whatever was paid (the addon ignores its own purchases of these too)', '  market = {');
+  for (const id of [...marketPriced].sort((a, b) => a - b)) out.push(`    [${id}] = true,`);
   out.push('  },', '  lots = {');
   for (const f of Object.keys(lots).sort()) {
     out.push(`    ${f} = {`);
