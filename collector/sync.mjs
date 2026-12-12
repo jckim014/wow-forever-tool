@@ -409,13 +409,17 @@ if (!dryRun && !conditions.drive) {
 // ---- SharedCrafts.lua + PaidCosts.lua (paidCosts.mjs): every account's crafts and what the units held were paid, for
 // BSCost in the addon (after the ledger and the holdings log, which it reads) ----
 if (!dryRun && !conditions.drive) {
+  let db = null;
   try {
-    marketDb ??= openDb(path.join(dataRoot, 'market.db'));
-    const r = writePaidFiles({ ledgerDir: path.join(dataRoot, 'ledger'), holdingsDir: path.join(dataRoot, 'holdings'), wtfAccountDir, getDb: () => marketDb });
+    // its own handle: the one above is closed by now (2026-12-12: reusing it failed every run with "database is not open")
+    db = openDb(path.join(dataRoot, 'market.db'));
+    const r = writePaidFiles({ ledgerDir: path.join(dataRoot, 'ledger'), holdingsDir: path.join(dataRoot, 'holdings'), wtfAccountDir, getDb: () => db });
     log(`SharedCrafts.lua: ${r.crafts} crafts (${r.paid} with a paid cost); PaidCosts.lua: ${r.items} items`);
   } catch (e) {
     events.push({ title: 'Auction sync: BSCost files not written', message: `${e.message}. BSCost won't know the other account's crafts or new purchases until SharedCrafts.lua and PaidCosts.lua are written (Forever Market's Crafting Refresh also writes them).`, url: ACTIONS_URL });
     log(`SharedCrafts.lua / PaidCosts.lua: ${e.message}`);
+  } finally {
+    try { db?.close(); } catch { /* ignore */ }
   }
 }
 
