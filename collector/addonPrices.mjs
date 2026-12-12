@@ -15,8 +15,12 @@
 // `hourly = { [id] = "c1,c2,,c4" }`: each reagent's cheapest 15% at those times (blank = none; a price is carried
 // forward up to 3 hours), for the reagents of the recipes in Favorites.lua only. The crafting window works out each
 // recipe's 7-day average and low crafting cost from it (FavCore.costHistory; Josh: craft ahead when it is cheap now).
+// Since 2026-12-12 each faction also carries `ladder = { [id] = "count:buyout,..." }`: every listing of the recipe
+// file's reagents in the newest snapshot (same unit price merged; the format of a /bscan), so the crafting window can
+// leave out cheap outliers and price the queue's amounts at depth (FavCore.reagentSummary, queuePrices).
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { salesDoc } from './salesFile.mjs';
 
 /** Josh's PvE realm houses, by the faction name UnitFactionGroup() returns. */
@@ -58,6 +62,10 @@ export function addonPricesLua(houses, now = Date.now()) {
       for (const [item, vals] of Object.entries(h.hourly.items).sort((a, b) => a[0] - b[0])) {
         out.push(`    [${item}] = "${vals.map((c) => (c == null ? '' : String(Math.round(c)))).join(',')}",`);
       }
+    }
+    if (h.ladder) {
+      out.push('  }, ladder = {');
+      for (const [item, str] of Object.entries(h.ladder).sort((a, b) => a[0] - b[0])) out.push(`    [${item}] = "${str}",`);
     }
     out.push('  } },');
   }
@@ -141,6 +149,41 @@ export function hourlyPrices(db, house, t, items) {
   return { times, items: out };
 }
 
+export const RAW_ROOT = path.join(process.env.FOREVER_DATA_ROOT || 'F:\\ForeverAuctionData', 'raw');
+
+/** Pure: [unitPrice, units][] -> "count:buyout,..." cheapest first, listings at the same unit price merged. */
+export function ladderString(xs) {
+  const by = new Map();
+  for (const [unit, n] of xs) if (unit > 0 && n > 0) by.set(unit, (by.get(unit) ?? 0) + n);
+  return [...by].sort((a, b) => a[0] - b[0]).map(([unit, n]) => `${n}:${Math.round(unit * n)}`).join(',');
+}
+
+/** Every listing of `items` on `house` in the snapshot taken at `t` (Unix s), from the raw API files
+ * (raw/YYYY/MM/DD/<id>/house-<h>-auctions|commodities.json.gz) -> { [item]: "count:buyout,..." }; {} when the files
+ * aren't there. Bid-only listings left out, as the summaries. */
+export function listingLadders(rawRoot, house, t, items) {
+  const want = new Set(items);
+  if (!rawRoot || !want.size) return {};
+  const id = new Date(t * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const dir = path.join(rawRoot, id.slice(0, 4), id.slice(4, 6), id.slice(6, 8), id);
+  const by = new Map();
+  const add = (item, unit, n) => {
+    if (!want.has(item) || !(unit > 0) || !(n > 0)) return;
+    if (!by.has(item)) by.set(item, []);
+    by.get(item).push([unit, n]);
+  };
+  const read = (kind) => {
+    const f = path.join(dir, `house-${house}-${kind}.json.gz`);
+    if (!fs.existsSync(f)) return null;
+    return JSON.parse(zlib.gunzipSync(fs.readFileSync(f)).toString('utf8'));
+  };
+  for (const a of read('auctions')?.auctions ?? []) if (a.buyout > 0 && a.quantity > 0) add(a.item.id, a.buyout / a.quantity, a.quantity);
+  for (const a of read('commodities')?.auctions ?? []) add(a.item.id, a.unit_price, a.quantity);
+  const out = {};
+  for (const [item, xs] of by) out[item] = ladderString(xs);
+  return out;
+}
+
 /** Pure: the reagent item IDs of every recipe in Favorites.lua's text (the shuffle app writes `reagents = { {id, qty}, ... }`). */
 export function favoriteReagents(text) {
   const ids = new Set();
@@ -151,7 +194,7 @@ export function favoriteReagents(text) {
 }
 
 /** Newest snapshot's rows per faction from market.db (plus sold/day when a sales doc is given, and the 7-day price). */
-export function addonPricesFromDb(db, sales = null, reagents = null) {
+export function addonPricesFromDb(db, sales = null, reagents = null, rawRoot = null) {
   const sold = soldByFaction(sales);
   const houses = {};
   for (const [faction, house] of Object.entries(ADDON_HOUSES)) {
@@ -164,6 +207,10 @@ export function addonPricesFromDb(db, sales = null, reagents = null) {
     try { houses[faction].range = rangePrices(db, house, t); } catch { /* no range: TSM's BSLow / BSHigh stay blank */ }
     if (reagents?.length) {
       try { houses[faction].hourly = hourlyPrices(db, house, t, reagents); } catch { /* no history: the hover just leaves it out */ }
+      try {
+        const ladder = listingLadders(rawRoot, house, t, reagents);
+        if (Object.keys(ladder).length) houses[faction].ladder = ladder;
+      } catch { /* no raw files: the window uses the three figures, no outlier cut or depth for API prices */ }
     }
   }
   return houses;
@@ -171,14 +218,14 @@ export function addonPricesFromDb(db, sales = null, reagents = null) {
 
 /** Writes <dir>/ApiPrices.lua atomically. Throws if the addon folder is missing (BavvbScan not installed there).
  * `sales` = a salesDoc when the caller has one; left out, it is built here (null = no sold/day in the file). */
-export function writeAddonPrices(db, dir = ADDON_DIR, now = Date.now(), sales = undefined) {
+export function writeAddonPrices(db, dir = ADDON_DIR, now = Date.now(), sales = undefined, rawRoot = RAW_ROOT) {
   if (!fs.existsSync(path.join(dir, 'BavvbScan.toc'))) throw new Error(`BavvbScan not found in ${dir}`);
   if (sales === undefined) {
     try { sales = salesDoc(db, now); } catch { sales = null; }
   }
   let reagents = null;
   try { reagents = favoriteReagents(fs.readFileSync(path.join(dir, 'Favorites.lua'), 'utf8')); } catch { /* no Favorites.lua yet */ }
-  const houses = addonPricesFromDb(db, sales, reagents);
+  const houses = addonPricesFromDb(db, sales, reagents, rawRoot);
   const file = path.join(dir, 'ApiPrices.lua');
   fs.writeFileSync(file + '.tmp', addonPricesLua(houses, now));
   fs.renameSync(file + '.tmp', file);

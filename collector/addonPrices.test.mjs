@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { addonPricesLua, soldByFaction } from './addonPrices.mjs';
 
 test('soldByFaction: ours per house 111/114, TSM region on both, items with only one figure kept', () => {
@@ -104,4 +107,27 @@ test('favoriteReagents: the reagent IDs of every recipe in Favorites.lua, once e
   const { favoriteReagents } = await import('./addonPrices.mjs');
   const text = `recipes = {\n    [1] = {\n      reagents = {\n        {2318, 2},\n        {2320, 1},\n      },\n    },\n    [2] = {\n      reagents = {\n        {2318, 1},\n      },\n    },\n  },\n  bands = { results = { {20725, 1, 1} } }`;
   assert.deepEqual(favoriteReagents(text), [2318, 2320]);
+});
+
+test('ladderString merges listings at one unit price, cheapest first; listingLadders reads the raw snapshot files', async () => {
+  const { ladderString, listingLadders } = await import('./addonPrices.mjs');
+  assert.equal(ladderString([[110, 2], [100, 3], [110, 1], [0, 5]]), '3:300,3:330');
+  const zlib = await import('node:zlib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'raw-'));
+  const t = Date.UTC(2026, 11, 12, 19, 30, 1) / 1000;
+  const dir = path.join(root, '2026', '12', '12', '20261212T193001Z');
+  fs.mkdirSync(dir, { recursive: true });
+  const gz = (o) => zlib.gzipSync(Buffer.from(JSON.stringify(o)));
+  fs.writeFileSync(path.join(dir, 'house-111-commodities.json.gz'), gz({ auctions: [
+    { item: { id: 5 }, unit_price: 100, quantity: 4 }, { item: { id: 5 }, unit_price: 90, quantity: 1 }, { item: { id: 6 }, unit_price: 7, quantity: 9 } ] }));
+  fs.writeFileSync(path.join(dir, 'house-111-auctions.json.gz'), gz({ auctions: [
+    { item: { id: 5 }, buyout: 300, quantity: 3 }, { item: { id: 5 }, bid: 10, quantity: 1 } ] }));
+  assert.deepEqual(listingLadders(root, 111, t, [5]), { 5: '1:90,7:700' });
+  assert.deepEqual(listingLadders(root, 114, t, [5]), {});
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('addonPricesLua writes the ladder table', () => {
+  const lua = addonPricesLua({ Alliance: { house: 111, t: 5, rows: [{ item: 5, lowest: 1, median: 2, cheapest15: 3 }], ladder: { 5: '1:90,7:700' } } }, 0);
+  assert.match(lua, /\}, ladder = \{\n {4}\[5\] = "1:90,7:700",\n {2}\} \},/);
 });

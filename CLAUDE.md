@@ -322,7 +322,8 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   Shopping, Craft next (makes a missing crafted reagent first, 2026-12-05), Buy for queue at merchants, Auctionator
   list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). A big BATCH DONE /
   STOPPED notice with its own Craft next button when an order ends. Stock "(n)" after product names, `/bsf tips`
-  (item tooltip, default off) and a Compact mode (2026-12-06). Priced from the character's own
+  (item tooltip, default off) and a Compact mode (2026-12-06). Reagent costs leave out cheap outliers (under half the
+  price at the cheapest 5% of units) and the Queue/Shopping price the amounts to buy at depth (2.15, 2026-12-12). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.

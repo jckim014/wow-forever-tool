@@ -65,6 +65,80 @@ function C.summarize(s)
   return rhe(xs[1][1]), rhe(med), rhe(sum / took)
 end
 
+-- ---------- reagent prices: the listings a buyer would really pay (Josh, 2026-12-12) ----------
+-- For crafting costs only (sale prices keep C.summarize, as the app): besides the wall above (over WALL_CUTOFF x the
+-- anchor), units priced under LOW_CUT x the anchor are left out, so a few severely underpriced listings can't pull a
+-- reagent's cost down. The anchor is the price at the cheapest 5% of units, so this only ever drops under 5% of them.
+C.LOW_CUT = 0.5
+
+-- "count:stackBuyout,..." -> the listings between the two cuts, cheapest first ({ unit price, units }), and their units.
+function C.ladder(s)
+  local xs, units = {}, 0
+  for count, buyout in string.gmatch(s or "", "(%d+):(%d+)") do
+    count, buyout = tonumber(count), tonumber(buyout)
+    if count > 0 and buyout > 0 then
+      xs[#xs + 1] = { buyout / count, count }
+      units = units + count
+    end
+  end
+  if #xs == 0 then return nil, 0 end
+  table.sort(xs, function(a, b) return a[1] < b[1] end)
+  local atShare = math.max(1, C.ANCHOR_SHARE * units)
+  local acc, anchor = 0, xs[#xs][1]
+  for _, x in ipairs(xs) do
+    acc = acc + x[2]
+    if acc >= atShare then anchor = x[1]; break end
+  end
+  local out, kept = {}, 0
+  for _, x in ipairs(xs) do
+    if x[1] >= C.LOW_CUT * anchor and x[1] <= C.WALL_CUTOFF * anchor then
+      out[#out + 1] = x
+      kept = kept + x[2]
+    end
+  end
+  return out, kept
+end
+
+-- The three price columns from the listings between the cuts: lowest, unit-weighted median, average of the cheapest
+-- 15% of units. nil when nothing is listed.
+function C.reagentSummary(s)
+  local xs, units = C.ladder(s)
+  if not xs or units <= 0 then return nil end
+  local acc, med = 0, xs[#xs][1]
+  for _, x in ipairs(xs) do
+    acc = acc + x[2]
+    if acc >= units / 2 then med = x[1]; break end
+  end
+  local need = math.max(1, C.CHEAPEST_SHARE * units)
+  local took, sum = 0, 0
+  for _, x in ipairs(xs) do
+    local take = math.min(x[2], need - took)
+    sum = sum + x[1] * take
+    took = took + take
+    if took >= need then break end
+  end
+  return rhe(xs[1][1]), rhe(med), rhe(sum / took)
+end
+
+-- What buying `n` units costs, walking up the listings between the cuts: { each = average copper per unit, last = the
+-- dearest unit's price, listed = units between the cuts, short = units missing (priced at the dearest listing) }.
+-- nil when nothing is listed.
+function C.depth(s, n)
+  local xs, units = C.ladder(s)
+  if not xs or units <= 0 or not n or n <= 0 then return nil end
+  local took, sum, last = 0, 0, xs[1][1]
+  for _, x in ipairs(xs) do
+    local take = math.min(x[2], n - took)
+    if take <= 0 then break end
+    sum = sum + x[1] * take
+    took = took + take
+    last = x[1]
+  end
+  local short = math.max(0, n - took)
+  if short > 0 then last = xs[#xs][1]; sum = sum + short * last end
+  return { each = sum / n, last = last, listed = units, short = short }
+end
+
 local function column(a, b, c, col)
   local v = col == 1 and a or col == 2 and b or c
   if v == nil or v == 0 then return nil end
@@ -72,7 +146,10 @@ local function column(a, b, c, col)
 end
 
 -- A price lookup for one character: price(id) -> { reagent, reagentSource, selling, sellingSource, imported,
--- importedSource } with sources "custom" / "vendor" / "scan" / "api". Plus book.scanTime / book.apiTime (Unix s or nil).
+-- importedSource } with sources "custom" / "vendor" / "scan" / "api". Plus book.scanTime / book.apiTime (Unix s or nil)
+-- and book.listings(id) = the listings behind an AH reagent price ("count:buyout,..." from the scan or ApiPrices.lua's
+-- `ladder`, whichever gave the price), for the queue's prices at depth (C.queuePrices). The reagent price from listings
+-- leaves out the cheap outliers (C.reagentSummary, Josh 2026-12-12); the selling price doesn't.
 function C.priceBook(fav, scan, api, faction)
   local s = fav.settings
   local scanItems = s.useImports and scan and scan.faction == faction and scan.items or nil
@@ -85,24 +162,36 @@ function C.priceBook(fav, scan, api, faction)
     if not str then return nil end
     local a, b, c = C.summarize(str)
     if not a then return nil end
-    return column(a, b, c, s.column)
+    local ra, rb, rc = C.reagentSummary(str)
+    return column(a, b, c, s.column), ra and column(ra, rb, rc, s.column) or nil, str
   end
   local function fromApi(id)
     local str = apiF and apiF.items[id]
     if not str then return nil end
     local a, b, c = string.match(str, "^(%d*):(%d*):(%d*)$")
-    return column(tonumber(a), tonumber(b), tonumber(c), s.column)
+    local v = column(tonumber(a), tonumber(b), tonumber(c), s.column)
+    local lad = apiF.ladder and apiF.ladder[id]
+    if lad then
+      local ra, rb, rc = C.reagentSummary(lad)
+      if ra then return v, column(ra, rb, rc, s.column), lad end
+    end
+    return v, nil, nil
   end
 
+  local listings = {}
   local price = C.priceRule(fav, function(id)
-    local sv, av = fromScan(id), fromApi(id)
-    if av and (apiNewer or not sv) then return av, "api" elseif sv then return sv, "scan" end
+    local sv, sr, sl = fromScan(id)
+    local av, ar, al = fromApi(id)
+    if av and (apiNewer or not sv) then listings[id] = al; return av, "api", ar
+    elseif sv then listings[id] = sl; return sv, "scan", sr end
   end)
 
-  return { price = price, scanTime = scanTime, apiTime = apiF and apiF.t or nil, faction = faction }
+  return { price = price, scanTime = scanTime, apiTime = apiF and apiF.t or nil, faction = faction,
+    listings = function(id) price(id); return listings[id] end }
 end
 
--- The app's price rule over any imported price: `imported(id)` -> copper, source (or nil). Returns price(id) as
+-- The app's price rule over any imported price: `imported(id)` -> copper, source, and optionally the reagent price
+-- from the listings with the cheap outliers left out (used for the reagent price when given), or nil. Returns price(id) as
 -- C.priceBook's (cached per item). Shared by priceBook and the cost history, so both use the same rule.
 function C.priceRule(fav, imported)
   local s = fav.settings
@@ -111,11 +200,11 @@ function C.priceRule(fav, imported)
     local p = cache[id]
     if p then return p end
     local it = fav.items[id] or {}
-    local imp, impSrc = imported(id)
+    local imp, impSrc, impReagent = imported(id)
     p = { imported = imp, importedSource = impSrc }
     if it.typed then p.reagent, p.reagentSource = it.typed, "custom"
     elseif it.vendor and s.useVendorBuy ~= false then p.reagent, p.reagentSource = it.vendor, "vendor"
-    elseif imp then p.reagent, p.reagentSource = imp, impSrc end
+    elseif imp then p.reagent, p.reagentSource, p.fromListings = impReagent or imp, impSrc, impReagent ~= nil end
     if it.typed then p.selling, p.sellingSource = it.typed, "custom"
     elseif imp then p.selling, p.sellingSource = imp, impSrc end
     cache[id] = p
@@ -522,6 +611,33 @@ function C.shopping(fav, inter, entries, have)
   return { buy = buy, vendor = vendor, unknown = unknown }
 end
 
+-- ---------- the queue's prices at depth (Josh, 2026-12-12) ----------
+-- A thin reagent (200 listed, 100+ needed) costs more than its price per unit says: buying walks up the listings.
+-- For the queue only (the Crafts tab keeps today's price per unit): each AH reagent on the list (C.toBuy's lines) is
+-- priced at what its units cost: the units held at today's price, the units to buy at the average of the cheapest
+-- that many listings between the cuts (C.depth). Custom and vendor prices, and AH prices with no listings to walk
+-- (an older ApiPrices.lua), stay as they are. Returns qprice(id) (as book.price, reagent replaced) and
+-- info[id] = { each = the average to pay, now = today's price, last, listed, short, buy } for the lines walked.
+function C.queuePrices(book, need)
+  local info, over = {}, {}
+  for _, l in ipairs(need.buy or {}) do
+    local p = book.price(l.item)
+    local lad = (p.reagentSource == "scan" or p.reagentSource == "api") and p.fromListings and book.listings(l.item) or nil
+    if lad and l.buy > 0 and l.need > 0 and p.reagent then
+      local d = C.depth(lad, l.buy)
+      if d then
+        info[l.item] = { each = d.each, now = p.reagent, last = d.last, listed = d.listed, short = d.short, buy = l.buy }
+        local q = {}
+        for k, v in pairs(p) do q[k] = v end
+        q.reagent = (l.held * p.reagent + l.buy * d.each) / l.need
+        over[l.item] = q
+      end
+    end
+  end
+  local function qprice(id) return over[id] or book.price(id) end
+  return qprice, info
+end
+
 -- ---------- profit check and price caps for the shopping list ----------
 
 C.DEFAULT_MARGIN = 1000 -- 10s per craft (Josh, 2026-11-24)
@@ -544,13 +660,16 @@ end
 -- recipe; else Disenchant when the product can be disenchanted, else the best exit), the exits it can switch to, its value and profit per craft (the model's, as the panel's rows), and flagged = profit unknown or
 -- under `margin`. Caps: the highest price per unit for each item on the list such that, paying the cap for every
 -- AH-bought item, each recipe still makes `margin` per craft:
---   factor = (exit value - margin - off-list reagents) / AH reagents at today's prices, cap = price x factor
+--   factor = (exit value - margin - off-list reagents) / AH reagents at the queue's prices, cap = that price x factor
+-- `qprice` (optional, C.queuePrices): the queue's prices at depth; the profit is then the model's less what the
+-- queue's amounts cost above today's prices (info.extra per craft). Without it, today's prices.
 -- with the reagents taken as the list buys them (the same crafted-reagent choice as C.shopping, per one craft,
 -- unrounded) at their reagent prices; vendor items are off the list and count at their price. An item used by several
 -- recipes gets the lowest cap. A recipe under the margin (flagged) or with an unpriced reagent sets no caps.
 -- Returns { recipes = { [id] = { name, exit, exits, value, profit, flagged, factor } }, caps = { [item] = copper } }.
-function C.checkList(fav, price, inter, entries, margin, exits)
+function C.checkList(fav, price, inter, entries, margin, exits, qprice)
   margin = margin or C.DEFAULT_MARGIN
+  qprice = qprice or price
   local chained = {}
   for _, e in ipairs(entries) do
     local r = fav.recipes[e.id]
@@ -577,20 +696,26 @@ function C.checkList(fav, price, inter, entries, margin, exits)
           for _, s in ipairs(mrec.reagents) do add(s[1], g[2] * s[2] / mrec.made) end
         else add(g[1], g[2]) end
       end
-      local fixed, ah, priced = 0, 0, info.value ~= nil
+      local fixed, ah, priced, extra = 0, 0, info.value ~= nil, 0
       for _, id in ipairs(order) do
-        local p = price(id).reagent
-        if p == nil then priced = false
+        local p, q = price(id).reagent, qprice(id).reagent
+        if p == nil or q == nil then priced = false
         elseif (fav.items[id] or {}).vendor then fixed = fixed + qty[id] * p
-        else ah = ah + qty[id] * p end
+        else ah = ah + qty[id] * q; extra = extra + qty[id] * (q - p) end
       end
+      -- at depth: the model's profit less what the queue's amounts cost above today's prices
+      if extra ~= 0 and info.profit ~= nil and priced then
+        info.profit = info.profit - extra
+        info.flagged = info.profit < margin
+      end
+      info.extra = extra
       if priced and ah > 0 then
         local f = (info.value - margin - fixed) / ah
         info.factor = f
         if f > 0 and not info.flagged then -- a recipe already under the margin sets no caps (it is flagged instead)
           for _, id in ipairs(order) do
             if not (fav.items[id] or {}).vendor then
-              local cap = math.floor(price(id).reagent * f)
+              local cap = math.floor(qprice(id).reagent * f)
               if cap >= 1 and (caps[id] == nil or cap < caps[id]) then caps[id] = cap end
             end
           end

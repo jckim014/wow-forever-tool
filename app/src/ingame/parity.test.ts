@@ -1117,6 +1117,82 @@ describe('FavCore: spike check against the 7-day price', () => {
   })
 })
 
+// ---------- reagent prices without cheap outliers, the queue at depth (Josh, 2026-12-12) ----------
+describe('FavCore: cheap outliers left out of reagent prices; the queue priced at depth', () => {
+  // 2 bait units at 50c, 100 at 10s, 100 at 11s: the anchor (cheapest 5% of 202 units) is 10s, so the bait (< 5s) goes
+  const lad = '2:100,100:100000,100:110000'
+  const fav = `BavvbScanFavorites = { settings = { useImports = true, useApi = true, column = 3, useVendorBuy = true }, items = {} }`
+
+  it('reagentSummary leaves out the bait; summarize (sale prices, the app) keeps it', () => {
+    const got = runLua([CORE], `local C = BavvbScanFavCore
+      return { cut = { C.reagentSummary("${lad}") }, plain = { C.summarize("${lad}") } }`)
+    expect(got.cut).toEqual([1000, 1000, 1000])
+    expect(got.plain).toEqual([50, 1000, Math.round((2 * 50 + 28.3 * 1000) / 30.3)])
+  })
+
+  it('depth: the cheapest n units between the cuts; beyond what is listed, the dearest listing', () => {
+    const got = runLua([CORE], `local C = BavvbScanFavCore
+      return { a = C.depth("${lad}", 150), b = C.depth("${lad}", 250), c = C.depth("${lad}", 20), none = C.depth("", 5) == nil }`)
+    same(got.a.each, (100 * 1000 + 50 * 1100) / 150, 'each 150')
+    expect(got.a).toMatchObject({ last: 1100, listed: 200, short: 0 })
+    same(got.b.each, (100 * 1000 + 150 * 1100) / 250, 'each 250')
+    expect(got.b).toMatchObject({ last: 1100, short: 50 })
+    expect(got.c).toMatchObject({ each: 1000, last: 1000 })
+    expect(got.none).toBe(true)
+  })
+
+  it('priceBook: the reagent price comes from the listings (scan or ApiPrices.lua ladder), the selling price does not', () => {
+    const got = runLua([CORE, fav], `local C = BavvbScanFavCore
+      local scan = { faction = "Alliance", time = 100, items = { [8] = "${lad}" } }
+      local api = { Alliance = { t = 200, items = { [9] = "50:1000:937", [7] = "50:1000:937" }, ladder = { [9] = "${lad}" } } }
+      local b = C.priceBook(BavvbScanFavorites, scan, api, "Alliance")
+      local p8, p9, p7 = b.price(8), b.price(9), b.price(7)
+      return { r8 = p8.reagent, s8 = p8.selling, src8 = p8.reagentSource, l8 = b.listings(8),
+        r9 = p9.reagent, s9 = p9.selling, src9 = p9.reagentSource, r7 = p7.reagent, l7 = b.listings(7) == nil }`)
+    expect(got).toMatchObject({ r8: 1000, s8: Math.round((2 * 50 + 28.3 * 1000) / 30.3), src8: 'scan', l8: lad })
+    expect(got).toMatchObject({ r9: 1000, s9: 937, src9: 'api', r7: 937, l7: true })
+  })
+
+  it('queuePrices: held units at today\'s price, units to buy at depth; checkList takes the difference off the profit', () => {
+    const got = runLua([CORE, fav], `local C = BavvbScanFavCore
+      local b = C.priceBook(BavvbScanFavorites, { faction = "Alliance", time = 1, items = { [8] = "${lad}" } }, nil, "Alliance")
+      local q, info = C.queuePrices(b, { buy = { { item = 8, need = 200, held = 50, buy = 150 } } })
+      return { q = q(8).reagent, now = b.price(8).reagent, info = info[8] }`)
+    same(got.q, (50 * 1000 + 150 * ((100 * 1000 + 50 * 1100) / 150)) / 200, 'queue price')
+    expect(got.info).toMatchObject({ now: 1000, buy: 150, short: 0, last: 1100 })
+  })
+})
+
+describe('FavCore.checkList with the queue\'s prices', () => {
+  const base: Edits = { ...emptyEdits(), deTable: [band], favorites: { groups: [{ id: 'g', name: 'A', recipes: [10, 12, 13] }] }, settings: { importColumn: 2 } }
+  const scan = readBavvbScan(new TextEncoder().encode(scanLua))
+  const edits: Edits = { ...base, imports: scan.result.rows, importsInfo: { source: 'BavvbScan', at: new Date().toISOString(), count: 1, dataAt: new Date(scan.scanTime * 1000).toISOString() } }
+  const result = compute(game, config, edits, apiFromLua(apiLua, 'Alliance'))
+  const favLua = exportLua(buildExport(game, result, edits, [band]), 0)
+  it('every AH reagent 10c dearer: profit falls by 10c x its AH units per craft; no qprice = today\'s prices', () => {
+    const got = runLua([CORE, favLua, scanLua, apiLua], `
+      local C = BavvbScanFavCore
+      local res = C.compute(BavvbScanFavorites, BavvbScanDB.scan, BavvbScanApi, "Alliance")
+      local entries = ${toLuaEntries([{ id: 10, count: 2 }, { id: 12, count: 1 }, { id: 13, count: 5 }])}
+      local function q(id)
+        local p = res.book.price(id)
+        if p.reagent == nil or (BavvbScanFavorites.items[id] or {}).vendor then return p end
+        local o = {} for k, v in pairs(p) do o[k] = v end
+        o.reagent = p.reagent + 10
+        return o
+      end
+      return { plain = C.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 0).recipes,
+        same = C.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 0, nil, res.book.price).recipes,
+        dear = C.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 0, nil, q).recipes }`)
+    for (const id of ['10', '12', '13']) {
+      same(got.same[id].profit, got.plain[id].profit, `${id} unchanged`)
+      expect(got.dear[id].extra, id).toBeGreaterThan(0)
+      expect(got.dear[id].extra % 10, id).toBeCloseTo(0, 6)
+      same(got.dear[id].profit, got.plain[id].profit - got.dear[id].extra, `${id} profit`)
+    }
+  })
+})
+
 describe('FavCore: sold/day, can make, to buy', () => {
   it('reads sold/day, counts crafts in hand, takes what is held off the list', () => {
     const got = runLua([CORE, favLua0()], `

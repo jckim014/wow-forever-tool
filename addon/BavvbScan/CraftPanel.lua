@@ -567,7 +567,7 @@ end
 local COLUMNS = {
   crafts = { { w = 44, j = "LEFT" }, { w = 74 }, { w = 74 }, { w = 40 }, { w = 40 } },
   queue = { { w = 64 }, { w = 74 }, { w = 80 } },
-  shop = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 } },
+  shop = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 }, { w = 74 } },
 }
 -- room on the right for a box + buttons (crafts: queue box + Add; queue: count box + up/down + x)
 local ARROWS = 48 -- two 22-wide arrow buttons and their gaps
@@ -1208,10 +1208,14 @@ local function recipeTip(r, used, book, knownNow)
   return t
 end
 
--- The queue's shopping list and profit check (FavCore: shopping, checkList).
+-- The queue's shopping list and profit check (FavCore: shopping, checkList), at the prices the queue's amounts cost
+-- (FavCore.queuePrices, Josh 2026-12-12). Returns list, check, need (toBuy), qprice, depth info.
 local function shopping(fav, res)
   local shop = BavvbScanShop()
-  return Core.shopping(fav, res.inter, shop.recipes, held), Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
+  local list = Core.shopping(fav, res.inter, shop.recipes, held)
+  local need = Core.toBuy(list, held)
+  local qprice, depth = Core.queuePrices(res.book, need)
+  return list, Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits, qprice), need, qprice, depth
 end
 
 local function underMargin(check)
@@ -1416,7 +1420,7 @@ local function buildQueue(fav, res)
     specs[2] = { left = color(GREY, "In Crafts, type a number and press Add.") }
     return
   end
-  local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, shop.margin, shop.exits)
+  local _, check = shopping(fav, res)
   local total, crafts = 0, 0
   for qi, e in ipairs(shop.recipes) do
     local rid, r = e.id, fav.recipes[e.id]
@@ -1461,7 +1465,7 @@ local function buildQueue(fav, res)
       btn = { text = "x", width = 24, onClick = function() queueRemove(rid); BavvbScanFavRefresh() end } }
   end
   specs[#specs + 1] = { left = "" }
-  specs[#specs + 1] = { left = color(GOLD, "Queued") .. color(GREY, "  ·  " .. crafts .. " crafts, expected at today's prices"), cells = { "", "", profitText(total), "" } }
+  specs[#specs + 1] = { left = color(GOLD, "Queued") .. color(GREY, "  ·  " .. crafts .. " crafts, expected at what the queue's amounts cost"), cells = { "", "", profitText(total), "" } }
 end
 
 -- ---------- Shopping ----------
@@ -1474,8 +1478,7 @@ local function buildShop(fav, res)
     specs[1] = { left = "The queue is empty: nothing to buy." }
     return
   end
-  local list, check = shopping(fav, res)
-  local need = Core.toBuy(list, held)
+  local list, check, need, qprice, depth = shopping(fav, res)
   specs[#specs + 1] = { key = "margin", left = "Keep at least" .. color(GREY, "  ·  silver per craft, after the AH cut"),
     tip = { "Margin", "Each recipe must make at least this much per craft at its exit. Max prices keep it there; a recipe under it shows red in the queue and is named after each /bscan." },
     box = { get = function() return math.floor(shop.margin / 100) end, set = function(n) shop.margin = math.max(0, math.floor(n or 0)) * 100 end } }
@@ -1490,16 +1493,16 @@ local function buildShop(fav, res)
       "Buy them: nothing is crafted; the list buys the reagents themselves, and every cost, profit and max price in this window uses their buy price.",
       color(GREY, "Same as switching Allow crafting off for every reagent in the shuffle app, here only.") } }
   local sess = Core.session(check, shop.recipes, shop.margin)
-  specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at today's prices" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
-    cells = { "", "", "", "", profitText(sess.expected) },
+  specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at what the queue's amounts cost" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
+    cells = { "", "", "", "", "", profitText(sess.expected) },
     tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit.", "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
-  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", "", profitText(sess.floor) } }
+  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", "", "", profitText(sess.floor) } }
   -- what the whole queue's reagents cost, whatever is already held (Josh, 2026-12-03; was Buy = what is still to buy):
   -- Need x today's price on the AH lines, Need x vendor price
   local ah, vendor, capped, unpriced = 0, 0, 0, 0
   for _, l in ipairs(need.buy) do
     if l.need > 0 then
-      local p = res.book.price(l.item).reagent
+      local p = qprice(l.item).reagent
       if p then
         ah = ah + l.need * p
         capped = capped + l.need * (check.caps[l.item] or p)
@@ -1509,11 +1512,12 @@ local function buildShop(fav, res)
   for _, l in ipairs(need.vendor) do
     if l.need > 0 then vendor = vendor + l.need * ((fav.items[l.item] or {}).vendor or 0) end
   end
-  specs[#specs + 1] = { left = color(GOLD, "Total expected cost") .. color(GREY, "  ·  all reagents for the queue, at today's prices" .. (unpriced > 0 and (", " .. unpriced .. " unpriced left out") or "")),
-    cells = { "", "", "", "", money(ah + vendor) },
+  specs[#specs + 1] = { left = color(GOLD, "Total expected cost") .. color(GREY, "  ·  all reagents for the queue, at what its amounts cost" .. (unpriced > 0 and (", " .. unpriced .. " unpriced left out") or "")),
+    cells = { "", "", "", "", "", money(ah + vendor) },
     tip = { "Total expected cost", { "Auction house", money(ah) }, { "Vendor", money(vendor) },
       { "At most, paying every max price", money(capped + vendor) },
-      color(GREY, "Every reagent the queue needs x today's price (custom, scan or hourly), including what you already hold; vendor items at the vendor's price.") } }
+      color(GREY, "Every reagent the queue needs, including what you already hold: held units at today's price, units to buy at the average of the cheapest listings that cover them (custom and vendor prices as they are)."),
+      color(GREY, "Cheap outliers (under half the price at the cheapest 5% of units) and walls (over 5x) are left out.") } }
   specs[#specs + 1] = { left = "" }
   -- each reagent green once the bags hold all the queue needs, red while any is missing from the bags (Josh,
   -- 2026-12-03: items left in the mailbox stalled his crafting twice); Mail = units waiting in the mailbox
@@ -1526,17 +1530,34 @@ local function buildShop(fav, res)
   end
   local mailTip = { "Mail", "In this character's mailbox at your last visit: pick it up before crafting." }
   specs[#specs + 1] = { left = color(GOLD, "To buy") .. color(GREY, "  ·  goes on the list"),
-    cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), color(GREY, "Max price") },
-    cellTip = { nil, nil, mailTip } }
+    cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), color(GREY, "Each"), color(GREY, "Max price") },
+    cellTip = { nil, nil, mailTip, nil, { "Each", "What one unit costs on average when you buy the Buy amount: the cheapest listings that cover it, cheap outliers and walls left out. Amber: above today's price; red: not enough listed." } } }
   local buying = 0
   for _, l in ipairs(need.buy) do
     local cap = check.caps[l.item]
     if l.buy > 0 then buying = buying + 1 end
     local bags = math.min(bagCount(l.item), l.need)
+    local d = depth[l.item]
+    local p = res.book.price(l.item).reagent
+    local eachCell
+    if d then
+      eachCell = money(math.floor(d.each + 0.5))
+      if d.short > 0 then eachCell = color(RED, eachCell) elseif d.each > d.now * 1.005 then eachCell = color(AMBER, eachCell) end
+    elseif l.buy > 0 and p then eachCell = money(p) else eachCell = color(GREY, "-") end
+    local tip = { l.name, { "Bags", tostring(bagCount(l.item)) }, { "Mailbox (last visit)", tostring(mailCount(l.item)) } }
+    if d then
+      tip[#tip + 1] = { "Today's price", money(d.now) }
+      tip[#tip + 1] = { "Buying " .. d.buy .. ": average", money(math.floor(d.each + 0.5)) }
+      tip[#tip + 1] = { "Last unit", money(math.floor(d.last + 0.5)) }
+      tip[#tip + 1] = { "Listed (outliers left out)", tostring(d.listed) }
+      if d.short > 0 then tip[#tip + 1] = color(RED, "Only " .. d.listed .. " listed: the other " .. d.short .. " are priced at the dearest listing.") end
+    elseif l.buy > 0 and p then
+      tip[#tip + 1] = color(GREY, "Each: today's price (no listings to walk for this price source).")
+    end
+    tip[#tip + 1] = color(GREY, "Green: the bags hold all the queue needs. Red: some is still missing from the bags.")
     specs[#specs + 1] = { left = reagentName(l), indent = 8, item = l.item,
-      cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), cap and money(cap) or color(GREY, "none") },
-      tip = { l.name, { "Bags", tostring(bagCount(l.item)) }, { "Mailbox (last visit)", tostring(mailCount(l.item)) },
-        color(GREY, "Green: the bags hold all the queue needs. Red: some is still missing from the bags.") } }
+      cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), eachCell, cap and money(cap) or color(GREY, "none") },
+      tip = tip }
   end
   if #need.buy == 0 then specs[#specs + 1] = { left = color(GREY, "Nothing."), indent = 8 } end
   if #need.vendor > 0 then
@@ -1576,8 +1597,7 @@ local function makeList()
     note = color(RED, "No recipe file (Favorites.lua): nothing to list.")
   else
     local res = prices(fav)
-    local list, check = shopping(fav, res)
-    local need = Core.toBuy(list, held)
+    local list, check, need = shopping(fav, res)
     local terms, capped = {}, 0
     for _, l in ipairs(need.buy) do
       if l.buy > 0 then

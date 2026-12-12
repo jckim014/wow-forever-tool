@@ -102,6 +102,9 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   login or /reload. Since 2026-12-03 (852ae9a) each faction also has `sold = { [id] = "ours:tsm" }` (units/day: our
   7-day estimate on that house, TSM region; the same salesDoc the sync writes to sales.json, built once per run) for the
   crafting window; a separate table so older addon copies, which read items as exactly "a:b:c", keep working. ~885 KB.
+  Since 2026-12-12 also `ladder = { [id] = "count:buyout,..." }`: every listing of the recipe file's reagents in the
+  newest snapshot, read from the raw files (`listingLadders`, ~0.7 s per house; same unit price merged), so the crafting
+  window can leave out cheap outliers and price the queue at depth (see docs/bavvbscan.md). File ~2.6 MB.
 - **SharedCrafts.lua** (2026-12-07): after the ledger copy, the sync writes every account's craft records (from the same
   parsed BavvbScan.lua files; `collector/sharedCrafts.mjs`) into the addon folder, so BSCost on one account knows the
   other account's crafts. Forever Market's Crafting Refresh writes it too. Failure = toast.
