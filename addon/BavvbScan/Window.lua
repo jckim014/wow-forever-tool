@@ -243,6 +243,8 @@ local function button(parent, label, style, onClick, w)
   border(b, style == "primary" and C.gold or C.line2)
   if label == "×" then b.label = symbol(b, 16, C.text, "CENTER") -- always Inter (see symbol)
   else b.label = text(b, 13, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER") end
+  -- dark text on gold: no shadow (Josh, 2026-12-13: it looked smudged)
+  if style == "primary" and b.label.SetShadowOffset then b.label:SetShadowOffset(0, 0) end
   b.label:SetPoint("CENTER")
   b.fixed = w
   function b.SetLabel(self, t)
@@ -397,7 +399,9 @@ local function makeTable(parent, cols, opts)
       g:SetScript("OnMouseDown", function(self)
         self.drag = { x = cursorX(), w = t:Width(col) }
         self:SetScript("OnUpdate", function(me)
-          local w = math.max(36, math.floor(me.drag.w + cursorX() - me.drag.x + 0.5))
+          -- not narrower than its title plus a little room (Josh, 2026-12-13); the recipe column at least 140
+          local least = col.min or math.max(44, math.floor((h.label:GetStringWidth() or 30) + 30))
+          local w = math.max(least, math.floor(me.drag.w + cursorX() - me.drag.x + 0.5))
           if w ~= widths()[col.key] then widths()[col.key] = w; t:Layout() end
         end)
       end)
@@ -512,6 +516,21 @@ local function makeTable(parent, cols, opts)
     local max = math.max(0, #self.items - (self.visible or 1))
     self.offset = math.max(0, math.min(max, self.offset + d))
     self:Draw()
+  end
+
+  -- scrolls so the item (opts.selected) is in view when it isn't (Josh, 2026-12-13: an exit switch moved it to the
+  -- bottom, out of sight)
+  function t.ShowSelected(self)
+    if not opts.selected then return end
+    for i, it in ipairs(self.items) do
+      if opts.selected(it) then
+        local vis = self.visible or 1
+        if i <= self.offset then self.offset = i - 1
+        elseif i > self.offset + vis then self.offset = i - vis end
+        self:Draw()
+        return
+      end
+    end
   end
 
   function t.SetItems(self, items, emptyText)
@@ -741,7 +760,7 @@ end
 -- the Crafts table's cells
 local CRAFT_COLS = {
   { key = "star", label = "", w = 26, fixed = true },
-  { key = "name", label = "Recipe", w = 250, sub = true },
+  { key = "name", label = "Recipe", w = 250, sub = true, min = 140 },
   { key = "cost", label = "Cost", w = 92, align = "RIGHT", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
   { key = "week", label = "vs 7d", w = 58, align = "RIGHT", nosort = true, tip = { "vs 7d", "Cost now against its 7-day average: green = cheaper than usual, red = dearer." } },
   { key = "revenue", label = "Sells for", w = 88, align = "RIGHT", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
@@ -1009,14 +1028,24 @@ local function makeDetail(parent)
         setEdges(b, on and C.golddim or C.line2)
         local tc = on and C.text or C.muted
         b.label:SetTextColor(tc[1], tc[2], tc[3])
-        b.onClick = function() BavvbScanShop().exits[x.rid] = name; refresh() end
+        b.onClick = function() BavvbScanShop().exits[x.rid] = name; state.follow = true; refresh() end
         b:ClearAllPoints()
         if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", self.exitLabel, "RIGHT", 10, 0) end
         b:Show()
         prev = b
       end
+      -- back to the most profitable exit, when another was picked (it clears the choice: the queue uses the best too)
+      local best
+      for _, e in ipairs(row.exits) do if e.isBest then best = e.name end end
+      self.best = self.best or button(self, "Best exit", "ghost", nil)
+      self.best:SetHeight(22)
+      self.best.tip = { "Best exit", "Go back to the most profitable exit (" .. tostring(best) .. "); the queue uses it too." }
+      self.best.onClick = function() BavvbScanShop().exits[x.rid] = nil; state.follow = true; refresh() end
+      self.best:ClearAllPoints()
+      self.best:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+      if best and x.used and x.used.name ~= best then self.best:Show() else self.best:Hide() end
       y = y - 34
-    else self.exitLabel:Hide() end
+    else self.exitLabel:Hide(); if self.best then self.best:Hide() end end
     -- reagents
     self.rhead:ClearAllPoints(); self.rhead:SetPoint("TOPLEFT", 14, y - 8)
     self.rhead2:ClearAllPoints(); self.rhead2:SetPoint("TOPRIGHT", -14, y - 8)
@@ -1168,6 +1197,8 @@ local function makeCrafts(parent)
       self.table:SetPoint("BOTTOMRIGHT", -6, 6)
     end
     self.table:SetItems(items, state.search ~= "" and "No recipe matches the search." or (f.profitable and "Nothing profitable right now." or "No recipes."))
+    if sel and state.follow then self.table:ShowSelected() end
+    state.follow = nil
     self.count:SetText(#items .. (#items == 1 and " recipe" or " recipes"))
     return prof
   end

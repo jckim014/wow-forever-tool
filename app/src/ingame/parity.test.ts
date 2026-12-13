@@ -1958,6 +1958,9 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       local still = false
       for _, x in ipairs(t.items) do if x.rid == first.rid then still = true end end
       o.keptAfterExit = still and d:IsShown()
+      o.bestShown = d.best ~= nil and d.best:IsShown()
+      if d.best and d.best:IsShown() then d.best.onClick(d.best) end
+      o.exitCleared = BavvbScanShop().exits[first.rid] == nil
       filt.profitable = false
       BavvbScanShop().exits[first.rid] = nil
       BavvbScanBSFRefresh()
@@ -2027,6 +2030,7 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.queuedNote).toMatch(/^Queued 3/)
     expect(out.closedAgain).toBe(true)
     expect(out.keptAfterExit).toBe(true)
+    expect(out.exitCleared).toBe(true)
     expect(out.stepped).toBe(2)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)
