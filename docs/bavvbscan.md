@@ -211,7 +211,10 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   After Josh's first look (2026-12-13): every column has its own width, resizable by dragging the edge between two
   headers (double-click = default; BavvbScanDB.bsfCols[table][key]), no stretching Recipe column; the 7-day % in its
   own "vs 7d" column (not sortable); whole font sizes and the medium weight for table text (12.5 pt regular looked
-  jagged); the profession is a dropdown (the professions this character has opened; the one that opens is shown).
+  jagged); the profession is a dropdown (the professions this character knows now, from GetProfessions /
+  GetSkillLineInfo, kept to those in the recipe file; else the ones it has opened; the one that opens is shown).
+  Fix: on first open only one row showed (rows made before the window had a height): the table lays out again when
+  its height changes, and once a frame after the window shows.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

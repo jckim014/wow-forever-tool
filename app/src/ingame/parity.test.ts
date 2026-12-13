@@ -1925,6 +1925,9 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       o.reset = t:Positions()[4].x - before
       -- the profession dropdown: the professions this character has opened; picking one shows it
       BavvbScanDB.known["Player-1-ABC"].Alchemy = { at = 1, learned = 1, matched = 0, ids = {} } -- Alchemy opened once before
+      -- the game's list wins: this character knows Alchemy and Tailoring now (and Cooking, not in the recipe file)
+      GetProfessions = function() return 1, 2, nil, nil, 3 end
+      GetProfessionInfo = function(i) return ({ "Alchemy", "Tailoring", "Cooking" })[i] end
       w.prof.onClick(w.prof)
       local menu = BavvbScanBSFMenu
       o.menu = {}
@@ -1932,6 +1935,11 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       for _, b in ipairs(menu.buttons) do if BAVVB_PLAIN(b.label.text) == "Alchemy" then b.scripts.OnClick(b) end end
       o.picked = BAVVB_PLAIN(w.prof.label.text)
       o.pickedRows = #t.items
+      -- Alchemy dropped since: the game no longer lists it, so neither does the dropdown
+      GetProfessions = function() return 2 end
+      w.prof.onClick(w.prof)
+      o.menuNow = {}
+      for _, b in ipairs(menu.buttons) do if b.shown then o.menuNow[#o.menuNow + 1] = BAVVB_PLAIN(b.label.text) end end
       BavvbScanBSFToggle("old")
       o.after = { flag = tostring(BavvbScanDB.bsfNew), shown = w:IsShown() }
       return o`)
@@ -1952,6 +1960,7 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.reset).toBe(0)
     expect(out.menu).toEqual(['Alchemy', 'Tailoring'])
     expect(out.picked).toMatch(/^Alchemy/)
+    expect(out.menuNow).toEqual(['Tailoring'])
     expect(out.pickedRows).toBeGreaterThan(0)
   })
 })

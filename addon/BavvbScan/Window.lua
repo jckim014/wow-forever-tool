@@ -379,6 +379,7 @@ local function makeTable(parent, cols, opts)
       end
     end
     self.visible = math.floor((self.body:GetHeight() or 400) / self.rowH)
+    self.laidH = self.body:GetHeight()
     self:Draw()
   end
 
@@ -389,7 +390,9 @@ local function makeTable(parent, cols, opts)
   end
 
   function t.SetItems(self, items, emptyText)
-    if #self.rows == 0 then self:Layout() end
+    -- laid out again whenever the height changed (Josh, 2026-12-13: on first open only one row showed; the window had
+    -- no height yet when the rows were made)
+    if #self.rows == 0 or self.laidH ~= self.body:GetHeight() then self:Layout() end
     self.items = items or {}
     self.emptyText = emptyText
     local max = math.max(0, #self.items - (self.visible or 1))
@@ -545,8 +548,39 @@ if hooksecurefunc and UpdateUIPanelPositions then
   end)
 end
 
+-- The professions this character knows now, from the game (Josh, 2026-12-13: not every one it has ever opened):
+-- GetProfessions (+ GetProfessionInfo), else the skill list (GetSkillLineInfo); nil when the game says nothing.
+local function professionsNow()
+  local names = {}
+  local ok = pcall(function()
+    if GetProfessions and GetProfessionInfo then
+      for _, idx in ipairs({ GetProfessions() }) do
+        if idx then local n = GetProfessionInfo(idx); if n then names[n] = true end end
+      end
+    end
+  end)
+  if next(names) == nil and GetNumSkillLines and GetSkillLineInfo then
+    pcall(function()
+      for i = 1, GetNumSkillLines() do
+        local n, header = GetSkillLineInfo(i)
+        if n and not header then names[n] = true end
+      end
+    end)
+  end
+  if not ok and next(names) == nil then return nil end
+  return next(names) and names or nil
+end
+
 -- the profession shown: the open one, else the one picked, else the first this character knows
 local function professions(fav)
+  local now = professionsNow()
+  if now then
+    local list, seen = {}, {}
+    for _, r in pairs(fav.recipes) do
+      if now[r.profession] and not seen[r.profession] then seen[r.profession] = true; list[#list + 1] = r.profession end
+    end
+    if #list > 0 then table.sort(list); return list end
+  end
   local list, seen = {}, {}
   local k = BavvbScanDB.known and BavvbScanDB.known[M.guid()] or {}
   for p in pairs(k) do if not seen[p] then seen[p] = true; list[#list + 1] = p end end
@@ -892,6 +926,7 @@ local function makeWindow()
   grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); save(); refresh() end)
 
   f:SetScript("OnHide", function() blizzBack(); hideTip(); hideMenu() end)
+  f:SetScript("OnShow", function() C_Timer.After(0, function() refresh() end) end) -- sizes settle a frame after showing
   win = f
   return f
 end
