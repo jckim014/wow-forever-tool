@@ -1411,7 +1411,10 @@ local function makeQueue(parent)
     r.icon:SetPoint("LEFT", 22, 0)
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-    r.name:SetPoint("RIGHT", r, "RIGHT", -174, 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -262, 0)
+    -- what buying it costs (amount x price), left-aligned beside the name (Josh, 2026-12-13); blank when not buying
+    r.cost = text(r, 13, "regular", C.text, "LEFT")
+    r.cost:SetPoint("RIGHT", r, "RIGHT", -176, 0); r.cost:SetWidth(84)
     -- ready: the units needed that are in your bags already (blue; Josh, 2026-12-13)
     r.ready = text(r, 13, "semi", C.blue, "CENTER")
     r.ready:SetPoint("RIGHT", r, "RIGHT", -112, 0); r.ready:SetWidth(56)
@@ -1435,6 +1438,7 @@ local function makeQueue(parent)
   v.gListHead:SetHeight(22)
   do
     local a = text(v.gListHead, 12, "medium", C.muted); a:SetPoint("LEFT", 8, 0); a:SetText("Reagent")
+    local cst = text(v.gListHead, 12, "medium", C.muted, "LEFT"); cst:SetPoint("RIGHT", -176, 0); cst:SetWidth(84); cst:SetText("Cost")
     local rd = text(v.gListHead, 12, "medium", C.muted, "CENTER"); rd:SetPoint("RIGHT", -112, 0); rd:SetWidth(56); rd:SetText("Ready")
     local g = text(v.gListHead, 12, "medium", C.muted, "CENTER"); g:SetPoint("RIGHT", -56, 0); g:SetWidth(56); g:SetText("Get")
     local b = text(v.gListHead, 12, "medium", C.muted, "CENTER"); b:SetPoint("RIGHT", 0, 0); b:SetWidth(56); b:SetText("Buy")
@@ -1645,6 +1649,8 @@ local function makeQueue(parent)
         r.icon:SetItem(l.item)
         r.name:SetText((l.name or "?") .. (x.vendor and paint("  vendor", C.faint) or ""))
         r.ready:SetText(x.bags > 0 and tostring(x.bags) or "")
+        local each = x.vendor and vendorPrice(fav, l.item) or (q.depth[l.item] and q.depth[l.item].each) or q.res.book.price(l.item).reagent
+        r.cost:SetText((x.buy > 0 and each) and money(x.buy * each) or "")
         r.get:SetText(x.get > 0 and tostring(x.get) or "")
         r.buy:SetText(x.buy > 0 and tostring(x.buy) or "")
         r.item = l.item
@@ -1688,7 +1694,7 @@ local function makeQueue(parent)
         out[#out + 1] = { sel.vendor and "= Buy (vendor)" or "= Buy", tostring(sel.buy), color = sel.buy > 0 and C.neg or C.muted, bold = true }
         local each = sel.vendor and vendorPrice(fav, l.item) or (d and d.each) or now
         if sel.buy > 0 and each then
-          out[#out + 1] = { "×", money(math.floor(each + 0.5)) } -- the unit price, under the amount (Josh, 2026-12-13)
+          out[#out + 1] = { "", "× " .. money(math.floor(each + 0.5)) } -- the unit price beside its ×, under the amount (Josh, 2026-12-13)
           out[#out + 1] = { "Cost", money(sel.buy * each), band = true } -- the line the eye lands on (Josh, 2026-12-13)
         end
         if not sel.vendor then

@@ -282,7 +282,8 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   than buying and thin listings. Vendor items: Get = mail, Buy at the vendor price.
   Colours: Ready blue (units in your bags, its own column), Get amber, Buy red (blue / gold for Get / Buy tried
   2026-12-13, Josh preferred these). The detail's total on its own
-  line: "×" with the unit price right-aligned under the amount, then Cost, bold, a size larger, on a lighter band.
+  line: "× price" right-aligned under the amount, then Cost, bold, a size larger, on a lighter band. The list has a
+  Cost column (amount to buy x price) left-aligned after the name, blank when nothing is bought.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
