@@ -2008,8 +2008,17 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       BavvbScanDB.bsfCols.crafts.cost = 150
       t:Layout()
       o.moved = t:Positions()[5].x - before
-      t.grips[4].scripts.OnDoubleClick(t.grips[4])
+      t.grips.cost.scripts.OnDoubleClick(t.grips.cost)
       o.reset = t:Positions()[5].x - before
+      -- reorder: Cost moved to the end, saved; the star stays first
+      local costAt
+      for i, c in ipairs(t.cols) do if c.key == "cost" then costAt = i end end
+      t:Move(costAt, #t.cols)
+      o.lastCol = t.cols[#t.cols].key
+      o.savedOrder = BavvbScanDB.bsfColOrder.crafts[#BavvbScanDB.bsfColOrder.crafts]
+      o.firstCol = t.cols[1].key
+      o.cellsFollow = t.rows[1].cells[#t.cols] ~= nil and BAVVB_PLAIN(t.rows[1].cells[#t.cols].text) ~= ""
+      t:Move(#t.cols, costAt)
       -- the profession dropdown: the professions this character has opened; picking one shows it
       BavvbScanDB.known["Player-1-ABC"].Alchemy = { at = 1, learned = 1, matched = 0, ids = {} } -- Alchemy opened once before
       -- the game's list wins: this character knows Alchemy and Tailoring now (and Cooking, not in the recipe file)
@@ -2085,6 +2094,10 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.fontOk).toBe(true)
     expect(out.moved).toBeGreaterThan(0) // the columns share the table's width: Cost's bigger share moves the rest right
     expect(out.reset).toBe(0)
+    expect(out.lastCol).toBe('cost')
+    expect(out.savedOrder).toBe('cost')
+    expect(out.firstCol).toBe('star')
+    expect(out.cellsFollow).toBe(true)
     expect(out.menu).toEqual(['Alchemy', 'Tailoring'])
     expect(out.picked).toMatch(/^Alchemy/)
     expect(out.menuNow).toEqual(['Tailoring'])

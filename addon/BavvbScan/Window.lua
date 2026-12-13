@@ -354,6 +354,22 @@ end
 -- tip(item) -> lines, item(item) -> item ID for the game's tooltip, sortKey() -> key, desc(), onSort(key),
 -- star(item) / onStar(item) for a star column (key "star"), selected(item).
 local function makeTable(parent, cols, opts)
+  -- the saved column order (Josh, 2026-12-13: reorder the columns himself); fixed columns (the star) stay first
+  do
+    local saved = opts.save and BavvbScanDB and BavvbScanDB.bsfColOrder and BavvbScanDB.bsfColOrder[opts.save]
+    local copy = {}
+    for i, c in ipairs(cols) do copy[#copy + 1] = { c = c, i = i } end
+    local rank = {}
+    for i, k in ipairs(saved or {}) do rank[k] = i end
+    table.sort(copy, function(a, b)
+      if (a.c.fixed and true or false) ~= (b.c.fixed and true or false) then return a.c.fixed and true or false end
+      local ra, rb = rank[a.c.key] or (1000 + a.i), rank[b.c.key] or (1000 + b.i)
+      if ra ~= rb then return ra < rb end
+      return a.i < b.i
+    end)
+    cols = {}
+    for _, x in ipairs(copy) do cols[#cols + 1] = x.c end
+  end
   local t = CreateFrame("Frame", nil, parent)
   t.cols, t.opts, t.items, t.rows, t.offset = cols, opts, {}, {}, 0
   t.rowH = opts.rowH or 30
@@ -387,7 +403,40 @@ local function makeTable(parent, cols, opts)
       h.label:SetPoint("LEFT", 8, 0)
       h.arrow:SetPoint("LEFT", h.label, "RIGHT", 3, 0)
     end
-    h:SetScript("OnClick", function() if opts.onSort and col.label ~= "" and not col.nosort then opts.onSort(col.key) end end)
+    h:SetScript("OnClick", function()
+      if t.droppedAt and GetTime and GetTime() - t.droppedAt < 0.3 then return end -- the end of a drag, not a click
+      if opts.onSort and col.label ~= "" and not col.nosort then opts.onSort(col.key) end
+    end)
+    -- drag a header left or right to move its column (a gold line shows where it lands)
+    if not col.fixed then
+      h:RegisterForDrag("LeftButton")
+      h:SetScript("OnDragStart", function(self)
+        t.dragging = col
+        t.marker:Show()
+        self:SetScript("OnUpdate", function()
+          local k = t:DropIndex()
+          local pos = t:Positions()
+          local x = (k <= #pos) and pos[k].x or (pos[#pos].x + pos[#pos].w)
+          t.marker:ClearAllPoints()
+          t.marker:SetPoint("TOPLEFT", t.head, "TOPLEFT", x - 1, 0)
+        end)
+      end)
+      h:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
+        t.marker:Hide()
+        t.droppedAt = GetTime and GetTime() or 0
+        local c = t.dragging
+        t.dragging = nil
+        if not c then return end
+        local from
+        for idx, cc in ipairs(t.cols) do if cc == c then from = idx end end
+        local k = t:DropIndex()
+        local to = (k > from) and (k - 1) or k
+        local first = 1
+        for idx, cc in ipairs(t.cols) do if cc.fixed then first = idx + 1 end end
+        t:Move(from, math.max(first, math.min(#t.cols, to)))
+      end)
+    end
     if col.tip then tipOn(h, col.tip) end
     t.headCells[i] = h
     -- the grip on the column's right edge: drag to resize, double-click for the default
@@ -416,8 +465,34 @@ local function makeTable(parent, cols, opts)
         self.line:SetColorTexture(C.line2[1], C.line2[2], C.line2[3])
       end)
       g:SetScript("OnDoubleClick", function() widths()[col.key] = nil; t:Layout() end)
-      t.grips[i] = g
+      t.grips[col.key] = g
     end
+  end
+  t.marker = tex(t.head, "OVERLAY", C.gold)
+  t.marker:SetSize(2, 26)
+  t.marker:Hide()
+  -- where a dragged header would land: before column k (#cols + 1 = at the end)
+  function t.DropIndex(self)
+    local x = cursorX() - (self.head:GetLeft() or 0)
+    for k, p in ipairs(self:Positions()) do if x < p.x + p.w / 2 then return k end end
+    return #self.cols + 1
+  end
+  -- moves column `from` to place `to`, in the headers and every row, and saves the order
+  function t.Move(self, from, to)
+    if not from or from == to then return end
+    local function mv(arr) local x = table.remove(arr, from); table.insert(arr, to, x) end
+    mv(self.cols); mv(self.headCells)
+    for _, r in ipairs(self.rows) do
+      mv(r.cells)
+      for c, cc in ipairs(self.cols) do if cc.sub then r.flex = c end end
+    end
+    if opts.save then
+      BavvbScanDB.bsfColOrder = BavvbScanDB.bsfColOrder or {}
+      local keys = {}
+      for _, cc in ipairs(self.cols) do keys[#keys + 1] = cc.key end
+      BavvbScanDB.bsfColOrder[opts.save] = keys
+    end
+    self:Layout()
   end
   t.body = CreateFrame("Frame", nil, t)
   t.body:SetPoint("TOPLEFT", t.head, "BOTTOMLEFT")
@@ -507,7 +582,7 @@ local function makeTable(parent, cols, opts)
       h:ClearAllPoints()
       h:SetPoint("TOPLEFT", self.head, "TOPLEFT", pos[i].x, 0)
       h:SetSize(pos[i].w, 26)
-      local g = self.grips[i]
+      local g = self.grips[self.cols[i].key]
       if g then g:ClearAllPoints(); g:SetPoint("CENTER", self.head, "TOPLEFT", pos[i].x + pos[i].w, -13) end
     end
     local visible = math.max(1, math.floor((self.body:GetHeight() or 400) / self.rowH) + 1)
@@ -1867,8 +1942,40 @@ end
 local function makeStock(parent)
   local v = CreateFrame("Frame", nil, parent)
   v:SetAllPoints()
+  -- the footer, as the Queue's (Josh, 2026-12-13): Back to Crafts, Make Auctionator list (it includes what Stock is
+  -- short of), the message; Queue shortfall and Add material on the right
+  v.foot = CreateFrame("Frame", nil, v)
+  v.foot:SetPoint("BOTTOMLEFT"); v.foot:SetPoint("BOTTOMRIGHT")
+  v.foot:SetHeight(54)
+  v.foot.bg = tex(v.foot, "BACKGROUND", { 0.090, 0.102, 0.125 }); v.foot.bg:SetAllPoints()
+  local fl = tex(v.foot, "BORDER", C.line)
+  fl:SetPoint("TOPLEFT"); fl:SetPoint("TOPRIGHT"); fl:SetHeight(1)
+  v.back = button(v.foot, "Back to Crafts", "ghost", function() BavvbScanDB.bsfTab = "crafts"; refresh() end)
+  v.back:SetHeight(30)
+  v.back:SetPoint("LEFT", 14, 0)
+  v.make = button(v.foot, "Make Auctionator list", "primary", function()
+    local msg, asked = M.makeList(state.makeArmed)
+    state.snote = msg
+    if asked then state.makeArmed = true; C_Timer.After(5, function() state.makeArmed = nil end) else state.makeArmed = nil end
+    if msg then M.say(msg) end
+    refresh()
+  end)
+  v.make:SetHeight(30)
+  v.make:SetPoint("LEFT", v.back, "RIGHT", 8, 0)
+  v.make.tip = function() return { "Make Auctionator list", "What the queue still has to buy, plus what Stock is short of (when that's on in Settings), each at most its max price." } end
+  v.addBtn = button(v.foot, "Add material", nil, function() if BavvbScanAskMaterial then BavvbScanAskMaterial() end end)
+  v.addBtn:SetHeight(30)
+  v.addBtn:SetPoint("RIGHT", -14, 0)
+  v.addBtn.tip = { "Add material", "Shift-click the item (bags, a recipe, the auction house) or type its name; then its target." }
+  v.queueBtn = button(v.foot, "Queue shortfall", nil, function() state.snote = M.queueStock(); refresh() end)
+  v.queueBtn:SetHeight(30)
+  v.queueBtn:SetPoint("RIGHT", v.addBtn, "LEFT", -8, 0)
+  v.queueBtn.tip = { "Queue shortfall", "Queues the crafts that cover each crafted good's shortfall (what's already queued counts)." }
+  v.note = text(v.foot, 12, "regular", C.muted)
+  v.note:SetPoint("LEFT", v.make, "RIGHT", 12, 0)
+  v.note:SetPoint("RIGHT", v.queueBtn, "LEFT", -12, 0)
   v.view = CreateFrame("Frame", nil, v)
-  v.view:SetAllPoints()
+  v.view:SetPoint("TOPLEFT"); v.view:SetPoint("BOTTOMRIGHT", v.foot, "TOPRIGHT")
   if v.view.SetClipsChildren then v.view:SetClipsChildren(true) end
   v.view:EnableMouseWheel(true)
   v.scroll = 0
@@ -1905,16 +2012,7 @@ local function makeStock(parent)
   v.cTitle, v.mTitle = title("CRAFTED GOODS"), title("MATERIALS")
   v.cHint = text(c, 12, "regular", C.faint); v.cHint:SetText("right-click a recipe in Crafts to add one")
   v.mHint = text(c, 12, "regular", C.faint); v.mHint:SetText("both accounts · what's short goes on the Auctionator list")
-  v.back = button(c, "Back to Crafts", "ghost", function() BavvbScanDB.bsfTab = "crafts"; refresh() end)
-  v.back:SetHeight(24)
-  v.queueBtn = button(c, "Queue shortfall", "primary", function() state.snote = M.queueStock(); refresh() end)
-  v.queueBtn:SetHeight(24)
-  v.queueBtn.tip = { "Queue shortfall", "Queues the crafts that cover each crafted good's shortfall (what's already queued counts)." }
-  v.addBtn = button(c, "Add material", nil, function() if BavvbScanAskMaterial then BavvbScanAskMaterial() end end)
-  v.addBtn:SetHeight(24)
-  v.addBtn.tip = { "Add material", "Shift-click the item (bags, a recipe, the auction house) or type its name; then its target." }
   v.cHead, v.mHead = header(CC), header(MC)
-  v.note = text(c, 12, "regular", C.gold)
   v.cRows, v.mRows = {}, {}
   local function cell(r, cols, i)
     local t = text(r, 13, "regular", C.text, "CENTER")
@@ -1982,8 +2080,6 @@ local function makeStock(parent)
     -- crafted goods
     self.cTitle:ClearAllPoints(); self.cTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6)
     self.cHint:ClearAllPoints(); self.cHint:SetPoint("LEFT", self.cTitle, "RIGHT", 10, 0)
-    self.queueBtn:ClearAllPoints(); self.queueBtn:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
-    self.back:ClearAllPoints(); self.back:SetPoint("RIGHT", self.queueBtn, "LEFT", -8, 0)
     y = y - 32
     self.cHead:ClearAllPoints(); self.cHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.cHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
     y = y - 26
@@ -2020,7 +2116,6 @@ local function makeStock(parent)
     y = y - 20
     self.mTitle:ClearAllPoints(); self.mTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6)
     self.mHint:ClearAllPoints(); self.mHint:SetPoint("LEFT", self.mTitle, "RIGHT", 10, 0)
-    self.addBtn:ClearAllPoints(); self.addBtn:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
     y = y - 32
     self.mHead:ClearAllPoints(); self.mHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.mHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
     y = y - 26
@@ -2071,7 +2166,6 @@ local function makeStock(parent)
       self.total:Show()
       y = y - 38
     end
-    self.note:ClearAllPoints(); self.note:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 8)
     self.note:SetText(state.snote or "")
     c:SetHeight(-y + 30)
   end
