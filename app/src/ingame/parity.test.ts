@@ -415,7 +415,11 @@ local function obj(kind)
     if k == "Show" then return function(self) self.shown = true end end
     if k == "Hide" then return function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
     if k == "IsShown" then return function(self) return self.shown end end
-    if k == "SetScript" or k == "HookScript" then return function(self, name, fn) self.scripts[name] = fn end end
+    if k == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+    if k == "HookScript" then return function(self, name, fn) -- hooks chain, as in the game
+      local prev = self.scripts[name]
+      self.scripts[name] = prev and function(...) prev(...); fn(...) end or fn
+    end end
     if k == "SetText" then return function(self, s) self.text = s end end
     if k == "SetClampedToScreen" then return function(self, v) self.clamped = v end end
     if k == "GetText" then return function(self) return self.text end end
@@ -1903,6 +1907,10 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       o.xClosesProf = closedProf
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       o.reopened = w:IsShown()
+      -- at once: Blizzard's window showing hands over in the same frame, before TRADE_SKILL_SHOW
+      w.close.onClick(w.close)
+      ProfessionsFrame.scripts.OnShow(ProfessionsFrame)
+      o.instant = w:IsShown()
       local t = w.views.crafts.table
       local function rowsText()
         local r = {}
@@ -1977,11 +1985,12 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.closedWith).toBe(true)
     expect(out.xClosesProf).toBe(true)
     expect(out.reopened).toBe(true)
+    expect(out.instant).toBe(true)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)
     expect(out.card).toBe(true)
     expect(out.tip[1]).toMatch(/^Sells for/)
-    expect(out.tip[2]).toBe('Your cost')
+    expect(out.tip[2]).toMatch(/^Your cost \((market|inventory)\)$/) // only two versions
     expect(out.tip[3]).toMatch(/^Profit.* \[total\]$/)
     // each row's profit = Sells for - Cost (the model's figures)
     for (const x of out.items) if (x.profit != null && x.cost != null && x.revenue != null) expect(Math.abs(x.revenue - x.cost - x.profit)).toBeLessThan(1)

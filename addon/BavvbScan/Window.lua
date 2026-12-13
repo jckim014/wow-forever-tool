@@ -92,14 +92,15 @@ local function setEdges(f, c, a) for _, e in ipairs(f.edges or {}) do e:SetColor
 -- but worse"; WoW draws text at the UI scale, so small sizes land on fractional pixels). Saved: BavvbScanDB.bsfFont.
 local FONTS = {
   { key = "inter", label = "Inter", shadow = true },
-  { key = "inter-flat", label = "Inter, no shadow", shadow = false },
-  { key = "friz", label = "Friz Quadrata (the game's)", path = "Fonts\\FRIZQT__.TTF", shadow = true, ascii = true },
   { key = "arialn", label = "Arial Narrow (the game's)", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1, ascii = true },
-  -- like Arial Narrow (Josh, 2026-12-13: it read best), bundled (SIL OFL)
-  { key = "ptnarrow", label = "PT Sans Narrow", path = DIR .. "PTSansNarrow-Regular.ttf", shadow = true, bigger = 1 },
-  { key = "plexcond", label = "IBM Plex Sans Condensed", path = DIR .. "IBMPlexSansCondensed-Regular.ttf", shadow = true },
-  { key = "firacond", label = "Fira Sans Condensed", path = DIR .. "FiraSansCondensed-Regular.ttf", shadow = true },
-  { key = "barlow", label = "Barlow Semi Condensed", path = DIR .. "BarlowSemiCondensed-Regular.ttf", shadow = true },
+  -- Arial variants (Josh, 2026-12-13: Arial Narrow read best; "variants of Arial", not other narrow fonts)
+  { key = "arialn-flat", label = "Arial Narrow, no shadow", path = "Fonts\\ARIALN.TTF", shadow = false, bigger = 1, ascii = true },
+  { key = "arialn-big", label = "Arial Narrow, larger", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 2, ascii = true },
+  -- bundled metric clones: Liberation Sans Narrow = Arial Narrow's shapes, with a real bold (GPL + font exception);
+  -- Liberation Sans = Arial (SIL OFL)
+  { key = "libnarrow", label = "Liberation Sans Narrow", paths = { regular = DIR .. "LiberationSansNarrow-Regular.ttf",
+      medium = DIR .. "LiberationSansNarrow-Regular.ttf", semi = DIR .. "LiberationSansNarrow-Bold.ttf" }, shadow = true, bigger = 1 },
+  { key = "libsans", label = "Liberation Sans (Arial)", path = DIR .. "LiberationSans-Regular.ttf", shadow = true },
 }
 local function fontChoice()
   local want = BavvbScanDB and BavvbScanDB.bsfFont
@@ -111,7 +112,7 @@ local function setFont(f, weight, size)
   fontsInUse[f] = { weight or "regular", size or 13 }
   local ch = fontChoice()
   local sz = (size or 13) + (ch.bigger or 0)
-  local ok = f:SetFont(ch.path or FONT[weight or "regular"], sz, "")
+  local ok = f:SetFont((ch.paths and ch.paths[weight or "regular"]) or ch.path or FONT[weight or "regular"], sz, "")
   if ok == false then f:SetFont(STANDARD_TEXT_FONT, sz, "") end
   if f.SetShadowOffset then
     if ch.shadow then f:SetShadowOffset(1, -1); f:SetShadowColor(0, 0, 0, 0.75) else f:SetShadowOffset(0, 0) end
@@ -802,9 +803,11 @@ local function craftTip(x)
   local exit = x.used and x.used.name or "no exit"
   t[#t + 1] = { "Sells for" .. paint("  " .. (exit == "AH" and "AH, after the 5% cut" or exit), C.faint), money(x.revenue) }
   -- Josh, 2026-12-13: "Your cost (inventory)" and "Your cost (market)"
+  -- only two versions, so it reads at a glance (Josh, 2026-12-13): (market) normally, (inventory) when your inventory
+  -- makes it cheaper, with the market lines under it
   local stocked = x.choice and x.choice.saved > 0.5
-  t[#t + 1] = { stocked and "Your cost (inventory)" or "Your cost", x.cost and (MINUS() .. money(x.cost)) or money(nil) }
-  t[#t + 1] = { (stocked and "Profit (inventory)" or "Profit") .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
+  t[#t + 1] = { stocked and "Your cost (inventory)" or "Your cost (market)", x.cost and (MINUS() .. money(x.cost)) or money(nil) }
+  t[#t + 1] = { (stocked and "Profit (inventory)" or "Profit (market)") .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
   if stocked then
     t[#t + 1] = { gap = true }
     t[#t + 1] = { "Your cost (market)", money(x.row.cheapest), dim = true }
@@ -1240,10 +1243,26 @@ local function professionShown()
   refresh()
 end
 
+-- BSF takes over the moment Blizzard's window shows, in the same frame (Josh, 2026-12-13: waiting for TRADE_SKILL_SHOW
+-- and a tenth of a second showed Blizzard's window first; TSM doesn't). The profession's name and known recipes
+-- settle a moment later (TRADE_SKILL_SHOW, below), which redraws BSF.
+local function hookHost()
+  local h = host()
+  if not h or h.bsfHooked then return end
+  h.bsfHooked = true
+  h:HookScript("OnShow", function()
+    if BavvbScanDB and BavvbScanDB.bsfNew and hideBlizz() then pcall(professionShown) end
+  end)
+end
+hookHost()
+
 local ev = CreateFrame("Frame")
 local pending, bagsPending = false, false
-ev:SetScript("OnEvent", function(_, event)
-  if event == "TRADE_SKILL_SHOW" then
+ev:SetScript("OnEvent", function(_, event, arg)
+  if event == "ADDON_LOADED" then
+    if arg == "Blizzard_Professions" then hookHost() end
+  elseif event == "TRADE_SKILL_SHOW" then
+    hookHost()
     if not pending then
       pending = true
       C_Timer.After(0.1, function() pending = false; professionShown() end)
@@ -1259,7 +1278,7 @@ ev:SetScript("OnEvent", function(_, event)
     end
   end
 end)
-for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED" }) do pcall(ev.RegisterEvent, ev, e) end
 
 -- for the tests
 BavvbScanBSF = { money = money, profit = profit, window = function() return win end, state = state }

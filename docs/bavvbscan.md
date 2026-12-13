@@ -233,6 +233,12 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   "inventory" in place of "stock" in the hover. BSF opens and closes with the profession (TRADE_SKILL_CLOSE hides it when
   the profession opened it; its × closes the profession via C_TradeSkillUI.CloseTradeSkill; not on a swap). The BSF
   button on Blizzard's window moved left of TSM's (-110).
+  Fifth look (2026-12-13): the four narrow fonts dropped (Josh: "variants of Arial"); fonts to try: Inter, Arial Narrow
+  (+1 pt), Arial Narrow without shadow, Arial Narrow larger (+2), Liberation Sans Narrow (Arial Narrow's metric clone,
+  regular + bold for headings, GPL with the font exception, COPYING kept), Liberation Sans (Arial's clone, SIL OFL).
+  Hover: only two versions, "Your cost (market)" / "Profit (market)", or "(inventory)" first with the market lines
+  under it. Swap without the flash: BSF hooks Blizzard's window's OnShow (on load or ADDON_LOADED Blizzard_Professions)
+  and takes over in the same frame; TRADE_SKILL_SHOW (0.1 s later) still reads the profession and known recipes.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
