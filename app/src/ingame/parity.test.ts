@@ -615,10 +615,20 @@ describe('CraftPanel.lua runs', () => {
       TSM_API = { GetPlayerTotals = function(s) asked = s; return 2, 5, 1, 4 end }
       BavvbScanFavRefresh()
       local tsm = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      return { none = none, own = own, tsm = tsm, asked = asked, bag = bag }`)
+      -- a Stock target for a crafted good: "(held/target)"; a material target or a removed one changes nothing
+      BavvbScanDB.stockSeedVersion = 99; BavvbScanDB.stockTargets = { [bag] = { n = 5, k = "c", t = 9, cover = 0 } }; BavvbScanFavRefresh()
+      local target = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
+      TSM_API = nil; BAVVB_BAGS[bag] = 0; BavvbScanFavRefresh()
+      local targetNone = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
+      BavvbScanDB.stockTargets[bag] = { n = 0, k = "c", t = 10 }; BavvbScanFavRefresh()
+      local removed = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
+      return { none = none, own = own, tsm = tsm, asked = asked, bag = bag, target = target, targetNone = targetNone, removed = removed }`)
     expect(out.none).toBe('Bag')
     expect(out.own).toBe('Bag (3)')
     expect(out.tsm).toBe('Bag (12)')
+    expect(out.target).toBe('Bag (12/5)')
+    expect(out.targetNone).toBe('Bag (0/5)')
+    expect(out.removed).toBe('Bag')
     expect(out.asked).toBe(`i:${out.bag}`)
   })
 

@@ -228,9 +228,13 @@ local function stockCount(id)
 end
 -- a row's name with the stock of its product after it ("\001" in the name marks the place; none held = nothing shown),
 -- then the row's tag (s.tag(), worked out when drawn: the Crafts rows' cost now vs the 7-day average)
+-- A crafted good with a Stock target shows "(held/target)" (Josh, 2026-12-12: the target after the name), "(0/5)" too.
+local craftedTarget -- id -> the target of a crafted good, or nil (set with the Stock tab's code below)
 local function marks(s)
   local n = s.stock and stockCount(s.stock) or 0
-  return (n > 0 and (" (" .. n .. ")") or "") .. (s.tag and s.tag() or "")
+  local t = s.stock and craftedTarget and craftedTarget(s.stock)
+  local m = t and (" (" .. n .. "/" .. t .. ")") or (n > 0 and (" (" .. n .. ")") or "")
+  return m .. (s.tag and s.tag() or "")
 end
 local function withStock(s)
   local text = s.left or ""
@@ -1333,6 +1337,10 @@ local function stockTargets()
     BavvbScanDB.stockSeedVersion = Core.upgradeTargets(BavvbScanDB.stockTargets, BavvbScanDB.stockSeedVersion)
   end
   return BavvbScanDB.stockTargets
+end
+craftedTarget = function(id)
+  local e = stockTargets()[id]
+  return e and e.k == "c" and (e.n or 0) > 0 and e.n or nil
 end
 -- sets one (CraftSync.lua sends it to the other account; without it, this account's own copy only)
 local function setTarget(id, n, k, cover, auto)
