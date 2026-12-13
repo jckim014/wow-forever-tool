@@ -1507,6 +1507,10 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       local q = M.queueTotals(BavvbScanFavorites)
       o.market, o.saved, o.cost = q.market, q.saved, q.cost
       o.savedBy = q.savedBy[13]
+      -- the Crafts row of a queued recipe: the average over its queued crafts (= its Queue row / the count)
+      for _, x in ipairs(M.craftRows(BavvbScanFavorites, "Alchemy", { unknown = true })) do
+        if x.rid == 13 then o.avg = { n = x.avg, cost = x.cost, profit = x.profit, inv = x.inv, qProfit = q.profit } end
+      end
       -- a second recipe that doesn't use Herb gets none of the saving
       BavvbScanShop().recipes = { { id = 13, count = 2 }, { id = 10, count = 1 } }
       M.resetStock()
@@ -1530,6 +1534,10 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(Math.abs(out.cost - (out.market - out.saved))).toBeLessThan(0.5)
     // the Queue's recipe rows: each recipe's share of the saving, by the units it uses; the rows add up to the cards
     expect(Math.abs(out.savedBy - out.saved)).toBeLessThan(1e-6)
+    expect(out.avg.n).toBe(2)
+    expect(out.avg.inv).toBe(true)
+    expect(Math.abs(out.avg.cost * 2 - out.cost)).toBeLessThan(1e-6)
+    expect(Math.abs(out.avg.profit * 2 - out.avg.qProfit)).toBeLessThan(1e-6)
     expect(out.split.bag).toBe(0)
     expect(Math.abs(out.split.potion - out.split.saved)).toBeLessThan(1e-6)
   })
@@ -1651,6 +1659,21 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       local shownLines = 0
       for _, r in ipairs(d.lines) do if r.shown then shownLines = shownLines + 1 end end
       o.lines, o.wantLines = shownLines, #first.row.lines
+      -- the row's own count box and Add (the old window's inline way): 3 typed, then Add; Enter with a blank box adds 1
+      do
+        local ac
+        for c, col in ipairs(t.cols) do if col.key == "add" then ac = c end end
+        o.addLast = ac == #t.cols
+        local row = t.rows[1]
+        local a = row.cells[ac]
+        local b0 = BavvbScanModel.countOf(row.item.rid) or 0
+        a.box:SetText("3"); a.box.scripts.OnEditFocusLost(a.box) -- typed, then the click on Add takes the focus
+        a.btn.onClick(a.btn)
+        local b1 = BavvbScanModel.countOf(row.item.rid) or 0
+        a.box.scripts.OnEnterPressed(a.box)
+        o.rowAdd = { b1 - b0, (BavvbScanModel.countOf(row.item.rid) or 0) - b1, a.box:GetText() }
+        BavvbScanModel.queueRemove(row.item.rid)
+      end
       local before = BavvbScanModel.countOf(first.rid) or 0
       state = BavvbScanBSF.state
       state.addQty = 3
@@ -1762,6 +1785,8 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.reopened).toBe(true)
     expect(out.instant).toBe(true)
     expect(out.detail.shown).toBe(true)
+    expect(out.addLast).toBe(true)
+    expect(out.rowAdd).toEqual([3, 1, ''])
     expect(out.detail).toMatchObject({ name: out.want.name, cost: out.want.cost, sells: out.want.sells, profit: out.want.profit })
     expect(out.detail.costLabel).toMatch(/^Your cost \((market|inventory)\)$/)
     expect(out.lines).toBe(out.wantLines)

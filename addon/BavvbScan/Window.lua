@@ -351,7 +351,8 @@ end
 -- double-click the edge for the default width; widths saved in BavvbScanDB.bsfCols[opts.save][key].
 -- opts: save, rowH, cell(item, key) -> text, sub(item) -> the second line, onClick(item, mouse),
 -- tip(item) -> lines, item(item) -> item ID for the game's tooltip, sortKey() -> key, desc(), onSort(key),
--- star(item) / onStar(item) for a star column (key "star"), selected(item).
+-- star(item) / onStar(item) for a star column (key "star"), selected(item), onAdd(item, n) for an Add column (key "add":
+-- a count box and an Add button; a `tail` column: fixed width, always last, not moved or resized).
 local function makeTable(parent, cols, opts)
   -- the saved column order (Josh, 2026-12-13: reorder the columns himself); fixed columns (the star) stay first
   do
@@ -362,6 +363,7 @@ local function makeTable(parent, cols, opts)
     for i, k in ipairs(saved or {}) do rank[k] = i end
     table.sort(copy, function(a, b)
       if (a.c.fixed and true or false) ~= (b.c.fixed and true or false) then return a.c.fixed and true or false end
+      if (a.c.tail and true or false) ~= (b.c.tail and true or false) then return b.c.tail and true or false end -- tail columns last
       local ra, rb = rank[a.c.key] or (1000 + a.i), rank[b.c.key] or (1000 + b.i)
       if ra ~= rb then return ra < rb end
       return a.i < b.i
@@ -407,7 +409,7 @@ local function makeTable(parent, cols, opts)
       if opts.onSort and col.label ~= "" and not col.nosort then opts.onSort(col.key) end
     end)
     -- drag a header left or right to move its column (a gold line shows where it lands)
-    if not col.fixed then
+    if not col.fixed and not col.tail then
       h:RegisterForDrag("LeftButton")
       h:SetScript("OnDragStart", function(self)
         t.dragging = col
@@ -431,15 +433,16 @@ local function makeTable(parent, cols, opts)
         for idx, cc in ipairs(t.cols) do if cc == c then from = idx end end
         local k = t:DropIndex()
         local to = (k > from) and (k - 1) or k
-        local first = 1
+        local first, last = 1, #t.cols
         for idx, cc in ipairs(t.cols) do if cc.fixed then first = idx + 1 end end
-        t:Move(from, math.max(first, math.min(#t.cols, to)))
+        for idx = #t.cols, 1, -1 do if t.cols[idx].tail then last = idx - 1 end end
+        t:Move(from, math.max(first, math.min(last, to)))
       end)
     end
     if col.tip then tipOn(h, col.tip) end
     t.headCells[i] = h
     -- the grip on the column's right edge: drag to resize, double-click for the default
-    if not col.fixed then
+    if not col.fixed and not col.tail then
       local g = CreateFrame("Button", nil, t.head)
       g:SetSize(9, 26)
       g:SetFrameLevel((h:GetFrameLevel() or 1) + 2)
@@ -510,7 +513,7 @@ local function makeTable(parent, cols, opts)
   function t.Factor(self)
     local fixedW, flexW = 0, 0
     for _, col in ipairs(self.cols) do
-      if col.fixed then fixedW = fixedW + self:Width(col) else flexW = flexW + self:Width(col) end
+      if col.fixed or col.tail then fixedW = fixedW + (col.tail and col.w or self:Width(col)) else flexW = flexW + self:Width(col) end
     end
     local avail = (self.body:GetWidth() or 0) - fixedW
     if avail <= 0 or flexW <= 0 then return 1 end
@@ -520,7 +523,7 @@ local function makeTable(parent, cols, opts)
     local f = self:Factor()
     local x, out = 0, {}
     for i, col in ipairs(self.cols) do
-      local w = col.fixed and self:Width(col) or math.floor(self:Width(col) * f)
+      local w = col.tail and col.w or col.fixed and self:Width(col) or math.floor(self:Width(col) * f)
       if col.min then w = math.max(w, col.min) end
       out[i] = { x = x, w = w }
       x = x + w
@@ -551,6 +554,36 @@ local function makeTable(parent, cols, opts)
         s.label:SetText("★")
         s:SetScript("OnClick", function() if r.item and opts.onStar then opts.onStar(r.item) end end)
         r.cells[c] = s
+      elseif col.key == "add" then
+        -- a count and Add on the row (Josh, 2026-12-13: the old window's inline way); Enter in the box adds too
+        local a = CreateFrame("Frame", nil, r)
+        t.addQty = t.addQty or {}
+        local function key() return r.item and opts.addKey and opts.addKey(r.item) end
+        a.box = box(a, 42, function() local k = key() return k and t.addQty[k] or "" end,
+          function(text) local k = key() if k then t.addQty[k] = (text ~= "" and text) or nil end end, true)
+        if a.box.SetNumeric then a.box:SetNumeric(true) end
+        if a.box.SetMaxLetters then a.box:SetMaxLetters(4) end
+        a.box:SetHeight(22)
+        a.box:SetPoint("LEFT", 0, 0)
+        a.hint = text(a.box, 13, "regular", C.faint, "RIGHT")
+        a.hint:SetPoint("RIGHT", -8, 0)
+        a.hint:SetText("1")
+        local function add()
+          if not (r.item and opts.onAdd) then return end
+          local k = key()
+          local n = tonumber(k and t.addQty[k] or "") or 1
+          if k then t.addQty[k] = nil end
+          a.box:SetText("")
+          opts.onAdd(r.item, math.max(1, n))
+        end
+        a.box:HookScript("OnEnterPressed", add)
+        a.box:HookScript("OnTextChanged", function(self) if (self:GetText() or "") == "" then a.hint:Show() else a.hint:Hide() end end)
+        a.btn = button(a, "Add", nil, add, 44)
+        a.btn:SetHeight(22)
+        a.btn:SetPoint("LEFT", a.box, "RIGHT", 4, 0)
+        a.btn.tip = { "Add to queue", "Queues the number in the box (blank = 1). Enter in the box does the same." }
+        function a.SetText() end -- the table sets every cell's text; this one draws itself
+        r.cells[c] = a
       else
         local f = text(r, 13, "regular", C.text, col.align or "LEFT")
         r.cells[c] = f
@@ -591,6 +624,8 @@ local function makeTable(parent, cols, opts)
         cell:ClearAllPoints()
         if self.cols[c].key == "star" then
           cell:SetPoint("LEFT", r, "LEFT", pos[c].x, 0); cell:SetSize(pos[c].w, self.rowH)
+        elseif self.cols[c].key == "add" then
+          cell:SetPoint("LEFT", r, "LEFT", pos[c].x + 4, 0); cell:SetSize(pos[c].w - 8, self.rowH)
         elseif r.sub and c == r.flex then
           cell:SetPoint("TOPLEFT", r, "TOPLEFT", pos[c].x + 8, -5); cell:SetWidth(pos[c].w - 16)
           r.sub:ClearAllPoints()
@@ -665,6 +700,9 @@ local function makeTable(parent, cols, opts)
             local on = opts.star and opts.star(item)
             local sc = on and C.gold or C.faint
             cell.label:SetTextColor(sc[1], sc[2], sc[3])
+          elseif col.key == "add" then
+            cell.box:Update()
+            if (cell.box:GetText() or "") == "" then cell.hint:Show() else cell.hint:Hide() end
           else cell:SetText(opts.cell(item, col.key) or "") end
         end
         if r.sub then
@@ -856,12 +894,13 @@ local CRAFT_COLS = {
   { key = "star", label = "", w = 26, fixed = true },
   { key = "name", label = "Recipe", w = 250, sub = true, min = 140 },
   { key = "exit", label = "Exit", w = 58, align = "CENTER", tip = { "Exit", "How the product is sold: AH, DE (disenchant) or Vendor. Click a recipe to switch its exit." } },
-  { key = "cost", label = "Cost", w = 92, align = "CENTER", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
+  { key = "cost", label = "Cost", w = 92, align = "CENTER", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today. A queued recipe shows the average over its queued crafts (as its Queue row)." } },
   { key = "week", label = "vs 7d", w = 58, align = "CENTER", nosort = true, tip = { "vs 7d", "Cost now against its 7-day average: green = cheaper than usual, red = dearer." } },
   { key = "revenue", label = "Sells for", w = 88, align = "CENTER", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
-  { key = "profit", label = "Profit", w = 90, align = "CENTER", tip = { "Profit", "Sells for minus Cost, per craft." } },
+  { key = "profit", label = "Profit", w = 90, align = "CENTER", tip = { "Profit", "Sells for minus Cost, per craft (a queued recipe: the average over its queued crafts)." } },
   { key = "ret", label = "Return", w = 64, align = "CENTER", tip = { "Return", "Profit as a % of Cost." } },
   { key = "ours", label = "Sold/day", w = 72, align = "CENTER", tip = { "Sold/day", "Units of the product sold per day on this faction (our estimate from the hourly data, 7 days)." } },
+  { key = "add", label = "", w = 104, tail = true, nosort = true },
 }
 
 -- the spike marker: the game's amber warning triangle after the price (Josh, 2026-12-13: the "!" was easy to miss)
@@ -896,7 +935,7 @@ local function craftSub(x)
   local target = x.product and M.craftedTarget(x.product)
   if target then parts[#parts + 1] = held .. " held · target " .. target
   elseif held > 0 then parts[#parts + 1] = held .. " held" end
-  if x.queued then parts[#parts + 1] = paint(x.queued .. " queued", C.gold) end
+  if x.queued then parts[#parts + 1] = paint(x.queued .. " queued" .. (x.avg and " · average figures" or ""), C.gold) end
   if not x.known and x.star then parts[#parts + 1] = "not known here" end
   return table.concat(parts, paint("  ·  ", C.faint))
 end
@@ -911,10 +950,11 @@ local function craftTip(x)
   -- Josh, 2026-12-13: "Your cost (inventory)" and "Your cost (market)"
   -- the two cost versions side by side (Josh, 2026-12-13): the one used first, the other greyed under it; the same for
   -- profit. Inventory is used when it makes the craft cheaper, else market.
-  local inv = x.choice and x.choice.saved > 0.5
-  local invCost, mktCost = x.cost, x.row.cheapest
-  local mktProfit = x.used and x.used.profit
+  local inv = x.inv
+  local invCost, mktCost = x.cost, x.mktCost
+  local mktProfit = x.mktProfit
   local invProfit = x.profit
+  if x.avg then t[#t + 1] = { paint("Average over your " .. x.avg .. " queued", C.gold), "" } end
   local function retTag(p, c) return (p and c and c > 0) and paint("   " .. pct(p / c), p >= 0 and C.pos or C.neg) or "" end
   if inv then
     t[#t + 1] = { "Your cost (inventory)", invCost and (MINUS() .. money(invCost)) or money(nil) }
@@ -1130,7 +1170,7 @@ local function makeDetail(parent)
     parts[#parts + 1] = (x.ours and (perDay(x.ours) .. " sold/day")) or "no sales seen"
     self.meta:SetText(table.concat(parts, paint("  ·  ", C.faint)))
     -- figures: (inventory) when your units make it cheaper, else (market) (the hover's two versions)
-    local stocked = x.choice and x.choice.saved > 0.5
+    local stocked = x.inv
     self.stats[1].k:SetText(stocked and "Your cost (inventory)" or "Your cost (market)")
     self.stats[1].v:SetText(money(x.cost))
     self.stats[2].k:SetText("Sells for" .. (x.used and ("  (" .. (x.used.name == "Disenchant" and "DE" or x.used.name) .. ")") or ""))
@@ -1304,6 +1344,12 @@ local function makeCrafts(parent)
     dim = function(x) local k = M.knownFor(shownProfession(BavvbScanFavorites)) return k and k.matched > 0 and not x.known end,
     onStar = function(x) local _, _, stars = M.settings(); stars[x.rid] = not stars[x.rid] or nil; refresh() end,
     selected = function(x) return x.rid == state.sel end,
+    addKey = function(x) return x.rid end,
+    onAdd = function(x, n)
+      local msg = M.queueAdd(x.rid, n, x.name)
+      if x.rid == state.sel then state.note = msg end
+      refresh()
+    end,
     onClick = function(x, mouse)
       if mouse == "RightButton" then
         -- add its product to Stock (Josh, 2026-12-13: opening Blizzard's window from here glitched the window)

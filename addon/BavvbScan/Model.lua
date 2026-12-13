@@ -679,9 +679,14 @@ local CRAFT_SORTS = {
   profit = function(x) return x.profit end, ret = function(x) return x.ret end, ours = function(x) return x.ours end,
   exit = function(x) return x.used and x.used.name end,
 }
+local queueTotals -- below
 local function craftRows(fav, prof, opts)
   opts = opts or {}
   local res = prices(fav)
+  -- a queued recipe shows the average over its queued crafts (Josh, 2026-12-13: "the average cost of the whole queued
+  -- amount"; the next craft alone would hide what his own stock does for the batch): its Queue row / the count, i.e. the
+  -- queue's prices for the amounts to buy and its share of what your inventory saves (queueTotals.savedBy)
+  local q = #BavvbScanShop().recipes > 0 and queueTotals(fav) or nil
   local _, _, stars = settings()
   local known = prof and knownFor(prof)
   local useKnown = known and known.matched > 0 and not opts.unknown
@@ -698,15 +703,26 @@ local function craftRows(fav, prof, opts)
         local choice = used and used.profit and stockChoice(row) or nil
         local saved = choice and choice.saved or 0
         local profit = used and used.profit and (used.profit + saved)
+        local cost = row.cheapest and (row.cheapest - saved)
+        local revenue = used and used.value
+        local mktCost, mktProfit, inv, avg = row.cheapest, used and used.profit, saved > 0.5, nil
+        local n = countOf(rid)
+        local ck = n and n > 0 and q and q.check.recipes[rid]
+        if ck and ck.cost and ck.value then
+          local sv = ((q.savedBy and q.savedBy[rid]) or 0) / n
+          avg, mktCost, mktProfit, inv = n, ck.cost, ck.profit, sv > 0.5
+          cost, revenue = ck.cost - sv, ck.value
+          profit = ck.profit and (ck.profit + sv)
+        end
         -- opts.keep: the recipe selected in the new window stays listed whatever its profit (Josh, 2026-12-13: switching
         -- its exit dropped it from a Profitable list, and the panel with it)
         local exitOk = not opts.exit or rid == opts.keep or (used and used.name == opts.exit) -- the Exit filter (2.30)
         if exitOk and (star or rid == opts.keep or not opts.profitable or (profit and profit > 0)) then
-          local cost = row.cheapest and (row.cheapest - saved)
           local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
           local spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product)) -- the AH price a likely spike
           out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice, spike = spike,
-            cost = cost, revenue = used and used.value, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
+            cost = cost, revenue = revenue, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
+            mktCost = mktCost, mktProfit = mktProfit, inv = inv, avg = avg,
             ours = ours, tsm = tsm, star = star, known = isKnown, queued = countOf(rid) }
         end
       end
@@ -732,7 +748,7 @@ end
 -- profit"): revenue (each recipe's exit value x crafts, after the AH cut), cost at what the queue's amounts cost
 -- (market), what your inventory saves (units used from stock at what you paid, as the Shopping tab's "with your stock"),
 -- profit both ways, and the worst case paying every max price. Plus everything shopping() returns.
-local function queueTotals(fav)
+queueTotals = function(fav)
   local res = prices(fav)
   local list, check, need, qprice, depth = shopping(fav, res)
   local shop = BavvbScanShop()
