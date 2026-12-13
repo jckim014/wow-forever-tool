@@ -2070,6 +2070,14 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
 describe('Window.lua: the new Queue tab (UI overhaul step 4)', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  it("heldPaid ('Yours'): the units held (the cheapest used ones gone) with a purchase record, their cost", () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, BOOK], `
+      local P, L = BavvbScanBookCore.heldPaid, BavvbScanBookCore.parseLots
+      local lots = L("2:10,1:,3:30")
+      local function f(h, p) local r = P(lots, h, p) return r.units .. ":" .. r.cost end
+      return { f(6, 20), f(4, 20), f(1, 20), f(0, 20) }`)
+    expect(out).toEqual(['5:110', '3:90', '1:30', '0:0']) // 4 held: the 10s used, the no-record one held but not counted
+  })
   it('figures = the model; a row per recipe and reagent; stepper, remove; Make list; Craft next; Clear twice', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
       local o = {}
@@ -2092,6 +2100,22 @@ describe('Window.lua: the new Queue tab (UI overhaul step 4)', () => {
       o.sum = q.revenue - q.cost - q.profit
       local function shown(list) local n = 0 for _, r in ipairs(list) do if r.shown then n = n + 1 end end return n end
       o.recipeRows, o.reagentRows, o.wantReagents = shown(v.rRows), shown(v.gRows), #q.need.buy + #q.need.vendor
+      -- the reagents: list + detail; the detail's sum adds up and matches the row; a click switches it
+      local function detail()
+        local o2 = {}
+        for i, f in ipairs(v.gDet.L) do if f.shown then o2[BAVVB_PLAIN(f.text)] = BAVVB_PLAIN(v.gDet.R[i].text) end end
+        return o2
+      end
+      local function selRow() for _, r in ipairs(v.gRows) do if r.shown and r.isSel then return r end end end
+      local det = detail()
+      local row = selRow()
+      o.dsum = { need = tonumber(det["Need"]), bags = tonumber(det["− In your bags"]), get = tonumber(det["− Get"]),
+        buy = tonumber(det["= Buy"] or det["= Buy (vendor)"]), rowBuy = tonumber(BAVVB_PLAIN(row.buy.text)) or 0,
+        rowGet = tonumber(BAVVB_PLAIN(row.get.text)) or 0 }
+      local second
+      for _, r in ipairs(v.gRows) do if r.shown and not r.isSel then second = r break end end
+      second.scripts.OnClick(second)
+      o.switched = BavvbScanBSF.state.gsel == second.item and BAVVB_PLAIN(v.gDet.name.text) ~= ""
       -- stepper and remove
       v.rRows[1].plus.onClick(v.rRows[1].plus)
       o.afterPlus = BavvbScanShop().recipes[1].count
@@ -2114,6 +2138,10 @@ describe('Window.lua: the new Queue tab (UI overhaul step 4)', () => {
     expect(Math.abs(out.sum)).toBeLessThan(1)
     expect(out.recipeRows).toBe(2)
     expect(out.reagentRows).toBe(out.wantReagents)
+    expect(out.dsum.need - out.dsum.bags - out.dsum.get).toBe(out.dsum.buy)
+    expect(out.dsum.buy).toBe(out.dsum.rowBuy)
+    expect(out.dsum.get).toBe(out.dsum.rowGet)
+    expect(out.switched).toBe(true)
     expect(out.afterPlus).toBe(3)
     expect(out.afterDel).toBe(1)
     expect(out.listMade).toBe(1)

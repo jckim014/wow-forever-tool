@@ -1330,7 +1330,6 @@ local function makeQueue(parent)
 
   -- column headers (right to left from the row's right edge; the name takes the rest)
   local RCOLS = { { "Crafts", 104 }, { "Cost", 88 }, { "Revenue", 88 }, { "Profit", 88 }, { "Keep", 56 }, { "", 84 } }
-  local GCOLS = { { "Need", 56 }, { "In bags", 62 }, { "Get", 52 }, { "Buy", 52 }, { "Each", 84 }, { "Max price", 84 } }
   local function colX(cols, i) local x = 0; for k = i + 1, #cols do x = x + cols[k][2] end; return x end -- distance from the right
   local function header(cols, first)
     local h = CreateFrame("Frame", nil, c)
@@ -1350,7 +1349,6 @@ local function makeQueue(parent)
     return h
   end
   v.rHead = header(RCOLS, "Recipe")
-  v.gHead = header(GCOLS, "Reagent")
 
   local function cell(row, cols, i)
     local t = text(row, 13, "regular", C.text, "CENTER")
@@ -1392,26 +1390,100 @@ local function makeQueue(parent)
     v.rRows[i] = r
     return r
   end
+  -- the reagents as a list and a detail panel (Josh, 2026-12-13, picked from three mock-ups): the list grouped by what to
+  -- do (To buy, To get, Ready) with Get (amber) and Buy (red) apart; the detail works the sum down: Need, minus what's in
+  -- your bags, minus what to get (and from where), equals what to buy, times its price; then Market against Yours (the
+  -- cheaper green), and the max price.
+  local DET_W = 300
   local function reagentRow(i)
     local r = v.gRows[i]
     if r then return r end
     r = CreateFrame("Button", nil, c)
-    r:SetHeight(32)
+    r:SetHeight(30)
     r.bg = tex(r, "BACKGROUND", C.hover); r.bg:SetAllPoints(); r.bg:SetAlpha(0)
+    r.mark = tex(r, "ARTWORK", C.gold)
+    r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2); r.mark:Hide()
     local ln = tex(r, "BORDER", C.rowline)
     ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
     r.dot = tex(r, "ARTWORK", C.pos)
     r.dot:SetSize(8, 8); r.dot:SetPoint("LEFT", 8, 0)
-    r.icon = iconButton(r, 24)
+    r.icon = iconButton(r, 22)
     r.icon:SetPoint("LEFT", 22, 0)
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-    r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(GCOLS, 0) + 6), 0)
-    r.need, r.bags, r.get, r.buy, r.each, r.max = cell(r, GCOLS, 1), cell(r, GCOLS, 2), cell(r, GCOLS, 3), cell(r, GCOLS, 4), cell(r, GCOLS, 5), cell(r, GCOLS, 6)
-    r:SetScript("OnEnter", function(self) self.bg:SetAlpha(1); if self.tip then showTip(self, self.tip) end end)
-    r:SetScript("OnLeave", function(self) self.bg:SetAlpha(0); hideTip() end)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -118, 0)
+    r.get = text(r, 13, "semi", C.amber, "CENTER")
+    r.get:SetPoint("RIGHT", r, "RIGHT", -56, 0); r.get:SetWidth(56)
+    r.buy = text(r, 13, "semi", C.neg, "CENTER")
+    r.buy:SetPoint("RIGHT", r, "RIGHT", 0, 0); r.buy:SetWidth(56)
+    r:SetScript("OnEnter", function(self) if not self.isSel then self.bg:SetAlpha(1) end end)
+    r:SetScript("OnLeave", function(self) if not self.isSel then self.bg:SetAlpha(0) end end)
+    r:SetScript("OnClick", function(self) state.gsel = self.item; refresh() end)
     v.gRows[i] = r
     return r
+  end
+  v.gGroups = {}
+  local function groupLabel(i)
+    local f = v.gGroups[i]
+    if not f then f = text(c, 11, "medium", C.muted); v.gGroups[i] = f end
+    return f
+  end
+  v.gListHead = CreateFrame("Frame", nil, c)
+  v.gListHead:SetHeight(22)
+  do
+    local a = text(v.gListHead, 12, "medium", C.muted); a:SetPoint("LEFT", 8, 0); a:SetText("Reagent")
+    local g = text(v.gListHead, 12, "medium", C.muted, "CENTER"); g:SetPoint("RIGHT", -56, 0); g:SetWidth(56); g:SetText("Get")
+    local b = text(v.gListHead, 12, "medium", C.muted, "CENTER"); b:SetPoint("RIGHT", 0, 0); b:SetWidth(56); b:SetText("Buy")
+    local ln = tex(v.gListHead, "BORDER", C.line)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+  end
+  -- the detail panel: a small statement (pooled text, rules)
+  v.gDet = CreateFrame("Frame", nil, c)
+  v.gDet:SetWidth(DET_W)
+  v.gDet.bg = tex(v.gDet, "BACKGROUND", { 0.090, 0.102, 0.125 })
+  v.gDet.bg:SetAllPoints()
+  border(v.gDet, C.line)
+  v.gDet.icon = iconButton(v.gDet, 26)
+  v.gDet.icon:SetPoint("TOPLEFT", 12, -12)
+  v.gDet.name = text(v.gDet, 14, "semi", C.text)
+  v.gDet.name:SetPoint("LEFT", v.gDet.icon, "RIGHT", 8, 0)
+  v.gDet.name:SetPoint("RIGHT", v.gDet, "RIGHT", -12, 0)
+  v.gDet.L, v.gDet.R, v.gDet.rules = {}, {}, {}
+  -- lines: { left, right, color, bold } / { rule = true, double } / { gap = true }; returns the panel's height
+  function v.gDet.Fill(self, lines)
+    for _, f in ipairs(self.L) do f:Hide() end
+    for _, f in ipairs(self.R) do f:Hide() end
+    for _, r in ipairs(self.rules) do r:Hide() end
+    local nL, nR = 0, 0
+    local y = -48
+    for _, l in ipairs(lines) do
+      if l.rule then
+        nR = nR + 1
+        local r = self.rules[nR] or tex(self, "ARTWORK", C.line2)
+        self.rules[nR] = r
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 12, y - 3); r:SetPoint("TOPRIGHT", -12, y - 3); r:SetHeight(l.double and 2 or 1)
+        r:Show()
+        y = y - 9
+      elseif l.gap then y = y - 6
+      else
+        nL = nL + 1
+        local a = self.L[nL]
+        if not a then a = text(self, 13, "regular", C.text); self.L[nL] = a end
+        local b = self.R[nL]
+        if not b then b = text(self, 13, "regular", C.text, "RIGHT"); self.R[nL] = b end
+        local col = l.color or C.text
+        setFont(a, l.bold and "semi" or "regular", l.small and 12 or 13); setFont(b, l.bold and "semi" or "regular", l.small and 12 or 13)
+        a:SetTextColor(col[1], col[2], col[3]); b:SetTextColor(col[1], col[2], col[3])
+        a:ClearAllPoints(); a:SetPoint("TOPLEFT", 12 + (l.indent or 0), y); a:SetWidth(DET_W - 120)
+        b:ClearAllPoints(); b:SetPoint("TOPRIGHT", -12, y); b:SetWidth(110)
+        a:SetText(l[1] or ""); b:SetText(l[2] or "")
+        a:Show(); b:Show()
+        y = y - (l.small and 17 or 20)
+      end
+    end
+    self:SetHeight(-y + 10)
+    return -y + 10
   end
   local function zero(n, col) return (n or 0) > 0 and (col and paint(tostring(n), col) or tostring(n)) or paint("0", C.faint) end
 
@@ -1442,7 +1514,8 @@ local function makeQueue(parent)
       .. (q.unpriced > 0 and paint("      " .. q.unpriced .. " unpriced left out", C.amber) or ""))
     y = y - 26
     if #shop.recipes == 0 then
-      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gHead, self.legend, self.under }) do f:Hide() end
+      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gListHead, self.gDet, self.legend, self.under }) do f:Hide() end
+      for _, f in ipairs(self.gGroups) do f:Hide() end
       for _, b in ipairs(self.cards) do b:Hide() end
       for _, r in ipairs(self.rRows) do r:Hide() end
       for _, r in ipairs(self.gRows) do r:Hide() end
@@ -1454,7 +1527,7 @@ local function makeQueue(parent)
       self.empty:Show()
     else
       self.empty:Hide()
-      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gHead, self.legend, self.under }) do f:Show() end
+      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gListHead, self.legend, self.under }) do f:Show() end
       for _, b in ipairs(self.cards) do b:Show() end
       -- recipes
       self.rTitle:ClearAllPoints(); self.rTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
@@ -1501,75 +1574,120 @@ local function makeQueue(parent)
         y = y - 32
       end
       for i = #shop.recipes + 1, #self.rRows do self.rRows[i]:Hide() end
-      -- reagents (to buy first, then to get, then in bags)
+      -- reagents: the list (grouped) beside the detail panel
       y = y - 14
       self.gTitle:ClearAllPoints(); self.gTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
       self.legend:ClearAllPoints(); self.legend:SetPoint("TOPRIGHT", c, "TOPRIGHT", -16, y)
-      y = y - 18
-      self.gHead:ClearAllPoints(); self.gHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.gHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
-      y = y - 26
+      y = y - 20
+      local top = y
       local lines = {}
-      for _, l in ipairs(q.need.buy) do lines[#lines + 1] = { l = l, vendor = false } end
-      for _, l in ipairs(q.need.vendor) do lines[#lines + 1] = { l = l, vendor = true } end
-      local function rank(x)
-        local l = x.l
-        if (l.buy or 0) > 0 then return 1 end
-        if (l.get or 0) > 0 then return 2 end
-        return 3
+      for _, l in ipairs(q.need.buy) do
+        local get = l.get or 0
+        lines[#lines + 1] = { l = l, vendor = false, get = get, buy = l.buy or 0, bags = math.max(0, (l.held or 0) - get) }
       end
-      table.sort(lines, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return (a.l.name or "") < (b.l.name or "") end)
-      for i, x in ipairs(lines) do
-        local l = x.l
-        local r = reagentRow(i)
-        r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      for _, l in ipairs(q.need.vendor) do
         local bags = math.min(M.bagCount(l.item), l.need)
-        local get = x.vendor and math.max(0, math.min(M.mailCount(l.item), l.need - bags)) or (l.get or 0)
-        local dc = (l.buy or 0) > 0 and C.neg or (get > 0 and C.amber or C.pos)
+        local get = math.max(0, math.min(M.mailCount(l.item), l.need - bags))
+        lines[#lines + 1] = { l = l, vendor = true, get = get, buy = l.buy or 0, bags = bags }
+      end
+      local function rank(x) if x.buy > 0 then return 1 elseif x.get > 0 then return 2 end return 3 end
+      table.sort(lines, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return (a.l.name or "") < (b.l.name or "") end)
+      local sel
+      for _, x in ipairs(lines) do if x.l.item == state.gsel then sel = x end end
+      sel = sel or lines[1]
+      state.gsel = sel and sel.l.item
+      -- the list
+      self.gListHead:ClearAllPoints()
+      self.gListHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.gListHead:SetPoint("RIGHT", c, "RIGHT", -(DET_W + 22), 0)
+      y = y - 24
+      local GROUPS = { "TO BUY", "TO GET", "READY (in your bags)" }
+      local n, ng, lastRank = 0, 0, nil
+      for _, x in ipairs(lines) do
+        local rk = rank(x)
+        if rk ~= lastRank then
+          ng = ng + 1
+          local g = groupLabel(ng)
+          g:ClearAllPoints(); g:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 8)
+          g:SetText(GROUPS[rk]); g:Show()
+          y = y - 26
+          lastRank = rk
+        end
+        n = n + 1
+        local r = reagentRow(n)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -(DET_W + 22), 0)
+        local l = x.l
+        local dc = x.buy > 0 and C.neg or (x.get > 0 and C.amber or C.pos)
         r.dot:SetColorTexture(dc[1], dc[2], dc[3])
         r.icon:SetItem(l.item)
         r.name:SetText((l.name or "?") .. (x.vendor and paint("  vendor", C.faint) or ""))
-        r.need:SetText(tostring(l.need))
-        r.bags:SetText(zero(bags))
-        r.get:SetText(zero(get, C.amber))
-        r.buy:SetText(zero(l.buy))
+        r.get:SetText(x.get > 0 and tostring(x.get) or "")
+        r.buy:SetText(x.buy > 0 and tostring(x.buy) or "")
+        r.item = l.item
+        r.isSel = (sel == x)
+        r.bg:SetColorTexture((r.isSel and C.sel or C.hover)[1], (r.isSel and C.sel or C.hover)[2], (r.isSel and C.sel or C.hover)[3])
+        r.bg:SetAlpha(r.isSel and 1 or 0)
+        if r.isSel then r.mark:Show() else r.mark:Hide() end
+        r:Show()
+        y = y - 30
+      end
+      for i = n + 1, #self.gRows do self.gRows[i]:Hide() end
+      for i = ng + 1, #self.gGroups do self.gGroups[i]:Hide() end
+      -- the detail: the sum, then Market against Yours, the max price
+      local det = self.gDet
+      det:ClearAllPoints()
+      det:SetPoint("TOPRIGHT", c, "TOPRIGHT", -12, top)
+      local dh = 0
+      if sel then
+        local l = sel.l
+        det.icon:SetItem(l.item)
+        local qc = qualityColor(l.item)
+        det.name:SetText(l.name or "?")
+        det.name:SetTextColor((qc or C.text)[1], (qc or C.text)[2], (qc or C.text)[3])
         local d = q.depth[l.item]
         local now = q.res.book.price(l.item).reagent
-        local each
-        if x.vendor then each = vendorPrice(fav, l.item)
-        elseif d then each = d.each else each = now end
-        local eachText = ((l.buy or 0) > 0 and each) and money(math.floor(each + 0.5)) or paint("—", C.faint)
-        if not x.vendor and d and (l.buy or 0) > 0 and d.short > 0 then eachText = eachText .. paint(" !", C.neg) end -- not enough listed
-        r.each:SetText(eachText)
-        local cap = q.check.caps[l.item]
-        r.max:SetText(x.vendor and paint("vendor", C.faint) or (((l.buy or 0) > 0 and cap) and money(cap) or paint("—", C.faint)))
-        -- the row's hover, short (Josh, 2026-12-13): need, inventory and where it is, buy, the price for that many, max
-        local w2 = l.where or {}
-        local mail = M.mailCount(l.item)
-        local t = { { (l.name or "?"), qualityColor(l.item) } }
-        t[#t + 1] = { "Need", tostring(l.need) }
-        if x.vendor then
-          t[#t + 1] = { "Bags", tostring(M.bagCount(l.item)) }
-          t[#t + 1] = { "Mail", tostring(mail) }
-          t[#t + 1] = { "Buy (vendor)", tostring(l.buy or 0), total = true }
-          if each then t[#t + 1] = { "Price", money(each) } end
-        else
-          t[#t + 1] = { "Inventory", tostring(w2.total or 0) }
-          t[#t + 1] = { "   Bags", tostring(w2.bags or 0), dim = true }
-          t[#t + 1] = { "   Bank", tostring(math.max(0, (w2.here or 0) - mail)), dim = true }
-          t[#t + 1] = { "   Mail", tostring(mail), dim = true }
-          t[#t + 1] = { "   Other Characters", tostring(w2.alts or 0), dim = true }
-          t[#t + 1] = { "   Other Account", tostring(w2.partner or 0), dim = true }
-          t[#t + 1] = { "Buy", tostring(l.buy or 0), total = true }
-          if (l.buy or 0) > 0 and each then t[#t + 1] = { "Avg price (" .. l.buy .. ")", money(math.floor(each + 0.5)) } end
-          if (l.buy or 0) > 0 and cap then t[#t + 1] = { "Max price", money(cap) } end
-          if (l.dearer or 0) > 0 then t[#t + 1] = paint(l.dearer .. " of yours cost more than buying today", C.amber) end
+        local out = {}
+        out[#out + 1] = { "Need", tostring(l.need) }
+        out[#out + 1] = { "− In your bags", tostring(sel.bags) }
+        out[#out + 1] = { "− Get", tostring(sel.get), color = sel.get > 0 and C.amber or C.muted }
+        if sel.get > 0 then
+          if sel.vendor then out[#out + 1] = { "Mail", tostring(sel.get), color = C.muted, small = true, indent = 12 }
+          else
+            local w2 = l.where or {}
+            local mail = math.min(M.mailCount(l.item), w2.here or 0)
+            for _, p in ipairs({ { "Other Account", w2.partner }, { "Other Characters", w2.alts }, { "Mail", mail }, { "Bank", (w2.here or 0) - mail } }) do
+              if (p[2] or 0) > 0 then out[#out + 1] = { p[1], tostring(p[2]), color = C.muted, small = true, indent = 12 } end
+            end
+          end
         end
-        r.tip = t
-        r:Show()
-        y = y - 32
-      end
-      for i = #lines + 1, #self.gRows do self.gRows[i]:Hide() end
+        out[#out + 1] = { rule = true, double = true }
+        out[#out + 1] = { sel.vendor and "= Buy (vendor)" or "= Buy", tostring(sel.buy), color = sel.buy > 0 and C.neg or C.muted, bold = true }
+        local each = sel.vendor and vendorPrice(fav, l.item) or (d and d.each) or now
+        if sel.buy > 0 and each then
+          out[#out + 1] = { "× " .. money(math.floor(each + 0.5)), "= " .. money(sel.buy * each) }
+        end
+        if not sel.vendor then
+          -- Market against Yours: the cheaper green (Josh, 2026-12-13), the other grey
+          local market = (sel.buy > 0 and d and d.each) or now
+          local yours
+          if BavvbScanLots and BavvbScanBookCore and BavvbScanBookCore.heldPaid then
+            local hp = BavvbScanBookCore.heldPaid(BavvbScanLots(l.item, q.res.faction), M.stockCount(l.item), now)
+            if hp.units > 0 then yours = hp.cost / hp.units end
+          end
+          local mGreen = market and yours and market < yours
+          local yGreen = market and yours and yours < market
+          out[#out + 1] = { rule = true }
+          out[#out + 1] = { "Market", money(market and math.floor(market + 0.5)), color = mGreen and C.pos or C.muted }
+          out[#out + 1] = { "Yours", yours and money(math.floor(yours + 0.5)) or paint("—", C.faint), color = yGreen and C.pos or C.muted }
+          local cap = q.check.caps[l.item]
+          if sel.buy > 0 and cap then out[#out + 1] = { "Max price", money(cap), color = C.muted } end
+          if (l.dearer or 0) > 0 then out[#out + 1] = { l.dearer .. " of yours cost more than buying", "", color = C.amber, small = true } end
+          if d and sel.buy > 0 and d.short > 0 then out[#out + 1] = { "Only " .. d.listed .. " listed", "", color = C.neg, small = true } end
+        end
+        dh = det:Fill(out)
+        det:Show()
+      else det:Hide() end
+      y = math.min(y, top - dh) - 6
     end
     c:SetHeight(-y + 20)
     -- footer: Craft next, the times, the last message

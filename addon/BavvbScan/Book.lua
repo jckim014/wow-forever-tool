@@ -136,6 +136,28 @@ function Core.unitsAtOrBelow(lots, held, price)
   return n
 end
 
+-- What the `held` units cost you (2.30, the Queue's "Yours"): the units held (the cheapest `total - held` gone, as
+-- Core.paidCost) that have a purchase record, as { units, cost }; units with no record are left out. Pure (tested).
+function Core.heldPaid(lots, held, price)
+  held = math.max(0, held or 0)
+  local list, total = {}, 0
+  for i, l in ipairs(lots or {}) do
+    if (l.units or 0) > 0 then list[#list + 1] = { units = l.units, unit = l.unit, i = i }; total = total + l.units end
+  end
+  local function key(l) return l.unit or price or math.huge end
+  table.sort(list, function(a, b)
+    if key(a) ~= key(b) then return key(a) < key(b) end
+    return a.i < b.i
+  end)
+  local skip, units, cost = math.max(0, total - held), 0, 0
+  for _, l in ipairs(list) do
+    local u = l.units
+    local s = math.min(skip, u); skip = skip - s; u = u - s
+    if u > 0 and l.unit then units = units + u; cost = cost + u * l.unit end
+  end
+  return { units = units, cost = cost }
+end
+
 -- PaidCosts.lua's lots of one item ("units:each,units:,..." oldest first; no each = no record) -> { { units, unit } }.
 function Core.parseLots(str)
   local out = {}

@@ -273,6 +273,13 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   (Need; Inventory with Bags / Bank / Mail / Other Characters / Other Account; Buy; Avg price (n); Max price; no
   explanations); recipe names keep their rarity colour, under-Keep shows as a red Keep cell; Crafts hover shows both
   cost versions side by side (the one used, the other greyed under it) and both profits.
+  Reagents reworked (2026-12-13; Josh picked layout B from three mock-ups in data/private/ui-mock/reagents.html, with
+  Get and Buy apart): a list grouped To buy / To get / Ready (in your bags), columns Get (amber) and Buy (red), blank
+  at 0; beside it a detail panel for the selected reagent (state.gsel, first by default) working the sum down: Need,
+  − In your bags, − Get (and where: Other Account / Other Characters / Mail / Bank, only those with units), = Buy, ×
+  price = cost; then Market (the price for the amount to buy, else today's) against Yours (the average paid for the
+  units you hold with a purchase record: Book.lua Core.heldPaid), the cheaper green; Max price; notes for units dearer
+  than buying and thin listings. Vendor items: Get = mail, Buy at the vendor price.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
