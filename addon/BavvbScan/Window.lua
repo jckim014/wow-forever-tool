@@ -29,6 +29,8 @@ local C = {
 local function hex(c) return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
 local function paint(s, c) return "|cff" .. hex(c) .. s .. "|r" end
 
+local MINUS -- the minus sign for the chosen font (set with the fonts, below)
+
 local function withCommas(n)
   local s = tostring(n)
   local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -47,16 +49,16 @@ local function money(c, sign)
   elseif g >= 1 then t = g .. paint("g", C.gold) .. " " .. string.format("%02d", s) .. paint("s", C.silver)
   elseif s >= 1 then t = s .. paint("s", C.silver) .. " " .. string.format("%02d", k) .. paint("c", C.copper)
   else t = k .. paint("c", C.copper) end
-  return (neg and "−" or (sign and "+" or "")) .. t
+  return (neg and MINUS() or (sign and "+" or "")) .. t
 end
 local function profit(c)
   if c == nil then return paint("—", C.faint) end
-  return paint(c >= 0 and "+" or "−", c >= 0 and C.pos or C.neg) .. money(math.abs(c))
+  return paint(c >= 0 and "+" or MINUS(), c >= 0 and C.pos or C.neg) .. money(math.abs(c))
 end
 local function pct(p)
   if p == nil then return "" end
   local n = math.floor(math.abs(p) * 100 + 0.5)
-  return (p >= 0 and "+" or "−") .. n .. "%"
+  return (p >= 0 and "+" or MINUS()) .. n .. "%"
 end
 local function perDay(v)
   if v == nil then return paint("—", C.faint) end
@@ -91,11 +93,17 @@ local function setEdges(f, c, a) for _, e in ipairs(f.edges or {}) do e:SetColor
 local FONTS = {
   { key = "inter", label = "Inter", shadow = true },
   { key = "inter-flat", label = "Inter, no shadow", shadow = false },
-  { key = "friz", label = "Friz Quadrata (the game's)", path = "Fonts\\FRIZQT__.TTF", shadow = true },
-  { key = "arialn", label = "Arial Narrow (the game's)", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1 },
+  { key = "friz", label = "Friz Quadrata (the game's)", path = "Fonts\\FRIZQT__.TTF", shadow = true, ascii = true },
+  { key = "arialn", label = "Arial Narrow (the game's)", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1, ascii = true },
+  -- like Arial Narrow (Josh, 2026-12-13: it read best), bundled (SIL OFL)
+  { key = "ptnarrow", label = "PT Sans Narrow", path = DIR .. "PTSansNarrow-Regular.ttf", shadow = true, bigger = 1 },
+  { key = "plexcond", label = "IBM Plex Sans Condensed", path = DIR .. "IBMPlexSansCondensed-Regular.ttf", shadow = true },
+  { key = "firacond", label = "Fira Sans Condensed", path = DIR .. "FiraSansCondensed-Regular.ttf", shadow = true },
+  { key = "barlow", label = "Barlow Semi Condensed", path = DIR .. "BarlowSemiCondensed-Regular.ttf", shadow = true },
 }
 local function fontChoice()
-  for _, f in ipairs(FONTS) do if f.key == BavvbScanDB.bsfFont then return f end end
+  local want = BavvbScanDB and BavvbScanDB.bsfFont
+  for _, f in ipairs(FONTS) do if f.key == want then return f end end
   return FONTS[1]
 end
 local fontsInUse = setmetatable({}, { __mode = "k" }) -- every font string and box -> { weight, size }, to switch fonts live
@@ -110,6 +118,19 @@ local function setFont(f, weight, size)
   end
 end
 local function applyFonts() for f, v in pairs(fontsInUse) do setFont(f, v[1], v[2]) end end
+
+-- Symbols (★ ▼ ↓ ↑ ×) in Inter whatever font is chosen: the game's fonts and the narrow ones have no ★ or ▼ and drew
+-- boxes (Josh, 2026-12-13). The game's fonts get a plain "-" for minus too.
+local function symbol(parent, size, c, justify)
+  local f = parent:CreateFontString(nil, "OVERLAY")
+  local ok = f:SetFont(FONT.regular, size or 13, "")
+  if ok == false then f:SetFont(STANDARD_TEXT_FONT, size or 13, "") end
+  c = c or C.text
+  f:SetTextColor(c[1], c[2], c[3])
+  f:SetJustifyH(justify or "CENTER")
+  return f
+end
+MINUS = function() return fontChoice().ascii and "-" or "−" end
 
 -- a font string in the chosen font (the game's font if the file can't be loaded)
 local function text(parent, size, weight, c, justify)
@@ -232,7 +253,8 @@ local function button(parent, label, style, onClick, w)
   b.bg:SetAllPoints()
   if style == "ghost" then b.bg:SetAlpha(0) end
   border(b, style == "primary" and C.gold or C.line2)
-  b.label = text(b, 13, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER")
+  if label == "×" then b.label = symbol(b, 16, C.text, "CENTER") -- always Inter (see symbol)
+  else b.label = text(b, 13, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER") end
   b.label:SetPoint("CENTER")
   b.fixed = w
   function b.SetLabel(self, t)
@@ -363,7 +385,14 @@ local function makeTable(parent, cols, opts)
   for i, col in ipairs(cols) do
     local h = CreateFrame("Button", nil, t.head)
     h.label = text(h, 12, "medium", C.muted, col.align or "LEFT")
-    h.label:SetPoint("LEFT", 8, 0); h.label:SetPoint("RIGHT", -8, 0)
+    h.arrow = symbol(h, 11, C.gold)
+    if col.align == "RIGHT" then
+      h.label:SetPoint("RIGHT", -8, 0)
+      h.arrow:SetPoint("RIGHT", h.label, "LEFT", -3, 0) -- the arrow before a right-aligned label
+    else
+      h.label:SetPoint("LEFT", 8, 0)
+      h.arrow:SetPoint("LEFT", h.label, "RIGHT", 3, 0)
+    end
     h:SetScript("OnClick", function() if opts.onSort and col.label ~= "" and not col.nosort then opts.onSort(col.key) end end)
     if col.tip then tipOn(h, col.tip) end
     t.headCells[i] = h
@@ -431,7 +460,7 @@ local function makeTable(parent, cols, opts)
     for c, col in ipairs(t.cols) do
       if col.key == "star" then
         local s = CreateFrame("Button", nil, r)
-        s.label = text(s, 13, "regular", C.faint, "CENTER")
+        s.label = symbol(s, 13, C.faint, "CENTER")
         s.label:SetPoint("CENTER")
         s.label:SetText("★")
         s:SetScript("OnClick", function() if r.item and opts.onStar then opts.onStar(r.item) end end)
@@ -512,7 +541,8 @@ local function makeTable(parent, cols, opts)
     for i, h in ipairs(self.headCells) do
       local col = self.cols[i]
       local on = key == col.key
-      h.label:SetText(col.label .. (on and (desc and " ↓" or " ↑") or ""))
+      h.label:SetText(col.label)
+      h.arrow:SetText(on and (desc and "↓" or "↑") or "")
       local c = on and C.gold or C.muted
       h.label:SetTextColor(c[1], c[2], c[3])
     end
@@ -771,15 +801,15 @@ local function craftTip(x)
   local t = { { x.name, qc } }
   local exit = x.used and x.used.name or "no exit"
   t[#t + 1] = { "Sells for" .. paint("  " .. (exit == "AH" and "AH, after the 5% cut" or exit), C.faint), money(x.revenue) }
-  -- Josh, 2026-12-13: "Your cost (stock)" and "Your cost (market)"; stock, as the Stock tab calls it
+  -- Josh, 2026-12-13: "Your cost (inventory)" and "Your cost (market)"
   local stocked = x.choice and x.choice.saved > 0.5
-  t[#t + 1] = { stocked and "Your cost (stock)" or "Your cost", x.cost and ("−" .. money(x.cost)) or money(nil) }
-  t[#t + 1] = { (stocked and "Profit (stock)" or "Profit") .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
+  t[#t + 1] = { stocked and "Your cost (inventory)" or "Your cost", x.cost and (MINUS() .. money(x.cost)) or money(nil) }
+  t[#t + 1] = { (stocked and "Profit (inventory)" or "Profit") .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
   if stocked then
     t[#t + 1] = { gap = true }
     t[#t + 1] = { "Your cost (market)", money(x.row.cheapest), dim = true }
     t[#t + 1] = { "Profit (market)", profit(x.used and x.used.profit), dim = true }
-    t[#t + 1] = "Stock: the units you hold, at what you paid, where that's cheaper than buying. Market: buying it all today."
+    t[#t + 1] = "Inventory: the units you hold (both accounts), at what you paid, where that's cheaper than buying. Market: buying it all today."
   end
   local held = x.product and M.stockCount(x.product) or 0
   local target = x.product and M.craftedTarget(x.product)
@@ -1022,6 +1052,15 @@ local function makeWindow()
     showMenu(b, items)
   end)
   f.prof:SetPoint("LEFT", brand, "RIGHT", 12, 0)
+  f.prof.label:ClearAllPoints()
+  f.prof.label:SetPoint("LEFT", 12, 0)
+  f.prof.arrow = symbol(f.prof, 10, C.muted)
+  f.prof.arrow:SetPoint("RIGHT", -10, 0)
+  f.prof.arrow:SetText("▼")
+  function f.prof.SetLabel(self, t)
+    self.label:SetText(t)
+    self:SetWidth((self.label:GetStringWidth() or 80) + 40)
+  end
   f.fresh = text(bar, 12, "regular", C.muted)
   f.fresh:SetPoint("LEFT", f.prof, "RIGHT", 12, 0)
   f.close = button(bar, "×", "ghost", function() f:Hide() end, 30)
@@ -1032,7 +1071,9 @@ local function makeWindow()
     if not hostOpen() then return end
     BavvbScanDB.bsfHideBlizz = false -- remembered: professions open in Blizzard's window until its BSF button
     blizzBack()
+    state.swapping = true
     f:Hide()
+    state.swapping = nil
   end)
   f.blizz:SetPoint("RIGHT", f.gear, "LEFT", -6, 0)
   f.blizz.tip = function() return { "Blizzard window", hostOpen() and "Switch to Blizzard's profession window (remembered). Its BSF button switches back." or "Open a profession first." } end
@@ -1081,7 +1122,18 @@ local function makeWindow()
   grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
   grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); save(); refresh() end)
 
-  f:SetScript("OnHide", function() blizzBack(); hideTip(); hideMenu() end)
+  -- BSF is the profession's window while it has one (Josh, 2026-12-13: it should open and close with the profession):
+  -- closing BSF closes the profession too, unless it was a swap to Blizzard's window
+  f:SetScript("OnHide", function()
+    hideTip(); hideMenu()
+    local closeProfession = state.byProfession and not state.swapping and hostOpen() and hideBlizz()
+    state.byProfession = nil
+    blizzBack()
+    if closeProfession then
+      if C_TradeSkillUI and C_TradeSkillUI.CloseTradeSkill then pcall(C_TradeSkillUI.CloseTradeSkill)
+      elseif HideUIPanel then pcall(HideUIPanel, host()) end
+    end
+  end)
   f:SetScript("OnShow", function() C_Timer.After(0, function() refresh() end) end) -- sizes settle a frame after showing
   win = f
   return f
@@ -1110,7 +1162,7 @@ refresh = function()
     return
   end
   local prof = shownProfession(fav)
-  win.prof:SetLabel((prof or "?") .. "  " .. paint("▼", C.muted))
+  win.prof:SetLabel(prof or "?")
   local view = win.views[t]
   view:Update(fav)
   -- freshness: scan, hourly data, the other account
@@ -1159,13 +1211,14 @@ local function blizzButton()
     local b = button(h, "BSF", "primary", function()
       BavvbScanDB.bsfHideBlizz = nil
       local f = makeWindow()
+      if not f:IsShown() then state.byProfession = true end
       f:Show()
       blizzAway()
       refresh()
     end)
     b:SetHeight(20)
     b:SetFrameLevel((h:GetFrameLevel() or 1) + 10)
-    b:SetPoint("TOPRIGHT", h, "TOPRIGHT", -30, -1)
+    b:SetPoint("TOPRIGHT", h, "TOPRIGHT", -110, -1) -- left of TSM's button (Josh, 2026-12-13)
     b.tip = { "BSF", "Open professions in BSF (remembered). BSF's Blizzard window button switches back." }
     h.bsfButton = b
   end
@@ -1181,6 +1234,7 @@ local function professionShown()
   if not hideBlizz() then refresh() return end -- Blizzard's window, as chosen last
   local f = makeWindow()
   state.sel = nil
+  if not f:IsShown() then state.byProfession = true end -- opened by the profession: it closes with it
   f:Show()
   if hideBlizz() then blizzAway() end
   refresh()
@@ -1196,7 +1250,8 @@ ev:SetScript("OnEvent", function(_, event)
     end
   elseif event == "TRADE_SKILL_CLOSE" then
     blizzBack()
-    refresh()
+    -- the profession closed (its hotkey, Escape, walking away): BSF closes with it when the profession opened it
+    if win and win:IsShown() and state.byProfession then win:Hide() else refresh() end
   elseif event == "BAG_UPDATE_DELAYED" then
     if win and win:IsShown() and not bagsPending then
       bagsPending = true

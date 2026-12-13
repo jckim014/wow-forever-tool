@@ -205,7 +205,7 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Sells for, Profit, Return, Sold/day) from Model.lua's craftRows (cost and profit at the cheaper of stock or buying);
   hover = summary (or the game's item tooltip if that setting is on); click selects (detail panel: step 3); right-click
   opens it in Blizzard's window. Settings panel: Keep %, Crafted reagents Make/Buy, Stock shortfall in the list, list
-  name, item tooltips, hide Blizzard's window, sync. Font: Inter 4.1 (fonts/, SIL OFL, LICENSE.txt), regular, medium
+  name, item tooltips, hide Blizzard's window, sync. Font: Inter 4.1 (fonts/, SIL OFL, Inter-OFL.txt), regular, medium
   and semibold; it lacks ⚙ ✕ ◢ ▾ (so "Settings", ×, and the game's size grabber). Money: "1,234g" from 100g,
   "41g 45s", "34s 12c", coin-coloured unit letters. BavvbScanFavRefresh is wrapped so both windows redraw together.
   After Josh's first look (2026-12-13): every column has its own width, resizable by dragging the edge between two
@@ -227,6 +227,12 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   stock changes the figure (Josh's labels; "stock" as the Stock tab says). TSM-style swap: Settings "Open professions in
   BSF" (bsfHideBlizz; on by default); the title bar's Blizzard window button switches to Blizzard's window (remembered)
   and closes BSF; a gold BSF button on Blizzard's profession window (top right) switches back. Only while /bsf new is on.
+  Fourth look (2026-12-13): Arial Narrow read best; added similar narrow fonts to try (bundled, SIL OFL, each with its
+  -OFL.txt: PT Sans Narrow, IBM Plex Sans Condensed, Fira Sans Condensed, Barlow Semi Condensed). Stars showed as boxes
+  in the game's fonts (no ★): symbols (★ ▼ ↓ ↑ ×) are always drawn in Inter; the game's fonts get "-" for minus.
+  "inventory" in place of "stock" in the hover. BSF opens and closes with the profession (TRADE_SKILL_CLOSE hides it when
+  the profession opened it; its × closes the profession via C_TradeSkillUI.CloseTradeSkill; not on a swap). The BSF
+  button on Blizzard's window moved left of TSM's (-110).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

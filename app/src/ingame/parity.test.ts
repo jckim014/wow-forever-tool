@@ -1893,6 +1893,16 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       o.oldShown = BavvbScanFavPanel ~= nil and BavvbScanFavPanel:IsShown() or false
       o.newShown = w:IsShown()
+      -- it closes with the profession; and its × closes the profession
+      BAVVB_EVENT("TRADE_SKILL_CLOSE")
+      o.closedWith = not w:IsShown()
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local closedProf = false
+      C_TradeSkillUI.CloseTradeSkill = function() closedProf = true end
+      w.close.onClick(w.close)
+      o.xClosesProf = closedProf
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      o.reopened = w:IsShown()
       local t = w.views.crafts.table
       local function rowsText()
         local r = {}
@@ -1964,6 +1974,9 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.newFlag).toBe(true)
     expect(out.oldShown).toBe(false)
     expect(out.newShown).toBe(true)
+    expect(out.closedWith).toBe(true)
+    expect(out.xClosesProf).toBe(true)
+    expect(out.reopened).toBe(true)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)
     expect(out.card).toBe(true)
