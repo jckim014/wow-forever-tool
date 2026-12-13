@@ -1108,6 +1108,17 @@ local function makePanel()
   bar.name:SetAutoFocus(false)
   bar.name:SetMaxLetters(40)
   bar.name:SetPoint("RIGHT", bar.b1, "LEFT", -10, 0)
+  -- whether Make list adds what Stock is short of (Josh, 2026-12-12: "let the restock be overridable"); saved, on by default
+  bar.stock = button(bar, 76, "", nil)
+  bar.stock:SetPoint("RIGHT", bar.name, "LEFT", -12, 0)
+  bar.stock:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Stock in the list")
+    GameTooltip:AddLine("On: Make list adds what the Stock tab is short of, after the queue's reagents.", 1, 1, 1, true)
+    GameTooltip:AddLine("Off: the list has only the queue's reagents. Click to switch; it stays as you leave it.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  bar.stock:SetScript("OnLeave", function() GameTooltip:Hide() end)
   bar.name:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   bar.name:SetScript("OnEscapePressed", function(self) self.cancel = true; self:ClearFocus() end)
   bar.name:SetScript("OnEditFocusLost", function(self)
@@ -1866,7 +1877,7 @@ local function buildShop(fav, res)
   specs = {}
   if #shop.recipes == 0 then
     specs[1] = { left = "The queue is empty: nothing to buy." }
-    specs[2] = { left = color(GREY, "Make list still adds what Stock is short of (Stock tab).") }
+    specs[2] = { left = color(GREY, BavvbScanDB.listStock == false and "Stock is off: Make list has nothing to add (switch it on below)." or "Make list still adds what Stock is short of (Stock tab).") }
     return
   end
   local list, check, need, qprice, depth = shopping(fav, res)
@@ -2018,9 +2029,9 @@ local function makeList()
       if l.buy > 0 then add(l.name, l.item, l.buy, check.caps[l.item]) end
     end
     -- Stock materials short of their target, at the 7-day price at most (none = not listed); a separate line from the
-    -- queue's for the same item, which keeps its own max price
+    -- queue's for the same item, which keeps its own max price. Left out when the bar's Stock switch is off.
     local stocked = 0
-    for _, l in ipairs(stockLines(fav, need).m) do
+    for _, l in ipairs(BavvbScanDB.listStock == false and {} or stockLines(fav, need).m) do
       local w = Core.week(BavvbScanApi, res.faction, l.id)
       if l.short > 0 and w and add(l.name, l.id, l.short, w) then stocked = stocked + 1 end
     end
@@ -2038,7 +2049,7 @@ local function makeList()
     if cut > 0 then tail = tail .. " " .. cut .. " cut to what's listed under the max price." end
     if #none > 0 then tail = tail .. color(AMBER, " Nothing listed under the max price: " .. table.concat(none, ", ") .. ".") end
     if #terms == 0 then
-      note = (#none > 0 and color(AMBER, "Nothing to buy at or under the max prices right now.") or color(GREEN, "Nothing left to buy: you hold everything the queue and Stock need (or Stock's short items have no 7-day price).")) .. tail
+      note = (#none > 0 and color(AMBER, "Nothing to buy at or under the max prices right now.") or color(GREEN, BavvbScanDB.listStock == false and "Nothing left to buy: you hold everything the queue needs (Stock is off)." or "Nothing left to buy: you hold everything the queue and Stock need (or Stock's short items have no 7-day price).")) .. tail
     else
       local ok, err = pcall(api.CreateShoppingList, "BavvbScan", shop.name, terms)
       if ok then
@@ -2083,11 +2094,16 @@ local function setBar()
     bar.text:SetText("List name")
     if not bar.name:HasFocus() then bar.name:SetText(shop.name) end
     bar.name:Show()
-    set(bar.b1, "Make list", makeList) -- one list: the queue's reagents and what Stock is short of
+    set(bar.b1, "Make list", makeList) -- one list: the queue's reagents and (switch on) what Stock is short of
+    set(bar.stock, BavvbScanDB.listStock == false and color(GREY, "Stock: off") or "Stock: on", function()
+      if BavvbScanDB.listStock == false then BavvbScanDB.listStock = nil else BavvbScanDB.listStock = false end
+      BavvbScanFavRefresh()
+    end)
     if t == "stock" then bar.b2:Hide() else set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0) end
   else
     bar.name:ClearFocus()
     bar.name:Hide()
+    bar.stock:Hide()
     bar.text:SetText(queueText)
     if t == "queue" then
       set(bar.b1, "Shopping", function() BavvbScanDB.craftTab = "shop"; offset = 0; BavvbScanFavRefresh() end)

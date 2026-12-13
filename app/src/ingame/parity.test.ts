@@ -869,6 +869,16 @@ describe('CraftPanel.lua runs', () => {
       BavvbScanFavPanel.bar.b1.onClick()
       if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
       o.terms = made[1]
+      -- the bar's Stock switch off: the list has only the queue's reagents; on again (saved as nil)
+      o.switchOn = BAVVB_PLAIN(BavvbScanFavPanel.bar.stock:GetText())
+      BavvbScanFavPanel.bar.stock.onClick()
+      o.switchOff = BAVVB_PLAIN(BavvbScanFavPanel.bar.stock:GetText())
+      made = {}
+      BavvbScanFavPanel.bar.b1.onClick()
+      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
+      o.termsNoStock = made[1]
+      BavvbScanFavPanel.bar.stock.onClick()
+      o.switchSaved = tostring(BavvbScanDB.listStock)
       BAVVB_ROW("Crafted stock").spec.btn.onClick()
       o.recipes = BavvbScanShop().recipes
       -- a target: Cloth to 12, then blank = from the covers; 0 removes
@@ -925,6 +935,9 @@ describe('CraftPanel.lua runs', () => {
     expect(line(out.queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
     expect(line(out.queued, 'Robe')).toBe('Robe | 3 | 1 | 1 | 2')
     // the queue's Cloth line comes first; Stock's gets what is left of the 5 under 95c (never more in total)
+    expect([out.switchOn, out.switchOff, out.switchSaved]).toEqual(['Stock: on', 'Stock: off', 'nil'])
+    expect(out.termsNoStock.length).toBeLessThan(out.terms.length)
+    for (const t of out.termsNoStock) expect(out.terms).toContain(t) // the queue's lines, unchanged; Stock's lines gone
     const clothUnits = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095').map((t: string[]) => Number(t[13]))
     expect(clothUnits.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(5)
     expect(out.recipes).toEqual([{ id: 12, count: 2 }, { id: 10, count: 2 }])
