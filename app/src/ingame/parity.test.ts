@@ -1958,9 +1958,16 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       local still = false
       for _, x in ipairs(t.items) do if x.rid == first.rid then still = true end end
       o.keptAfterExit = still and d:IsShown()
-      o.bestShown = d.best ~= nil and d.best:IsShown()
-      if d.best and d.best:IsShown() then d.best.onClick(d.best) end
-      o.exitCleared = BavvbScanShop().exits[first.rid] == nil
+      -- the Exit filter: only recipes on that exit (the selected one stays)
+      local _, filt2 = BavvbScanModel.settings()
+      filt2.exit = "AH"
+      state.sel = nil
+      BavvbScanBSFRefresh()
+      local allAH = true
+      for _, x in ipairs(t.items) do if not (x.used and x.used.name == "AH") then allAH = false end end
+      o.exitFiltered = allAH
+      filt2.exit = nil
+      state.sel = first.rid
       filt.profitable = false
       BavvbScanShop().exits[first.rid] = nil
       BavvbScanBSFRefresh()
@@ -1978,12 +1985,12 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       o.tab = w.views.crafts:IsShown()
       o.queueHidden = not w.views.queue:IsShown()
       -- column widths: a saved width moves the columns after it; double-clicking the grip resets it
-      local before = t:Positions()[4].x
+      local before = t:Positions()[5].x -- the column after Cost (star, Recipe, Exit, Cost, ...)
       BavvbScanDB.bsfCols.crafts.cost = 150
       t:Layout()
-      o.moved = t:Positions()[4].x - before
-      t.grips[3].scripts.OnDoubleClick(t.grips[3])
-      o.reset = t:Positions()[4].x - before
+      o.moved = t:Positions()[5].x - before
+      t.grips[4].scripts.OnDoubleClick(t.grips[4])
+      o.reset = t:Positions()[5].x - before
       -- the profession dropdown: the professions this character has opened; picking one shows it
       BavvbScanDB.known["Player-1-ABC"].Alchemy = { at = 1, learned = 1, matched = 0, ids = {} } -- Alchemy opened once before
       -- the game's list wins: this character knows Alchemy and Tailoring now (and Cooking, not in the recipe file)
@@ -2030,7 +2037,7 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.queuedNote).toMatch(/^Queued 3/)
     expect(out.closedAgain).toBe(true)
     expect(out.keptAfterExit).toBe(true)
-    expect(out.exitCleared).toBe(true)
+    expect(out.exitFiltered).toBe(true)
     expect(out.stepped).toBe(2)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)

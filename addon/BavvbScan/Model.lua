@@ -671,11 +671,13 @@ end
 -- ---------- the new window's Crafts list (2.30, UI overhaul step 2) ----------
 -- One profession's recipes with the exit used, cost and profit at the cheaper of stock or buying (stockChoice), what one
 -- craft sells for (the exit's value, after the AH cut), return on cost, sold/day, star / known / queued. opts: search
--- (lower case), profitable, unknown (unknown recipes too), starOnly, sort = { key, desc }. Starred rows first; blanks
+-- (lower case), profitable, unknown (unknown recipes too), starOnly, exit (only that exit), keep (always listed),
+-- sort = { key, desc }. Starred rows first; blanks
 -- last. Transmutes are left out (as in the old window).
 local CRAFT_SORTS = {
   name = function(x) return x.name end, cost = function(x) return x.cost end, revenue = function(x) return x.revenue end,
   profit = function(x) return x.profit end, ret = function(x) return x.ret end, ours = function(x) return x.ours end,
+  exit = function(x) return x.used and x.used.name end,
 }
 local function craftRows(fav, prof, opts)
   opts = opts or {}
@@ -698,7 +700,8 @@ local function craftRows(fav, prof, opts)
         local profit = used and used.profit and (used.profit + saved)
         -- opts.keep: the recipe selected in the new window stays listed whatever its profit (Josh, 2026-12-13: switching
         -- its exit dropped it from a Profitable list, and the panel with it)
-        if star or rid == opts.keep or not opts.profitable or (profit and profit > 0) then
+        local exitOk = not opts.exit or rid == opts.keep or (used and used.name == opts.exit) -- the Exit filter (2.30)
+        if exitOk and (star or rid == opts.keep or not opts.profitable or (profit and profit > 0)) then
           local cost = row.cheapest and (row.cheapest - saved)
           local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
           out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice,

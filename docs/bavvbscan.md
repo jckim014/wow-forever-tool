@@ -255,6 +255,9 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Second check: the list scrolls to the selected recipe after an exit switch moves it; a "Best exit" button beside the
   exit switch when another exit is picked (clears shop.exits for it); no shadow on dark text on gold; columns can't be
   dragged narrower than their title + 30 px (Recipe 140).
+  Third check: Best exit removed (Josh didn't need it); an Exit column (AH / DE / Vendor, sortable) and an Exit filter
+  dropdown in the toolbar (craftFilter.exit; craftRows opts.exit); numbers and their headings centred in their columns
+  (Recipe stays left).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

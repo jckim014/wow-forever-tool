@@ -380,6 +380,9 @@ local function makeTable(parent, cols, opts)
     if col.align == "RIGHT" then
       h.label:SetPoint("RIGHT", -8, 0)
       h.arrow:SetPoint("RIGHT", h.label, "LEFT", -3, 0) -- the arrow before a right-aligned label
+    elseif col.align == "CENTER" then
+      h.label:SetPoint("CENTER", 0, 0) -- centred, as the figures under it (Josh, 2026-12-13)
+      h.arrow:SetPoint("LEFT", h.label, "RIGHT", 3, 0)
     else
       h.label:SetPoint("LEFT", 8, 0)
       h.arrow:SetPoint("LEFT", h.label, "RIGHT", 3, 0)
@@ -761,12 +764,13 @@ end
 local CRAFT_COLS = {
   { key = "star", label = "", w = 26, fixed = true },
   { key = "name", label = "Recipe", w = 250, sub = true, min = 140 },
-  { key = "cost", label = "Cost", w = 92, align = "RIGHT", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
-  { key = "week", label = "vs 7d", w = 58, align = "RIGHT", nosort = true, tip = { "vs 7d", "Cost now against its 7-day average: green = cheaper than usual, red = dearer." } },
-  { key = "revenue", label = "Sells for", w = 88, align = "RIGHT", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
-  { key = "profit", label = "Profit", w = 90, align = "RIGHT", tip = { "Profit", "Sells for minus Cost, per craft." } },
-  { key = "ret", label = "Return", w = 64, align = "RIGHT", tip = { "Return", "Profit as a % of Cost." } },
-  { key = "ours", label = "Sold/day", w = 72, align = "RIGHT", tip = { "Sold/day", "Units of the product sold per day on this faction (our estimate from the hourly data, 7 days)." } },
+  { key = "exit", label = "Exit", w = 58, align = "CENTER", tip = { "Exit", "How the product is sold: AH, DE (disenchant) or Vendor. Click a recipe to switch its exit." } },
+  { key = "cost", label = "Cost", w = 92, align = "CENTER", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
+  { key = "week", label = "vs 7d", w = 58, align = "CENTER", nosort = true, tip = { "vs 7d", "Cost now against its 7-day average: green = cheaper than usual, red = dearer." } },
+  { key = "revenue", label = "Sells for", w = 88, align = "CENTER", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
+  { key = "profit", label = "Profit", w = 90, align = "CENTER", tip = { "Profit", "Sells for minus Cost, per craft." } },
+  { key = "ret", label = "Return", w = 64, align = "CENTER", tip = { "Return", "Profit as a % of Cost." } },
+  { key = "ours", label = "Sold/day", w = 72, align = "CENTER", tip = { "Sold/day", "Units of the product sold per day on this faction (our estimate from the hourly data, 7 days)." } },
 }
 
 -- cost now vs its 7-day average, worked out for rows on screen only (FavCore.costHistory is slow for whole lists)
@@ -783,6 +787,7 @@ local function craftCell(x, key)
   if key == "name" then
     local qc = x.product and qualityColor(x.product)
     return qc and paint(x.name, qc) or x.name
+  elseif key == "exit" then return paint(x.used and (x.used.name == "Disenchant" and "DE" or x.used.name) or "—", C.muted)
   elseif key == "cost" then return money(x.cost)
   elseif key == "week" then return weekTag(x)
   elseif key == "revenue" then return money(x.revenue)
@@ -1034,18 +1039,8 @@ local function makeDetail(parent)
         b:Show()
         prev = b
       end
-      -- back to the most profitable exit, when another was picked (it clears the choice: the queue uses the best too)
-      local best
-      for _, e in ipairs(row.exits) do if e.isBest then best = e.name end end
-      self.best = self.best or button(self, "Best exit", "ghost", nil)
-      self.best:SetHeight(22)
-      self.best.tip = { "Best exit", "Go back to the most profitable exit (" .. tostring(best) .. "); the queue uses it too." }
-      self.best.onClick = function() BavvbScanShop().exits[x.rid] = nil; state.follow = true; refresh() end
-      self.best:ClearAllPoints()
-      self.best:SetPoint("LEFT", prev, "RIGHT", 8, 0)
-      if best and x.used and x.used.name ~= best then self.best:Show() else self.best:Hide() end
       y = y - 34
-    else self.exitLabel:Hide(); if self.best then self.best:Hide() end end
+    else self.exitLabel:Hide() end
     -- reagents
     self.rhead:ClearAllPoints(); self.rhead:SetPoint("TOPLEFT", 14, y - 8)
     self.rhead2:ClearAllPoints(); self.rhead2:SetPoint("TOPRIGHT", -14, y - 8)
@@ -1142,6 +1137,26 @@ local function makeCrafts(parent)
   v.fProfit:SetPoint("LEFT", v.search, "RIGHT", 10, 0)
   v.fKnown:SetPoint("LEFT", v.fProfit, "RIGHT", 6, 0)
   v.fStar:SetPoint("LEFT", v.fKnown, "RIGHT", 6, 0)
+  -- the Exit filter (Josh, 2026-12-13: sort or filter by exit): All, AH, Disenchant, Vendor
+  local EXITS = { { nil, "All exits" }, { "AH", "AH" }, { "Disenchant", "Disenchant" }, { "Vendor", "Vendor" } }
+  local function exitLabel() for _, e in ipairs(EXITS) do if e[1] == filter.exit then return e[2] end end return "All exits" end
+  v.fExit = button(v, "All exits", nil, nil)
+  v.fExit:SetHeight(24)
+  v.fExit.onClick = function(b)
+    local items = {}
+    for _, e in ipairs(EXITS) do
+      items[#items + 1] = { e[2], function() filter.exit = e[1]; v.table.offset = 0; refresh() end, e[1] == filter.exit }
+    end
+    showMenu(b, items)
+  end
+  v.fExit.Update = function(self)
+    self:SetLabel(exitLabel())
+    setEdges(self, filter.exit and C.golddim or C.line2)
+    local c = filter.exit and C.text or C.muted
+    self.label:SetTextColor(c[1], c[2], c[3])
+  end
+  v.fExit.tip = { "Exit", "Only the recipes sold this way." }
+  v.fExit:SetPoint("LEFT", v.fStar, "RIGHT", 6, 0)
   v.count = text(v, 12, "regular", C.muted, "RIGHT")
   v.count:SetPoint("RIGHT", v, "TOPRIGHT", -14, -22)
   local sort = M.settings()
@@ -1179,10 +1194,10 @@ local function makeCrafts(parent)
   v.table:SetPoint("TOPLEFT", 6, -46)
   v.table:SetPoint("BOTTOMRIGHT", -6, 6)
   function v.Update(self, fav)
-    for _, c in ipairs({ self.fProfit, self.fKnown, self.fStar }) do c:Update() end
+    for _, c in ipairs({ self.fProfit, self.fKnown, self.fStar, self.fExit }) do c:Update() end
     local prof = shownProfession(fav)
     local s, f = M.settings()
-    local items = M.craftRows(fav, prof, { search = state.search, profitable = f.profitable, unknown = f.unknown, starOnly = state.starOnly, sort = s, keep = state.sel })
+    local items = M.craftRows(fav, prof, { search = state.search, profitable = f.profitable, unknown = f.unknown, starOnly = state.starOnly, exit = f.exit, sort = s, keep = state.sel })
     -- the detail panel beside the list while the selected recipe is in it
     local sel
     for _, x in ipairs(items) do if x.rid == state.sel then sel = x end end
