@@ -1579,7 +1579,7 @@ local function buildStock(fav, res)
       color(GREY, "Click a target to change it: blank = from the covers, 0 removes the line. Add material: shift-click an item or type its name. Targets reach the other account through the sync.") } }
   specs[#specs + 1] = { left = "", indent = 8, cells = { color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To buy"), color(GREY, "Max price"), color(GREY, "Held value"), color(GREY, "To fill") },
     cellTip = { colTip[1], colTip[2], { "To buy", "Target minus held. Units the queue will use up don't count as stock." },
-      { "Max price", "The 7-day price (middle of the hourly cheapest 15% over 7 days). Without one the material isn't listed." },
+      { "Max price", "The 7-day price (middle of the hourly cheapest 15% over 7 days). Without one the material isn't listed. Make list asks only for the units listed at or under it in the latest prices, so the list can ask for fewer than To buy." },
       { "Held value", "Held (both accounts) x the 7-day price: the gold sitting in this material." },
       { "To fill", "To buy x the 7-day price: the most filling it costs (the list never pays more per unit)." } } }
   local heldValue, fillCost, unpriced = 0, 0, 0
@@ -1915,7 +1915,8 @@ local function buildShop(fav, res)
   local mailTip = { "Mail", "In this character's mailbox at your last visit: pick it up before crafting." }
   specs[#specs + 1] = { left = color(GOLD, "To buy") .. color(GREY, "  ·  goes on the list"),
     cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), color(GREY, "Each"), color(GREY, "Max price") },
-    cellTip = { nil, nil, mailTip, nil, { "Each", "What one unit costs on average when you buy the Buy amount: the cheapest listings that cover it, cheap outliers and walls left out. Amber: above today's price; red: not enough listed." } } }
+    cellTip = { nil, nil, mailTip, nil, { "Each", "What one unit costs on average when you buy the Buy amount: the cheapest listings that cover it, cheap outliers and walls left out. Amber: above today's price; red: not enough listed." },
+      { "Max price", "The most per unit that keeps the recipe's return. Make list asks only for the units listed at or under it in the latest prices (Auctionator's max price alone doesn't stop a big buy from walking up the listings)." } } }
   local buying = 0
   for _, l in ipairs(need.buy) do
     local cap = check.caps[l.item]
@@ -1983,21 +1984,37 @@ local function makeList()
     local res = prices(fav)
     local list, check, need = shopping(fav, res)
     local terms, capped = {}, 0
-    for _, l in ipairs(need.buy) do
-      if l.buy > 0 then
-        terms[#terms + 1] = Core.searchTermCapped(l.name, l.buy, check.caps[l.item])
-        if check.caps[l.item] then capped = capped + 1 end
+    -- 2.20 (Josh, 2026-12-12): Auctionator's max price only decides whether an item shows; buying N units then walks up
+    -- the listings past it. So a capped line asks only for the units listed at or under its max price in the latest
+    -- prices (your /bscan or the hourly data): fewer, or none, when the cheap part is thin. The queue's line comes first;
+    -- Stock's line for the same item gets what is left under its own cap.
+    local took, cut, none = {}, 0, {}
+    local function add(name, item, want, cap)
+      local qty, short = want, false
+      if cap then
+        local listings = res.book.listings and res.book.listings(item) or nil
+        local under = Core.unitsUnder(listings, cap)
+        if under then
+          local left = math.max(0, under - (took[item] or 0))
+          if left < want then qty, short = left, true end
+        end
       end
+      if qty <= 0 then none[#none + 1] = name; return false end
+      took[item] = (took[item] or 0) + qty
+      if short then cut = cut + 1 end
+      terms[#terms + 1] = Core.searchTermCapped(name, qty, cap)
+      if cap then capped = capped + 1 end
+      return true
+    end
+    for _, l in ipairs(need.buy) do
+      if l.buy > 0 then add(l.name, l.item, l.buy, check.caps[l.item]) end
     end
     -- Stock materials short of their target, at the 7-day price at most (none = not listed); a separate line from the
     -- queue's for the same item, which keeps its own max price
     local stocked = 0
     for _, l in ipairs(stockLines(fav, need).m) do
       local w = Core.week(BavvbScanApi, res.faction, l.id)
-      if l.short > 0 and w then
-        terms[#terms + 1] = Core.searchTermCapped(l.name, l.short, w)
-        capped, stocked = capped + 1, stocked + 1
-      end
+      if l.short > 0 and w and add(l.name, l.id, l.short, w) then stocked = stocked + 1 end
     end
     local under = underMargin(check)
     if #under > 0 and not makeArmed then
@@ -2009,13 +2026,16 @@ local function makeList()
       return
     end
     makeArmed = nil
+    local tail = ""
+    if cut > 0 then tail = tail .. " " .. cut .. " cut to what's listed under the max price." end
+    if #none > 0 then tail = tail .. color(AMBER, " Nothing listed under the max price: " .. table.concat(none, ", ") .. ".") end
     if #terms == 0 then
-      note = color(GREEN, "Nothing left to buy: you hold everything the queue and Stock need (or Stock's short items have no 7-day price).")
+      note = (#none > 0 and color(AMBER, "Nothing to buy at or under the max prices right now.") or color(GREEN, "Nothing left to buy: you hold everything the queue and Stock need (or Stock's short items have no 7-day price).")) .. tail
     else
       local ok, err = pcall(api.CreateShoppingList, "BavvbScan", shop.name, terms)
       if ok then
         note = color(GREEN, 'Made "' .. shop.name .. '" in Auctionator: ' .. #terms .. (#terms == 1 and " item" or " items") .. ", " .. capped .. " with a max price"
-          .. (stocked > 0 and (", " .. stocked .. " for Stock") or "") .. ".")
+          .. (stocked > 0 and (", " .. stocked .. " for Stock") or "") .. ".") .. tail
       else
         note = color(RED, "Auctionator refused the list: " .. tostring(err))
       end

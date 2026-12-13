@@ -99,6 +99,30 @@ function C.ladder(s)
   return out, kept
 end
 
+-- Units listed at a unit price of at most `cap` (2.20, Josh 2026-12-12: Auctionator's max price only decides whether
+-- an item shows; buying N units walks up the listings past it). Every listing counts, cheap outliers too (they can be
+-- bought). nil when there are no listings to count.
+function C.unitsUnder(s, cap)
+  if not (s and cap) then return nil end
+  local n, any = 0, false
+  for count, buyout in string.gmatch(s, "(%d+):(%d+)") do
+    count, buyout = tonumber(count), tonumber(buyout)
+    if count > 0 and buyout > 0 then
+      any = true
+      if buyout / count <= cap then n = n + count end
+    end
+  end
+  return any and n or nil
+end
+
+-- A list quantity cut to the units listed under its max price: want, or fewer; `listings` = the item's listings
+-- ("count:buyout,..."), nil = not known (then want as it is). Returns qty, cut (true when fewer than want).
+function C.capQuantity(want, cap, listings)
+  local under = C.unitsUnder(listings, cap)
+  if not under or under >= want then return want, false end
+  return under, true
+end
+
 -- The three price columns from the listings between the cuts: lowest, unit-weighted median, average of the cheapest
 -- 15% of units. nil when nothing is listed.
 function C.reagentSummary(s)

@@ -845,6 +845,10 @@ describe('CraftPanel.lua runs', () => {
       o.coverBack = BavvbScanDB.stockTargets[robe].cover
       BavvbScanFavPanel.bar.b1.onClick() -- Make list with an empty queue
       o.emptyTerms = made[1]
+      o.emptyNote = BAVVB_PLAIN(BavvbScanFavPanel.sub.text)
+      -- the units listed under a cap: Cloth is "20:2000,5:450,1:5000" (20 at 1s, 5 at 90c, 1 at 50s)
+      local U = BavvbScanFavCore.unitsUnder
+      o.under = { U("20:2000,5:450,1:5000", 95), U("20:2000,5:450,1:5000", 100), U("20:2000,5:450,1:5000", 80), tostring(U(nil, 95)) }
       -- the queue needs 1 Robe: its Cloth doesn't count as stock; the Robe it makes counts toward the target
       BavvbScanShop().recipes = { { id = 12, count = 1 } }
       BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
@@ -902,13 +906,17 @@ describe('CraftPanel.lua runs', () => {
     expect(out.coverUp).toBe(3)
     expect(Number(out.herbAfterUp)).toBeGreaterThan(out.herbPer)
     expect(out.coverBack).toBe(2)
-    expect(out.emptyTerms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"').map((t: string[]) => [t[9], t[13]])).toEqual([['0.0095', '30']])
+    // Make list asks only for what is listed under the cap: 30 short, but only 5 Cloth at 95c or less
+    expect(out.under).toEqual([5, 25, 0, 'nil'])
+    expect(out.emptyTerms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"').map((t: string[]) => [t[9], t[13]])).toEqual([['0.0095', '5']])
+    expect(out.emptyNote).toMatch(/1 cut to what's listed under the max price/)
     // with the Robe queued: the queue's Cloth use is not stock; the Robe it makes counts (1 held + 1 queued)
     const clothNeed = Number(out.queueCloth.split(' | ')[1])
     expect(line(out.queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
     expect(line(out.queued, 'Robe')).toBe('Robe | 3 | 1 | 1 | 2')
-    const stockTerm = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095')
-    expect(stockTerm.map((t: string[]) => t[13])).toEqual([String(30 + clothNeed)])
+    // the queue's Cloth line comes first; Stock's gets what is left of the 5 under 95c (never more in total)
+    const clothUnits = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095').map((t: string[]) => Number(t[13]))
+    expect(clothUnits.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(5)
     expect(out.recipes).toEqual([{ id: 12, count: 2 }, { id: 10, count: 2 }])
     expect(out.which).toBe('BAVVBSCAN_TARGET')
     expect(out.text).toMatch(/Stock target for Cloth.*blank = from the covers/s)
