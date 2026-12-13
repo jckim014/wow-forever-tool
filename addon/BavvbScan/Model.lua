@@ -563,7 +563,7 @@ local function nextCraft(fav, prof) -- prof = the open profession (nil: closed)
     end
   end
   if elsewhere then return nil, color(GOLD, "Make " .. elsewhere.name .. " first (" .. elsewhere.profession .. ")") end
-  return nil, "not enough reagents in your bags: see Shopping"
+  return nil, "not enough reagents in your bags: see the reagents"
 end
 
 -- A crafted good's cover one craft up or down (Josh, 2026-12-12: steps of one craft)
@@ -704,7 +704,8 @@ local function craftRows(fav, prof, opts)
         if exitOk and (star or rid == opts.keep or not opts.profitable or (profit and profit > 0)) then
           local cost = row.cheapest and (row.cheapest - saved)
           local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
-          out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice,
+          local spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product)) -- the AH price a likely spike
+          out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice, spike = spike,
             cost = cost, revenue = used and used.value, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
             ours = ours, tsm = tsm, star = star, known = isKnown, queued = countOf(rid) }
         end

@@ -400,11 +400,13 @@ local function makeTable(parent, cols, opts)
       g:SetScript("OnEnter", function(self) self.line:SetColorTexture(C.gold[1], C.gold[2], C.gold[3]) end)
       g:SetScript("OnLeave", function(self) if not self.drag then self.line:SetColorTexture(C.line2[1], C.line2[2], C.line2[3]) end end)
       g:SetScript("OnMouseDown", function(self)
-        self.drag = { x = cursorX(), w = t:Width(col) }
+        self.drag = { x = cursorX(), w = t:Width(col), f = col.fixed and 1 or t:Factor() }
         self:SetScript("OnUpdate", function(me)
           -- not narrower than its title plus a little room (Josh, 2026-12-13); the recipe column at least 140
           local least = col.min or math.max(44, math.floor((h.label:GetStringWidth() or 30) + 30))
-          local w = math.max(least, math.floor(me.drag.w + cursorX() - me.drag.x + 0.5))
+          -- the dragged width on screen, saved as a share (divided by the scale at the drag's start)
+          local shown = math.max(least, me.drag.w * me.drag.f + cursorX() - me.drag.x)
+          local w = math.floor(shown / me.drag.f + 0.5)
           if w ~= widths()[col.key] then widths()[col.key] = w; t:Layout() end
         end)
       end)
@@ -429,11 +431,23 @@ local function makeTable(parent, cols, opts)
   t.empty = text(t.body, 13, "regular", C.faint, "CENTER")
   t.empty:SetPoint("TOP", 0, -40)
 
-  -- column x positions, left to right, each at its own width
+  -- The columns share the table's width (Josh, 2026-12-13: resizing the window should size the columns): each column's
+  -- saved width is its share; fixed columns (the star) keep theirs. Minimum widths still hold.
+  function t.Factor(self)
+    local fixedW, flexW = 0, 0
+    for _, col in ipairs(self.cols) do
+      if col.fixed then fixedW = fixedW + self:Width(col) else flexW = flexW + self:Width(col) end
+    end
+    local avail = (self.body:GetWidth() or 0) - fixedW
+    if avail <= 0 or flexW <= 0 then return 1 end
+    return avail / flexW
+  end
   function t.Positions(self)
+    local f = self:Factor()
     local x, out = 0, {}
     for i, col in ipairs(self.cols) do
-      local w = self:Width(col)
+      local w = col.fixed and self:Width(col) or math.floor(self:Width(col) * f)
+      if col.min then w = math.max(w, col.min) end
       out[i] = { x = x, w = w }
       x = x + w
     end
@@ -793,7 +807,7 @@ local function craftCell(x, key)
   elseif key == "exit" then return paint(x.used and (x.used.name == "Disenchant" and "DE" or x.used.name) or "—", C.muted)
   elseif key == "cost" then return money(x.cost)
   elseif key == "week" then return weekTag(x)
-  elseif key == "revenue" then return money(x.revenue)
+  elseif key == "revenue" then return money(x.revenue) .. ((x.spike and x.used and x.used.name == "AH") and paint(" !", C.amber) or "")
   elseif key == "profit" then return profit(x.profit)
   elseif key == "ret" then return x.ret and paint(pct(x.ret), x.ret >= 0 and C.pos or C.neg) or paint("—", C.faint)
   elseif key == "ours" then return paint(perDay(x.ours), C.muted) end
@@ -835,6 +849,13 @@ local function craftTip(x)
     t[#t + 1] = { "Your cost (inventory)", invCost and (MINUS() .. money(invCost)) or money(nil), dim = true }
     t[#t + 1] = { "Profit (market)" .. retTag(mktProfit, mktCost), profit(mktProfit), total = true }
     t[#t + 1] = { "Profit (inventory)", profit(invProfit), dim = true }
+  end
+  if x.spike and x.used and x.used.name == "AH" then
+    -- the AH price looks like a spike (someone bought out the cheap listings): what it'd be at the 7-day price
+    t[#t + 1] = { gap = true }
+    t[#t + 1] = { paint("Likely a spike", C.amber), paint(string.format("%.1fx", x.spike.ratio) .. " the 7-day price", C.amber) }
+    t[#t + 1] = { "7-day price", money(x.spike.week), dim = true }
+    if x.spike.profit then t[#t + 1] = { "Profit at the 7-day price", profit(x.spike.profit), dim = true } end
   end
   local held = x.product and M.stockCount(x.product) or 0
   local target = x.product and M.craftedTarget(x.product)
@@ -1331,12 +1352,9 @@ local function makeQueue(parent)
   end)
   v.clear:SetHeight(30)
   v.clear:SetPoint("RIGHT", -14, 0)
-  v.craft = button(v.foot, "Craft next", nil, function() if BavvbScanCraftNextNow then BavvbScanCraftNextNow() end; refresh() end)
-  v.craft:SetHeight(30)
-  v.craft:SetPoint("RIGHT", v.clear, "LEFT", -8, 0)
   v.note = text(v.foot, 12, "regular", C.muted)
   v.note:SetPoint("LEFT", v.make, "RIGHT", 12, 0)
-  v.note:SetPoint("RIGHT", v.craft, "LEFT", -12, 0)
+  v.note:SetPoint("RIGHT", v.clear, "LEFT", -12, 0)
 
   -- the scrolling body
   v.view = CreateFrame("Frame", nil, v)
@@ -1372,6 +1390,13 @@ local function makeQueue(parent)
     v.cards[i] = b
   end
   v.under = text(c, 12, "regular", C.muted)
+  -- Craft next, big, under the reagents (Josh, 2026-12-13): the same order as the old window and the BATCH DONE
+  -- notice's button (one click = one batch of the next recipe your bags allow); greyed with the reason when nothing can
+  -- be made, "Crafting ... n left" while a batch runs. Under it: this batch's and the whole queue's time.
+  v.craft = button(c, "Craft next", "primary", function() if BavvbScanCraftNextNow then BavvbScanCraftNextNow() end; refresh() end)
+  v.craft:SetHeight(52)
+  setFont(v.craft.label, "semi", 18)
+  v.craftTimes = text(c, 12, "regular", C.muted, "CENTER")
   v.empty = text(c, 13, "regular", C.muted, "CENTER")
   if v.empty.SetWordWrap then v.empty:SetWordWrap(true) end
 
@@ -1603,7 +1628,7 @@ local function makeQueue(parent)
       .. (q.unpriced > 0 and paint("      " .. q.unpriced .. " unpriced left out", C.amber) or ""))
     y = y - 26
     if #shop.recipes == 0 then
-      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gListHead, self.gDet, self.legend, self.under }) do f:Hide() end
+      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gListHead, self.gDet, self.legend, self.under, self.craft, self.craftTimes }) do f:Hide() end
       for _, f in ipairs(self.gGroups) do f:Hide() end
       for _, b in ipairs(self.cards) do b:Hide() end
       for _, r in ipairs(self.rRows) do r:Hide() end
@@ -1616,7 +1641,7 @@ local function makeQueue(parent)
       self.empty:Show()
     else
       self.empty:Hide()
-      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gListHead, self.legend, self.under }) do f:Show() end
+      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gListHead, self.legend, self.under, self.craft, self.craftTimes }) do f:Show() end
       for _, b in ipairs(self.cards) do b:Show() end
       -- recipes
       self.rTitle:ClearAllPoints(); self.rTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
@@ -1784,22 +1809,40 @@ local function makeQueue(parent)
         det:Show()
       else det:Hide() end
       y = math.min(y, top - dh) - 6
+      -- the big Craft next
+      y = y - 14
+      self.craft:ClearAllPoints()
+      self.craft:SetPoint("TOPLEFT", c, "TOPLEFT", 14, y); self.craft:SetPoint("RIGHT", c, "RIGHT", -14, 0)
+      y = y - 58
+      self.craftTimes:ClearAllPoints()
+      self.craftTimes:SetPoint("TOPLEFT", c, "TOPLEFT", 14, y); self.craftTimes:SetPoint("RIGHT", c, "RIGHT", -14, 0)
+      y = y - 22
     end
     c:SetHeight(-y + 20)
     -- footer: Craft next, the times, the last message
     local busy, nx, why = nil, nil, nil
     if BavvbScanCraftStatus then busy, nx, why = BavvbScanCraftStatus() end
+    local function label(t) self.craft.label:SetText(t) end -- the button keeps its full width
     if busy then
-      self.craft:SetLabel("Crafting " .. busy.name .. "... " .. busy.left .. " left"); self.craft:Disable()
+      label("Crafting " .. busy.name .. "...  " .. busy.left .. " left"); self.craft:Disable()
     elseif nx then
-      self.craft:SetLabel("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or "") .. (nx.sub and ("  for " .. nx.forName) or ""))
+      label("Craft next:  " .. nx.name .. "  x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or "") .. (nx.sub and ("  (for " .. nx.forName .. ")") or ""))
       self.craft:Enable()
     else
-      self.craft:SetLabel(why and (why:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%l", string.upper)) or "Craft next")
+      label(why and (why:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%l", string.upper)) or "Craft next")
       self.craft:Disable()
     end
-    local tc = (busy or not nx) and C.muted or C.text
+    local ready = nx and not busy
+    self.craft.bg:SetColorTexture((ready and C.gold or C.raise)[1], (ready and C.gold or C.raise)[2], (ready and C.gold or C.raise)[3])
+    setEdges(self.craft, ready and C.gold or C.line2)
+    local tc = ready and C.ink or C.muted
     self.craft.label:SetTextColor(tc[1], tc[2], tc[3])
+    self.craft.style = ready and "primary" or nil -- its hover colour
+    do
+      local a, b = nil, nil
+      if BavvbScanCraftTimes then a, b = BavvbScanCraftTimes() end
+      self.craftTimes:SetText(table.concat({ a or "", b or "" }, (a and b) and "     ·     " or ""))
+    end
     self.craft.tip = function()
       local a, b = nil, nil
       if BavvbScanCraftTimes then a, b = BavvbScanCraftTimes() end

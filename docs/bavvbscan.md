@@ -299,6 +299,13 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Back to Crafts buttons on Queue (footer, left) and Stock (beside Queue shortfall). Right-click on a Crafts row adds
   its product to Stock (BavvbScanAddToStock; opening Blizzard's window from a row glitched the window, removed); the
   detail panel has a Stock button by its ×: "Add to Stock", or "Stock held / target" (click: the target dialog).
+  Craft next moved from the Queue footer to a big button under the reagents (gold when ready; greyed with the reason,
+  or "Crafting ... n left" during a batch; this batch's and the whole queue's time under it). Same order as the old
+  window and the BATCH DONE notice's button. "see Shopping" in nextCraft's reason is now "see the reagents". Crafts:
+  an amber "!" after Sells for when the AH price looks like a spike over its 7-day price (craftRows' spike =
+  FavCore.spike), the hover adds the ratio, the 7-day price and the profit at it. The Crafts columns share the table's
+  width (saved widths are shares; the star column fixed; minimums kept; a drag saves the dragged width as a share), so
+  resizing the window sizes the columns.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
