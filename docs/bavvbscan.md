@@ -280,7 +280,8 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   price = cost; then Market (the price for the amount to buy, else today's) against Yours (the average paid for the
   units you hold with a purchase record: Book.lua Core.heldPaid), the cheaper green; Max price; notes for units dearer
   than buying and thin listings. Vendor items: Get = mail, Buy at the vendor price.
-  Colours: Get amber, Buy red (blue / gold tried 2026-12-13, Josh preferred these). The detail's total on its own
+  Colours: Ready blue (units in your bags, its own column), Get amber, Buy red (blue / gold for Get / Buy tried
+  2026-12-13, Josh preferred these). The detail's total on its own
   line: "×" with the unit price right-aligned under the amount, then Cost, bold, a size larger, on a lighter band.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,

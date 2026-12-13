@@ -1411,7 +1411,10 @@ local function makeQueue(parent)
     r.icon:SetPoint("LEFT", 22, 0)
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-    r.name:SetPoint("RIGHT", r, "RIGHT", -118, 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -174, 0)
+    -- ready: the units needed that are in your bags already (blue; Josh, 2026-12-13)
+    r.ready = text(r, 13, "semi", C.blue, "CENTER")
+    r.ready:SetPoint("RIGHT", r, "RIGHT", -112, 0); r.ready:SetWidth(56)
     r.get = text(r, 13, "semi", C.amber, "CENTER") -- get: amber; buy: red (Josh kept these, 2026-12-13)
     r.get:SetPoint("RIGHT", r, "RIGHT", -56, 0); r.get:SetWidth(56)
     r.buy = text(r, 13, "semi", C.neg, "CENTER")
@@ -1432,6 +1435,7 @@ local function makeQueue(parent)
   v.gListHead:SetHeight(22)
   do
     local a = text(v.gListHead, 12, "medium", C.muted); a:SetPoint("LEFT", 8, 0); a:SetText("Reagent")
+    local rd = text(v.gListHead, 12, "medium", C.muted, "CENTER"); rd:SetPoint("RIGHT", -112, 0); rd:SetWidth(56); rd:SetText("Ready")
     local g = text(v.gListHead, 12, "medium", C.muted, "CENTER"); g:SetPoint("RIGHT", -56, 0); g:SetWidth(56); g:SetText("Get")
     local b = text(v.gListHead, 12, "medium", C.muted, "CENTER"); b:SetPoint("RIGHT", 0, 0); b:SetWidth(56); b:SetText("Buy")
     local ln = tex(v.gListHead, "BORDER", C.line)
@@ -1640,6 +1644,7 @@ local function makeQueue(parent)
         r.dot:SetColorTexture(dc[1], dc[2], dc[3])
         r.icon:SetItem(l.item)
         r.name:SetText((l.name or "?") .. (x.vendor and paint("  vendor", C.faint) or ""))
+        r.ready:SetText(x.bags > 0 and tostring(x.bags) or "")
         r.get:SetText(x.get > 0 and tostring(x.get) or "")
         r.buy:SetText(x.buy > 0 and tostring(x.buy) or "")
         r.item = l.item
@@ -1667,7 +1672,7 @@ local function makeQueue(parent)
         local now = q.res.book.price(l.item).reagent
         local out = {}
         out[#out + 1] = { "Need", tostring(l.need) }
-        out[#out + 1] = { "− In your bags", tostring(sel.bags) }
+        out[#out + 1] = { "− In your bags", tostring(sel.bags), color = sel.bags > 0 and C.blue or C.muted }
         out[#out + 1] = { "− Get", tostring(sel.get), color = sel.get > 0 and C.amber or C.muted }
         if sel.get > 0 then
           if sel.vendor then out[#out + 1] = { "Mail", tostring(sel.get), color = C.muted, small = true, indent = 12 }
