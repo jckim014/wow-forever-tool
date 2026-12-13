@@ -1955,6 +1955,17 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       o.openShown = d.open:IsShown()
       d.open.onClick(d.open)
       o.tabAfterOpen = BavvbScanDB.bsfTab
+      local qv = w.views.queue
+      qv.back.onClick(qv.back)
+      o.tabAfterBack = BavvbScanDB.bsfTab
+      -- right-click adds the product to Stock; the panel's button then shows held / target
+      BavvbScanDB.stockSeedVersion = 99
+      BavvbScanDB.stockTargets = {}
+      t.opts.onClick(first, "RightButton")
+      o.stockAdded = BavvbScanDB.stockTargets[first.product] and BavvbScanDB.stockTargets[first.product].n
+      state.sel = first.rid
+      BavvbScanBSFRefresh()
+      o.stockBtn = BAVVB_PLAIN(d.stock.label.text)
       BavvbScanDB.bsfTab = "crafts"
       BavvbScanBSFRefresh()
       -- switching the exit keeps it listed and its panel open, even under Profitable (it vanished, Josh 2026-12-13)
@@ -2045,6 +2056,9 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.strip).toMatch(/^\d+ recipes? · \d+ crafts?.*Profit \((market|inventory)\)/)
     expect(out.openShown).toBe(true)
     expect(out.tabAfterOpen).toBe('queue')
+    expect(out.tabAfterBack).toBe('crafts')
+    expect(out.stockAdded).toBe(5)
+    expect(out.stockBtn).toMatch(/^Stock \d+ \/ 5$/)
     expect(out.closedAgain).toBe(true)
     expect(out.keptAfterExit).toBe(true)
     expect(out.exitFiltered).toBe(true)

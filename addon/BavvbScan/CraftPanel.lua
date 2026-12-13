@@ -1853,6 +1853,7 @@ function BavvbScanCraftTimes() return timeLines() end
 function BavvbScanAskReturn(rid, name) askReturn(rid, name) end
 function BavvbScanAskTarget(id, k, name) askTarget(id, k, name) end -- the Stock tab's target dialog
 function BavvbScanAskMaterial() askMaterial() end -- the Stock tab's Add material dialog
+function BavvbScanAddToStock(id, k, name) addToStock(id, k, name) end -- a crafted good into Stock (its target asked when in)
 
 -- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID). A crafted
 -- reagent made by Craft next for a queued recipe (busy.sub) doesn't.

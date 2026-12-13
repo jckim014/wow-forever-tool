@@ -842,7 +842,7 @@ local function craftTip(x)
   t[#t + 1] = { "Held" .. (target and "  ·  target" or ""), held .. (target and (" / " .. target) or ""), dim = true }
   t[#t + 1] = { "Sold per day", perDay(x.ours), dim = true }
   if not x.known then t[#t + 1] = "This character doesn't know this recipe." end
-  t[#t + 1] = "Click for its reagents · right-click to open it in Blizzard's window"
+  t[#t + 1] = "Click for its reagents · right-click to add it to Stock"
   return t
 end
 
@@ -896,12 +896,16 @@ local function makeDetail(parent)
   d.icon:SetPoint("TOPLEFT", 14, -14)
   d.name = text(d, 15, "semi", C.text)
   d.name:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 10, -1)
-  d.name:SetPoint("RIGHT", d, "RIGHT", -38, 0)
+  d.name:SetPoint("RIGHT", d, "RIGHT", -130, 0)
   d.meta = text(d, 12, "regular", C.muted)
   d.meta:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -4)
   d.meta:SetPoint("RIGHT", d, "RIGHT", -14, 0)
   d.close = button(d, "×", "ghost", function() state.sel = nil; refresh() end, 26)
   d.close:SetPoint("TOPRIGHT", -8, -10)
+  -- Stock: add the product, or change its target (Josh, 2026-12-13: there was no way to add a crafted good)
+  d.stock = button(d, "Add to Stock", "ghost", nil)
+  d.stock:SetHeight(24)
+  d.stock:SetPoint("RIGHT", d.close, "LEFT", -4, 0)
   -- the three figures
   d.stats = {}
   local sw = math.floor((DETAIL_W - 28 - 16) / 3)
@@ -1012,6 +1016,17 @@ local function makeDetail(parent)
     local nc = qc or C.text
     self.name:SetTextColor(nc[1], nc[2], nc[3])
     local made = (fav.recipes[x.rid] or {}).made or 1
+    local target = x.product and M.craftedTarget(x.product)
+    if target then
+      self.stock:SetLabel("Stock " .. M.stockCount(x.product) .. " / " .. target)
+      self.stock.tip = { "Stock", "Held / target across both accounts. Click to change the target (0 removes it)." }
+      self.stock.onClick = function() if BavvbScanAskTarget then BavvbScanAskTarget(x.product, "c", x.name) end end
+    else
+      self.stock:SetLabel("Add to Stock")
+      self.stock.tip = { "Add to Stock", "Keep a few of these across both accounts (target 5); the Stock tab tops them up." }
+      self.stock.onClick = function() if BavvbScanAddToStock then BavvbScanAddToStock(x.product, "c", x.name) end end
+    end
+    if x.product then self.stock:Show() else self.stock:Hide() end
     local parts = { "Makes " .. M.qtyText(made) }
     if row.ahPrice then parts[#parts + 1] = "AH " .. money(row.ahPrice) .. " each" end
     parts[#parts + 1] = (x.ours and (perDay(x.ours) .. " sold/day")) or "no sales seen"
@@ -1193,8 +1208,8 @@ local function makeCrafts(parent)
     selected = function(x) return x.rid == state.sel end,
     onClick = function(x, mouse)
       if mouse == "RightButton" then
-        if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, x.rid) end
-        blizzBack()
+        -- add its product to Stock (Josh, 2026-12-13: opening Blizzard's window from here glitched the window)
+        if x.product and BavvbScanAddToStock then BavvbScanAddToStock(x.product, "c", x.name) end
       else
         state.sel = (state.sel ~= x.rid) and x.rid or nil -- a second click closes the panel
         state.note, state.addQty = nil, nil
@@ -1298,7 +1313,10 @@ local function makeQueue(parent)
     refresh()
   end)
   v.make:SetHeight(30)
-  v.make:SetPoint("LEFT", 14, 0)
+  v.back = button(v.foot, "Back to Crafts", "ghost", function() BavvbScanDB.bsfTab = "crafts"; refresh() end)
+  v.back:SetHeight(30)
+  v.back:SetPoint("LEFT", 14, 0)
+  v.make:SetPoint("LEFT", v.back, "RIGHT", 8, 0)
   v.make.tip = function() return { "Make Auctionator list", "Everything the queue still has to buy (Buy), each at most its max price and only as many as are listed under it; plus what Stock is short of when that's on in Settings." } end
   v.clear = button(v.foot, "Clear", "ghost", function()
     if not state.clearArmed then
@@ -1844,6 +1862,8 @@ local function makeStock(parent)
   v.cTitle, v.mTitle = title("CRAFTED GOODS"), title("MATERIALS")
   v.cHint = text(c, 12, "regular", C.faint); v.cHint:SetText("right-click a recipe in Crafts to add one")
   v.mHint = text(c, 12, "regular", C.faint); v.mHint:SetText("both accounts · what's short goes on the Auctionator list")
+  v.back = button(c, "Back to Crafts", "ghost", function() BavvbScanDB.bsfTab = "crafts"; refresh() end)
+  v.back:SetHeight(24)
   v.queueBtn = button(c, "Queue shortfall", "primary", function() state.snote = M.queueStock(); refresh() end)
   v.queueBtn:SetHeight(24)
   v.queueBtn.tip = { "Queue shortfall", "Queues the crafts that cover each crafted good's shortfall (what's already queued counts)." }
@@ -1920,6 +1940,7 @@ local function makeStock(parent)
     self.cTitle:ClearAllPoints(); self.cTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6)
     self.cHint:ClearAllPoints(); self.cHint:SetPoint("LEFT", self.cTitle, "RIGHT", 10, 0)
     self.queueBtn:ClearAllPoints(); self.queueBtn:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
+    self.back:ClearAllPoints(); self.back:SetPoint("RIGHT", self.queueBtn, "LEFT", -8, 0)
     y = y - 32
     self.cHead:ClearAllPoints(); self.cHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.cHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
     y = y - 26
