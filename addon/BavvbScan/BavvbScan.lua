@@ -397,7 +397,13 @@ SlashCmdList.BAVVBSCANFAV = function(msg)
   elseif m == "sync" then
     if BavvbScanSyncStatus then BavvbScanSyncStatus() end
   elseif m == "new" or m == "old" then
-    if BavvbScanBSFToggle then BavvbScanBSFToggle(m) end -- the new window (Window.lua) / back to the old one
+    -- the new window (Window.lua) / back to the old one; a load or open error is said in chat (WoW hides Lua errors)
+    if not BavvbScanBSFToggle then
+      print("|cffffd100BavvbScan|r: |cffff5050the new window (Window.lua) didn't load.|r Type /console scriptErrors 1, then /reload, to see the error.")
+    else
+      local ok, err = pcall(BavvbScanBSFToggle, m)
+      if not ok then print("|cffffd100BavvbScan|r: |cffff5050new window error: " .. tostring(err) .. "|r") end
+    end
   elseif m == "mismatches" or m == "mismatches demo" then
     if BavvbScanRecipeMismatchList then BavvbScanRecipeMismatchList(m:match("demo")) end
   elseif BavvbScanFavToggle then BavvbScanFavToggle() end

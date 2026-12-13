@@ -708,6 +708,7 @@ end
 local function makeWindow()
   if win then return win end
   local f = CreateFrame("Frame", "BavvbScanBSFWindow", UIParent)
+  f:Hide() -- a new frame starts shown in the game: hidden until asked for (2.30 fix: /bsf new hid it again at once)
   local d = db()
   f:SetSize(d.w or W, d.h or H)
   if d.x and d.y then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", d.x, d.y) else f:SetPoint("CENTER") end
@@ -867,8 +868,7 @@ function BavvbScanBSFToggle(arg)
   end
   BavvbScanDB.bsfNew = true
   local f = makeWindow()
-  if f:IsShown() then f:Hide() return end
-  f:Show()
+  f:Show() -- /bsf new always opens it (× or Escape closes it)
   if hostOpen() and hideBlizz() then blizzAway() end
   refresh()
 end
