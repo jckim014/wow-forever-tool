@@ -399,6 +399,7 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
 // ---------- the crafting window (CraftPanel.lua + MailStock.lua) with stand-ins for WoW's frame API ----------
 const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf8')
 const MODEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/Model.lua'), 'utf8') // loads before CraftPanel.lua (the .toc)
+const WINDOW = readFileSync(resolve(ROOT, 'addon/BavvbScan/Window.lua'), 'utf8') // the new window (UI overhaul), after CraftPanel.lua
 const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
 const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
 const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
@@ -1864,6 +1865,73 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.where).toEqual(expect.arrayContaining(['Use from stock=2', 'In your bags=1', "This character's bank and mailbox=1",
       'Other characters (this account)=3', 'Other account=1']))
     expect(out.where.some((l: string) => /^2 held but paid more/.test(l))).toBe(true)
+  })
+})
+
+describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  it('money: whole gold from 100g, gold + silver, silver + copper; sign; a dash for none', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, MAIL, MODEL, PANEL, WINDOW], `
+      local m, p = BavvbScanBSF.money, BavvbScanBSF.profit
+      return { BAVVB_PLAIN(m(12345678)), BAVVB_PLAIN(m(414500)), BAVVB_PLAIN(m(3412)), BAVVB_PLAIN(m(12)), BAVVB_PLAIN(m(nil)),
+        BAVVB_PLAIN(p(69927)), BAVVB_PLAIN(p(-4521)), BAVVB_PLAIN(m(12345678901)) }`)
+    expect(out).toEqual(['1,235g', '41g 45s', '34s 12c', '12c', '—', '+6g 99s', '−45s 21c', '1,234,568g'])
+  })
+  it('/bsf new opens it on Crafts; a profession opening shows it (not the old window); rows = the model; sort, star, filter; /bsf old', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
+      local o = {}
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanBSFToggle("new")
+      local w = BavvbScanBSF.window()
+      o.shown = w:IsShown()
+      o.newFlag = BavvbScanDB.bsfNew
+      -- a profession opens: the new window, not the old one
+      w:Hide()
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      o.oldShown = BavvbScanFavPanel ~= nil and BavvbScanFavPanel:IsShown() or false
+      o.newShown = w:IsShown()
+      local t = w.views.crafts.table
+      local function rowsText()
+        local r = {}
+        for _, row in ipairs(t.rows) do
+          if row.item then
+            local cells = {}
+            for c = 2, #row.cells do cells[#cells + 1] = BAVVB_PLAIN(row.cells[c].text) end
+            r[#r + 1] = table.concat(cells, " | ")
+          end
+        end
+        return r
+      end
+      o.rows = rowsText()
+      o.items = {}
+      for _, x in ipairs(t.items) do o.items[#o.items + 1] = { name = x.name, profit = x.profit, cost = x.cost, revenue = x.revenue } end
+      -- sort by name, then star the last one: starred first
+      t.headCells[2].scripts.OnClick(t.headCells[2])
+      o.byName = {}
+      for _, x in ipairs(t.items) do o.byName[#o.byName + 1] = x.name end
+      t.opts.onStar(t.items[#t.items])
+      o.starredFirst = t.items[1].name
+      o.tab = w.views.crafts:IsShown()
+      o.queueHidden = not w.views.queue:IsShown()
+      BavvbScanBSFToggle("old")
+      o.after = { flag = tostring(BavvbScanDB.bsfNew), shown = w:IsShown() }
+      return o`)
+    expect(out.shown).toBe(true)
+    expect(out.newFlag).toBe(true)
+    expect(out.oldShown).toBe(false)
+    expect(out.newShown).toBe(true)
+    expect(out.rows.length).toBeGreaterThan(0)
+    expect(out.rows.length).toBe(out.items.length)
+    // each row's profit = Sells for - Cost (the model's figures)
+    for (const x of out.items) if (x.profit != null && x.cost != null && x.revenue != null) expect(Math.abs(x.revenue - x.cost - x.profit)).toBeLessThan(1)
+    expect([...out.byName]).toEqual([...out.byName].sort((a: string, b: string) => a.localeCompare(b))) // a first click on Recipe: A to Z
+    expect(out.starredFirst).toBe(out.byName[out.byName.length - 1])
+    expect(out.tab).toBe(true)
+    expect(out.queueHidden).toBe(true)
+    expect(out.after).toEqual({ flag: 'nil', shown: false })
   })
 })
 

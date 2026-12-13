@@ -1,0 +1,908 @@
+-- BSF, the new crafting window (UI overhaul, Josh 2026-12-12: "the visibility and usability are a complete mess";
+-- the core flow stays). Design agreed on the mock-up (data/private/ui-mock): one window of its own, movable and
+-- resizable, that takes over from Blizzard's profession window (kept open off screen: crafting goes through Blizzard's
+-- own calls, which need the profession open; "Blizzard window" brings it back); tabs Crafts · Queue · Stock; every
+-- setting behind the gear; one clean, flat style with the bundled Inter font.
+-- Step 2 (2.30): the frame, the building blocks (buttons, toggles, boxes, a sortable scrolling table, money format,
+-- tooltips), the settings panel, and the Crafts list (no detail panel yet). Queue and Stock come in steps 4 and 5.
+-- /bsf new opens it and makes it the window for professions (the old one stops docking); /bsf old goes back.
+-- Calculations come from Model.lua (BavvbScanModel), shared with the old window. Saved: BavvbScanDB.bsfNew,
+-- bsfWin = { x, y, w, h }, bsfTab, bsfProf, bsfHideBlizz (false = keep Blizzard's window on screen); the Crafts sort,
+-- filters and stars are the old window's (craftSort, craftFilter, stars).
+
+local M = BavvbScanModel
+local Core = BavvbScanFavCore
+
+-- ---------- style ----------
+
+local DIR = "Interface\\AddOns\\BavvbScan\\fonts\\"
+local FONT = { regular = DIR .. "Inter-Regular.ttf", medium = DIR .. "Inter-Medium.ttf", semi = DIR .. "Inter-SemiBold.ttf" }
+local C = {
+  win = { 0.082, 0.094, 0.114 }, panel = { 0.106, 0.122, 0.149 }, raise = { 0.133, 0.153, 0.192 },
+  line = { 0.165, 0.184, 0.224 }, line2 = { 0.208, 0.231, 0.278 }, rowline = { 0.118, 0.133, 0.165 },
+  text = { 0.914, 0.898, 0.855 }, muted = { 0.553, 0.573, 0.612 }, faint = { 0.365, 0.384, 0.424 },
+  gold = { 0.886, 0.710, 0.290 }, golddim = { 0.659, 0.522, 0.184 }, ink = { 0.106, 0.086, 0.031 },
+  pos = { 0.373, 0.820, 0.478 }, neg = { 0.941, 0.439, 0.439 }, amber = { 0.910, 0.639, 0.239 }, blue = { 0.435, 0.659, 1 },
+  hover = { 0.102, 0.118, 0.145 }, sel = { 0.122, 0.141, 0.188 },
+  silver = { 0.78, 0.78, 0.81 }, copper = { 0.93, 0.65, 0.37 },
+}
+local function hex(c) return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
+local function paint(s, c) return "|cff" .. hex(c) .. s .. "|r" end
+
+local function withCommas(n)
+  local s = tostring(n)
+  local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+  return (out:gsub("^,", ""))
+end
+
+-- Money, plain and easy to scan (Josh, 2026-12-12: numbers clear and distinct): "1,234g" from 100g, "41g 45s",
+-- "34s 12c", "12c"; the unit letters in coin colours; "—" for none. sign = "+" on gains.
+local function money(c, sign)
+  if c == nil then return paint("—", C.faint) end
+  local neg = c < 0
+  c = math.floor(math.abs(c) + 0.5)
+  local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+  local t
+  if g >= 100 then t = withCommas(math.floor(c / 10000 + 0.5)) .. paint("g", C.gold)
+  elseif g >= 1 then t = g .. paint("g", C.gold) .. " " .. string.format("%02d", s) .. paint("s", C.silver)
+  elseif s >= 1 then t = s .. paint("s", C.silver) .. " " .. string.format("%02d", k) .. paint("c", C.copper)
+  else t = k .. paint("c", C.copper) end
+  return (neg and "−" or (sign and "+" or "")) .. t
+end
+local function profit(c)
+  if c == nil then return paint("—", C.faint) end
+  return paint(c >= 0 and "+" or "−", c >= 0 and C.pos or C.neg) .. money(math.abs(c))
+end
+local function pct(p)
+  if p == nil then return "" end
+  local n = math.floor(math.abs(p) * 100 + 0.5)
+  return (p >= 0 and "+" or "−") .. n .. "%"
+end
+local function perDay(v)
+  if v == nil then return paint("—", C.faint) end
+  if v < 10 then return string.format("%.1f", v) end
+  return tostring(math.floor(v + 0.5))
+end
+
+-- ---------- building blocks ----------
+
+local function tex(parent, layer, c, a)
+  local t = parent:CreateTexture(nil, layer or "BACKGROUND")
+  t:SetColorTexture(c[1], c[2], c[3], a or 1)
+  return t
+end
+-- 1-pixel edges around a frame
+local function border(f, c, a)
+  f.edges = f.edges or {}
+  local sides = { { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }
+  for i, s in ipairs(sides) do
+    local e = f.edges[i] or tex(f, "BORDER", c, a)
+    e:SetColorTexture(c[1], c[2], c[3], a or 1)
+    e:ClearAllPoints()
+    e:SetPoint(s[1]); e:SetPoint(s[2])
+    if s[3] then e:SetHeight(1) else e:SetWidth(1) end
+    f.edges[i] = e
+  end
+end
+local function setEdges(f, c, a) for _, e in ipairs(f.edges or {}) do e:SetColorTexture(c[1], c[2], c[3], a or 1) end end
+
+-- a font string in Inter (falls back to the game's font if the file can't be loaded)
+local function text(parent, size, weight, c, justify)
+  local f = parent:CreateFontString(nil, "OVERLAY")
+  local ok = f:SetFont(FONT[weight or "regular"], size or 13, "")
+  if ok == false then f:SetFont(STANDARD_TEXT_FONT, size or 13, "") end
+  c = c or C.text
+  f:SetTextColor(c[1], c[2], c[3])
+  f:SetJustifyH(justify or "LEFT")
+  if f.SetWordWrap then f:SetWordWrap(false) end
+  return f
+end
+
+-- tooltips: lines = { "title", "line", { "left", "right" }, ... } (the game's tooltip, so item tooltips look the same)
+local function showTip(owner, lines)
+  if not lines then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  for i, l in ipairs(lines) do
+    if i == 1 then GameTooltip:SetText(type(l) == "table" and l[1] or l, 1, 1, 1)
+    elseif type(l) == "table" then GameTooltip:AddDoubleLine(l[1], l[2], 0.8, 0.8, 0.8, 1, 1, 1)
+    else GameTooltip:AddLine(l, 0.75, 0.75, 0.75, true) end
+  end
+  GameTooltip:Show()
+end
+local function hideTip() GameTooltip:Hide() end
+local function tipOn(f, lines)
+  f:SetScript("OnEnter", function(self) showTip(self, type(lines) == "function" and lines() or lines) end)
+  f:SetScript("OnLeave", hideTip)
+end
+
+-- style = "primary" (gold), "ghost" (no fill) or nil
+local function button(parent, label, style, onClick, w)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetHeight(26)
+  b.style = style
+  b.bg = tex(b, "BACKGROUND", style == "primary" and C.gold or C.raise)
+  b.bg:SetAllPoints()
+  if style == "ghost" then b.bg:SetAlpha(0) end
+  border(b, style == "primary" and C.gold or C.line2)
+  b.label = text(b, 12.5, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER")
+  b.label:SetPoint("CENTER")
+  b.fixed = w
+  function b.SetLabel(self, t)
+    self.label:SetText(t)
+    if self.fixed then self:SetWidth(self.fixed) else self:SetWidth((self.label:GetStringWidth() or 60) + 24) end
+  end
+  b:SetLabel(label)
+  b:SetScript("OnEnter", function(self)
+    if self.style == "primary" then self.bg:SetColorTexture(0.925, 0.765, 0.365) else self.bg:SetAlpha(1); self.bg:SetColorTexture(0.165, 0.188, 0.235) end
+    if self.tip then showTip(self, type(self.tip) == "function" and self.tip() or self.tip) end
+  end)
+  b:SetScript("OnLeave", function(self)
+    if self.style == "primary" then self.bg:SetColorTexture(C.gold[1], C.gold[2], C.gold[3])
+    else self.bg:SetColorTexture(C.raise[1], C.raise[2], C.raise[3]); if self.style == "ghost" then self.bg:SetAlpha(0) end end
+    hideTip()
+  end)
+  b:SetScript("OnClick", function(self, mouse) if self.onClick then self.onClick(self, mouse) end end)
+  b.onClick = onClick
+  return b
+end
+
+-- an on/off switch; get() / set(on)
+local function toggle(parent, get, set)
+  local t = CreateFrame("Button", nil, parent)
+  t:SetSize(34, 18)
+  t.track = tex(t, "BACKGROUND", C.line2)
+  t.track:SetAllPoints()
+  t.knob = tex(t, "ARTWORK", { 0.81, 0.83, 0.85 })
+  t.knob:SetSize(14, 14)
+  function t.Update(self)
+    local on = get()
+    self.track:SetColorTexture((on and C.golddim or C.line2)[1], (on and C.golddim or C.line2)[2], (on and C.golddim or C.line2)[3])
+    self.knob:ClearAllPoints()
+    self.knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
+  end
+  t:SetScript("OnClick", function(self) set(not get()); self:Update() end)
+  t:Update()
+  return t
+end
+
+-- two or more choices side by side; get() -> key, set(key)
+local function segmented(parent, choices, get, set)
+  local s = CreateFrame("Frame", nil, parent)
+  s:SetHeight(24)
+  border(s, C.line2)
+  s.parts = {}
+  local x = 1
+  for i, ch in ipairs(choices) do
+    local b = CreateFrame("Button", nil, s)
+    b.bg = tex(b, "BACKGROUND", C.raise)
+    b.bg:SetAllPoints()
+    b.label = text(b, 12, "medium", C.muted, "CENTER")
+    b.label:SetPoint("CENTER")
+    b.label:SetText(ch[2])
+    local w = (b.label:GetStringWidth() or 40) + 20
+    b:SetSize(w, 22)
+    b:SetPoint("TOPLEFT", x, -1)
+    x = x + w
+    b:SetScript("OnClick", function() set(ch[1]); s:Update() end)
+    s.parts[i] = { b = b, key = ch[1] }
+  end
+  s:SetWidth(x + 1)
+  function s.Update(self)
+    for _, p in ipairs(self.parts) do
+      local on = get() == p.key
+      p.b.bg:SetAlpha(on and 1 or 0)
+      local c = on and C.text or C.muted
+      p.b.label:SetTextColor(c[1], c[2], c[3])
+    end
+  end
+  s:Update()
+  return s
+end
+
+-- a text box; get() -> text, set(text) on Enter or when it loses focus
+local function box(parent, w, get, set, numeric)
+  local e = CreateFrame("EditBox", nil, parent)
+  e:SetSize(w, 24)
+  e:SetAutoFocus(false)
+  local ok = e:SetFont(FONT.regular, 12.5, "")
+  if ok == false then e:SetFont(STANDARD_TEXT_FONT, 12.5, "") end
+  e:SetTextColor(C.text[1], C.text[2], C.text[3])
+  e:SetTextInsets(8, 8, 0, 0)
+  if numeric then e:SetJustifyH("RIGHT") end
+  e.bg = tex(e, "BACKGROUND", C.panel)
+  e.bg:SetAllPoints()
+  border(e, C.line2)
+  local function commit(self)
+    if self.cancel then self.cancel = nil; self:SetText(get() or ""); return end
+    set(self:GetText())
+    self:SetText(get() or "")
+  end
+  e:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  e:SetScript("OnEscapePressed", function(self) self.cancel = true; self:ClearFocus() end)
+  e:SetScript("OnEditFocusLost", commit)
+  e:SetScript("OnEditFocusGained", function(self) setEdges(self, C.golddim) end)
+  e:HookScript("OnEditFocusLost", function(self) setEdges(self, C.line2) end)
+  function e.Update(self) if not self:HasFocus() then self:SetText(get() or "") end end
+  e:Update()
+  return e
+end
+
+-- A sortable, scrolling table. cols = { { key, label, w (nil = takes the rest), align ("LEFT"/"RIGHT"), tip } };
+-- opts: rowH, id(item), cell(item, key) -> text, sub(item) -> text under the first flex column, onClick(item, mouse),
+-- tip(item) -> lines, item(item) -> item ID for the game's tooltip, sortKey() -> key, desc(), onSort(key),
+-- star(item) / onStar(item) for a star column (key "star"), selected(item).
+local function makeTable(parent, cols, opts)
+  local t = CreateFrame("Frame", nil, parent)
+  t.cols, t.opts, t.items, t.rows, t.offset = cols, opts, {}, {}, 0
+  t.rowH = opts.rowH or 30
+  t.head = CreateFrame("Frame", nil, t)
+  t.head:SetPoint("TOPLEFT"); t.head:SetPoint("TOPRIGHT")
+  t.head:SetHeight(26)
+  local hl = tex(t.head, "BORDER", C.line)
+  hl:SetPoint("BOTTOMLEFT"); hl:SetPoint("BOTTOMRIGHT"); hl:SetHeight(1)
+  t.headCells = {}
+  for i, col in ipairs(cols) do
+    local h = CreateFrame("Button", nil, t.head)
+    h.label = text(h, 11.5, "medium", C.muted, col.align or "LEFT")
+    h.label:SetPoint("LEFT", 8, 0); h.label:SetPoint("RIGHT", -8, 0)
+    h:SetScript("OnClick", function() if opts.onSort and col.label ~= "" then opts.onSort(col.key) end end)
+    if col.tip then tipOn(h, col.tip) end
+    t.headCells[i] = h
+  end
+  t.body = CreateFrame("Frame", nil, t)
+  t.body:SetPoint("TOPLEFT", t.head, "BOTTOMLEFT")
+  t.body:SetPoint("BOTTOMRIGHT", -8, 0)
+  if t.body.SetClipsChildren then t.body:SetClipsChildren(true) end
+  t.body:EnableMouseWheel(true)
+  t.body:SetScript("OnMouseWheel", function(_, d) t:Scroll(-d * 3) end)
+  -- a slim scrollbar
+  t.bar = tex(t, "ARTWORK", C.line2)
+  t.bar:SetWidth(4)
+  t.empty = text(t.body, 12.5, "regular", C.faint, "CENTER")
+  t.empty:SetPoint("TOP", 0, -40)
+
+  -- column x positions: fixed widths from the right, the flex column takes the rest
+  function t.Positions(self)
+    local width = (self.body:GetWidth() or 600)
+    local fixed = 0
+    for _, col in ipairs(self.cols) do fixed = fixed + (col.w or 0) end
+    local flex = math.max(80, width - fixed)
+    local x, out = 0, {}
+    for i, col in ipairs(self.cols) do
+      local w = col.w or flex
+      out[i] = { x = x, w = w }
+      x = x + w
+    end
+    return out
+  end
+
+  local function makeRow(i)
+    local r = CreateFrame("Button", nil, t.body)
+    r:SetHeight(t.rowH)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * t.rowH)
+    r:SetPoint("TOPRIGHT", 0, -(i - 1) * t.rowH)
+    if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    r.bg = tex(r, "BACKGROUND", C.hover)
+    r.bg:SetAllPoints(); r.bg:SetAlpha(0)
+    r.mark = tex(r, "ARTWORK", C.gold)
+    r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2); r.mark:Hide()
+    local ln = tex(r, "BORDER", C.rowline)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    r.cells = {}
+    for c, col in ipairs(t.cols) do
+      if col.key == "star" then
+        local s = CreateFrame("Button", nil, r)
+        s.label = text(s, 13, "regular", C.faint, "CENTER")
+        s.label:SetPoint("CENTER")
+        s.label:SetText("★")
+        s:SetScript("OnClick", function() if r.item and opts.onStar then opts.onStar(r.item) end end)
+        r.cells[c] = s
+      else
+        local f = text(r, 12.5, "regular", C.text, col.align or "LEFT")
+        r.cells[c] = f
+        if not col.w and not r.sub then
+          r.sub = text(r, 11, "regular", C.muted, "LEFT")
+          r.flex = c
+        end
+      end
+    end
+    r:SetScript("OnEnter", function(self)
+      if self.item == nil then return end
+      self.bg:SetAlpha(1)
+      local id = opts.item and opts.item(self.item)
+      if id and BavvbScanDB.itemTips then
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id)
+        GameTooltip:Show()
+      elseif opts.tip then showTip(self, opts.tip(self.item)) end
+    end)
+    r:SetScript("OnLeave", function(self) self.bg:SetAlpha(self.isSel and 1 or 0); hideTip() end)
+    r:SetScript("OnClick", function(self, mouse) if self.item ~= nil and opts.onClick then opts.onClick(self.item, mouse) end end)
+    return r
+  end
+
+  function t.Layout(self)
+    local pos = self:Positions()
+    for i, h in ipairs(self.headCells) do
+      h:ClearAllPoints()
+      h:SetPoint("TOPLEFT", self.head, "TOPLEFT", pos[i].x, 0)
+      h:SetSize(pos[i].w, 26)
+    end
+    local visible = math.max(1, math.floor((self.body:GetHeight() or 400) / self.rowH) + 1)
+    for i = #self.rows + 1, visible do self.rows[i] = makeRow(i) end
+    for _, r in ipairs(self.rows) do
+      for c, cell in ipairs(r.cells) do
+        cell:ClearAllPoints()
+        if self.cols[c].key == "star" then
+          cell:SetPoint("LEFT", r, "LEFT", pos[c].x, 0); cell:SetSize(pos[c].w, self.rowH)
+        elseif r.sub and c == r.flex then
+          cell:SetPoint("TOPLEFT", r, "TOPLEFT", pos[c].x + 8, -5); cell:SetWidth(pos[c].w - 16)
+          r.sub:ClearAllPoints()
+          r.sub:SetPoint("TOPLEFT", cell, "BOTTOMLEFT", 0, -2); r.sub:SetWidth(pos[c].w - 16)
+        else
+          cell:SetPoint("LEFT", r, "LEFT", pos[c].x + 8, 0); cell:SetWidth(pos[c].w - 16)
+        end
+      end
+    end
+    self.visible = math.floor((self.body:GetHeight() or 400) / self.rowH)
+    self:Draw()
+  end
+
+  function t.Scroll(self, d)
+    local max = math.max(0, #self.items - (self.visible or 1))
+    self.offset = math.max(0, math.min(max, self.offset + d))
+    self:Draw()
+  end
+
+  function t.SetItems(self, items, emptyText)
+    if #self.rows == 0 then self:Layout() end
+    self.items = items or {}
+    self.emptyText = emptyText
+    local max = math.max(0, #self.items - (self.visible or 1))
+    if self.offset > max then self.offset = max end
+    self:Draw()
+  end
+
+  function t.Draw(self)
+    local key, desc = opts.sortKey and opts.sortKey(), opts.desc and opts.desc()
+    for i, h in ipairs(self.headCells) do
+      local col = self.cols[i]
+      local on = key == col.key
+      h.label:SetText(col.label .. (on and (desc and " ↓" or " ↑") or ""))
+      local c = on and C.gold or C.muted
+      h.label:SetTextColor(c[1], c[2], c[3])
+    end
+    for i, r in ipairs(self.rows) do
+      local item = self.items[self.offset + i]
+      r.item = item
+      if item == nil then r:Hide() else
+        r:Show()
+        local sel = opts.selected and opts.selected(item)
+        r.isSel = sel
+        r.bg:SetColorTexture((sel and C.sel or C.hover)[1], (sel and C.sel or C.hover)[2], (sel and C.sel or C.hover)[3])
+        r.bg:SetAlpha(sel and 1 or 0)
+        if sel then r.mark:Show() else r.mark:Hide() end
+        for c, cell in ipairs(r.cells) do
+          local col = self.cols[c]
+          if col.key == "star" then
+            local on = opts.star and opts.star(item)
+            local sc = on and C.gold or C.faint
+            cell.label:SetTextColor(sc[1], sc[2], sc[3])
+          else cell:SetText(opts.cell(item, col.key) or "") end
+        end
+        if r.sub then
+          local s = opts.sub and opts.sub(item) or ""
+          r.sub:SetText(s)
+          local cell = r.cells[r.flex]
+          cell:ClearAllPoints()
+          if s == "" then cell:SetPoint("LEFT", r, "LEFT", (self:Positions()[r.flex].x) + 8, 0)
+          else cell:SetPoint("TOPLEFT", r, "TOPLEFT", (self:Positions()[r.flex].x) + 8, -5) end
+        end
+      end
+    end
+    self.empty:SetText(#self.items == 0 and (self.emptyText or "") or "")
+    -- scrollbar
+    local total, vis = #self.items, self.visible or 1
+    if total > vis then
+      local h = self.body:GetHeight() or 400
+      local bh = math.max(24, h * vis / total)
+      local y = (h - bh) * self.offset / math.max(1, total - vis)
+      self.bar:ClearAllPoints()
+      self.bar:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", 6, -y)
+      self.bar:SetHeight(bh)
+      self.bar:Show()
+    else self.bar:Hide() end
+  end
+
+  t:SetScript("OnSizeChanged", function(self) self:Layout() end)
+  return t
+end
+
+-- ---------- the window ----------
+
+local W, H = 860, 640
+local win -- the frame
+local state = { sel = nil, search = "" }
+local hostPoints, hostClamped -- Blizzard's profession window's own anchors while it is moved off screen
+
+local function db()
+  BavvbScanDB.bsfWin = BavvbScanDB.bsfWin or {}
+  return BavvbScanDB.bsfWin
+end
+local function hideBlizz() return BavvbScanDB.bsfHideBlizz ~= false end
+local function host() return ProfessionsFrame or TradeSkillFrame end
+local function hostOpen() local h = host() return h and h:IsShown() end
+
+-- Blizzard's window just off the left edge of the screen (still open, nothing to click), or back where the game put it
+local function blizzAway()
+  local h = host()
+  if not (h and h:IsShown()) or hostPoints then return end
+  pcall(function()
+    hostPoints = {}
+    for i = 1, (h:GetNumPoints() or 0) do hostPoints[i] = { h:GetPoint(i) } end
+    hostClamped = h.IsClampedToScreen and h:IsClampedToScreen() or false
+    if h.SetClampedToScreen then h:SetClampedToScreen(false) end
+    h:ClearAllPoints()
+    h:SetPoint("TOPRIGHT", UIParent, "TOPLEFT", -100, 0)
+  end)
+end
+local function blizzBack()
+  local h = host()
+  if not (h and hostPoints) then hostPoints = nil; return end
+  pcall(function()
+    h:ClearAllPoints()
+    for _, pt in ipairs(hostPoints) do h:SetPoint((unpack or table.unpack)(pt)) end
+    if h.SetClampedToScreen then h:SetClampedToScreen(hostClamped) end
+  end)
+  hostPoints = nil
+end
+-- the game's panel layout may put it back on screen: away again while BSF has it
+if hooksecurefunc and UpdateUIPanelPositions then
+  hooksecurefunc("UpdateUIPanelPositions", function()
+    if hostPoints and hostOpen() and win and win:IsShown() then hostPoints = nil; blizzAway() end
+  end)
+end
+
+-- the profession shown: the open one, else the one picked, else the first this character knows
+local function professions(fav)
+  local list, seen = {}, {}
+  local k = BavvbScanDB.known and BavvbScanDB.known[M.guid()] or {}
+  for p in pairs(k) do if not seen[p] then seen[p] = true; list[#list + 1] = p end end
+  if #list == 0 then for _, r in pairs(fav.recipes) do if not seen[r.profession] then seen[r.profession] = true; list[#list + 1] = r.profession end end end
+  table.sort(list)
+  return list
+end
+local function shownProfession(fav)
+  if hostOpen() then local p = M.professionName(); if p then return p end end
+  local list = professions(fav)
+  for _, p in ipairs(list) do if p == BavvbScanDB.bsfProf then return p end end
+  return list[1]
+end
+
+local function tab() return BavvbScanDB.bsfTab or "crafts" end
+
+local refresh -- defined below
+
+-- the item quality colour of a product (the game's cache, else none)
+local function qualityColor(id)
+  local q
+  if C_Item and C_Item.GetItemQualityByID then local ok, v = pcall(C_Item.GetItemQualityByID, id); if ok then q = v end end
+  if q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q] and q >= 2 then
+    local c = ITEM_QUALITY_COLORS[q]
+    return { c.r, c.g, c.b }
+  end
+  return nil
+end
+
+-- the Crafts table's cells
+local CRAFT_COLS = {
+  { key = "star", label = "", w = 26 },
+  { key = "name", label = "Recipe" },
+  { key = "cost", label = "Cost", w = 96, align = "RIGHT", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
+  { key = "revenue", label = "Sells for", w = 88, align = "RIGHT", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
+  { key = "profit", label = "Profit", w = 90, align = "RIGHT", tip = { "Profit", "Sells for minus Cost, per craft." } },
+  { key = "ret", label = "Return", w = 64, align = "RIGHT", tip = { "Return", "Profit as a % of Cost." } },
+  { key = "ours", label = "Sold/day", w = 72, align = "RIGHT", tip = { "Sold/day", "Units of the product sold per day on this faction (our estimate from the hourly data, 7 days)." } },
+}
+
+-- cost now vs its 7-day average, worked out for rows on screen only (FavCore.costHistory is slow for whole lists)
+local function weekTag(x)
+  local fav = BavvbScanFavorites
+  local h = x.row.cheapest and fav and M.prices(fav).history(x.rid)
+  if not (h and h.avg and h.avg > 0) then return "" end
+  local p = x.row.cheapest / h.avg - 1
+  if math.floor(math.abs(p) * 100 + 0.5) == 0 then return "" end
+  return "  " .. paint(pct(p), p < 0 and C.pos or C.neg)
+end
+
+local function craftCell(x, key)
+  if key == "name" then
+    local qc = x.product and qualityColor(x.product)
+    return qc and paint(x.name, qc) or x.name
+  elseif key == "cost" then return money(x.cost) .. weekTag(x)
+  elseif key == "revenue" then return money(x.revenue)
+  elseif key == "profit" then return profit(x.profit)
+  elseif key == "ret" then return paint(pct(x.ret), C.muted)
+  elseif key == "ours" then return paint(perDay(x.ours), C.muted) end
+  return ""
+end
+local function craftSub(x)
+  local parts = {}
+  local held = x.product and M.stockCount(x.product) or 0
+  local target = x.product and M.craftedTarget(x.product)
+  if target then parts[#parts + 1] = held .. " held · target " .. target
+  elseif held > 0 then parts[#parts + 1] = held .. " held" end
+  if x.queued then parts[#parts + 1] = paint(x.queued .. " queued", C.gold) end
+  if not x.known and x.star then parts[#parts + 1] = "not known here" end
+  return table.concat(parts, paint("  ·  ", C.faint))
+end
+local function craftTip(x)
+  local t = { x.name }
+  t[#t + 1] = { "Cost", money(x.cost) }
+  if x.choice and x.choice.saved > 0.5 then t[#t + 1] = { "Cost at today's prices", money(x.row.cheapest) } end
+  t[#t + 1] = { "Sells for" .. (x.used and ("  (" .. x.used.name .. ")") or ""), money(x.revenue) }
+  t[#t + 1] = { "Profit", profit(x.profit) }
+  t[#t + 1] = "Click: select (the detail panel comes in the next step). Right-click: open it in Blizzard's window."
+  return t
+end
+
+local function makeCrafts(parent)
+  local v = CreateFrame("Frame", nil, parent)
+  v:SetAllPoints()
+  local _, filter = M.settings()
+  v.search = box(v, 220, function() return state.search end, function(s) state.search = (s or ""):lower(); refresh() end)
+  v.search:SetPoint("TOPLEFT", 14, -10)
+  v.search:SetScript("OnTextChanged", function(self, user) if user then state.search = (self:GetText() or ""):lower(); refresh() end end)
+  v.hint = text(v.search, 12.5, "regular", C.faint)
+  v.hint:SetPoint("LEFT", 8, 0)
+  v.hint:SetText("Search recipes")
+  v.search:HookScript("OnEditFocusGained", function() v.hint:Hide() end)
+  v.search:HookScript("OnEditFocusLost", function(self) if (self:GetText() or "") == "" then v.hint:Show() end end)
+  local function chip(label, get, set, tip)
+    local b = button(v, label, nil, function() set(not get()); refresh() end)
+    b:SetHeight(24)
+    b.tip = tip
+    b.Update = function(self)
+      local on = get()
+      setEdges(self, on and C.golddim or C.line2)
+      local c = on and C.text or C.muted
+      self.label:SetTextColor(c[1], c[2], c[3])
+    end
+    return b
+  end
+  v.fProfit = chip("Profitable", function() return filter.profitable end, function(on) filter.profitable = on end,
+    { "Profitable", "Only recipes that make a profit (starred ones always show)." })
+  v.fKnown = chip("Known", function() return not filter.unknown end, function(on) filter.unknown = not on end,
+    { "Known", "Only recipes this character knows (open the profession once to read them)." })
+  v.fStar = chip("★ Starred", function() return state.starOnly end, function(on) state.starOnly = on end, { "Starred", "Only your starred recipes." })
+  v.fProfit:SetPoint("LEFT", v.search, "RIGHT", 10, 0)
+  v.fKnown:SetPoint("LEFT", v.fProfit, "RIGHT", 6, 0)
+  v.fStar:SetPoint("LEFT", v.fKnown, "RIGHT", 6, 0)
+  v.count = text(v, 12, "regular", C.muted, "RIGHT")
+  v.count:SetPoint("RIGHT", v, "TOPRIGHT", -14, -22)
+  local sort = M.settings()
+  v.table = makeTable(v, CRAFT_COLS, {
+    rowH = 34,
+    cell = craftCell, sub = craftSub, tip = craftTip,
+    item = function(x) return x.product end,
+    sortKey = function() return (M.settings()).key end,
+    desc = function() return (M.settings()).desc end,
+    onSort = function(key)
+      local s = M.settings()
+      if s.key == key then s.desc = not s.desc else s.key = key; s.desc = key ~= "name" end
+      v.table.offset = 0
+      refresh()
+    end,
+    star = function(x) return x.star end,
+    onStar = function(x) local _, _, stars = M.settings(); stars[x.rid] = not stars[x.rid] or nil; refresh() end,
+    selected = function(x) return x.rid == state.sel end,
+    onClick = function(x, mouse)
+      if mouse == "RightButton" then
+        if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, x.rid) end
+        blizzBack()
+      else state.sel = x.rid end
+      refresh()
+    end,
+  })
+  v.table:SetPoint("TOPLEFT", 6, -46)
+  v.table:SetPoint("BOTTOMRIGHT", -6, 6)
+  function v.Update(self, fav)
+    for _, c in ipairs({ self.fProfit, self.fKnown, self.fStar }) do c:Update() end
+    local prof = shownProfession(fav)
+    local s, f = M.settings()
+    local items = M.craftRows(fav, prof, { search = state.search, profitable = f.profitable, unknown = f.unknown, starOnly = state.starOnly, sort = s })
+    self.table:SetItems(items, state.search ~= "" and "No recipe matches the search." or (f.profitable and "Nothing profitable right now." or "No recipes."))
+    self.count:SetText(#items .. (#items == 1 and " recipe" or " recipes"))
+    return prof
+  end
+  return v
+end
+
+local function makePlaceholder(parent, what)
+  local v = CreateFrame("Frame", nil, parent)
+  v:SetAllPoints()
+  local t = text(v, 13, "regular", C.muted, "CENTER")
+  t:SetPoint("CENTER")
+  t:SetText(what)
+  function v.Update() end
+  return v
+end
+
+-- the settings panel (behind the gear)
+local function makeSettings(parent)
+  local d = CreateFrame("Frame", nil, parent)
+  d:SetPoint("TOPRIGHT"); d:SetPoint("BOTTOMRIGHT")
+  d:SetWidth(310)
+  d:SetFrameLevel((parent:GetFrameLevel() or 1) + 20)
+  d:EnableMouse(true)
+  d.bg = tex(d, "BACKGROUND", { 0.098, 0.110, 0.137 })
+  d.bg:SetAllPoints()
+  local edge = tex(d, "BORDER", C.line2)
+  edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(1)
+  local title = text(d, 14, "semi", C.text)
+  title:SetPoint("TOPLEFT", 16, -16)
+  title:SetText("Settings")
+  local close = button(d, "×", "ghost", function() d:Hide() end, 28)
+  close:SetPoint("TOPRIGHT", -10, -10)
+  local y = -48
+  d.controls = {}
+  local function row(label, control, desc)
+    local l = text(d, 12.5, "medium", C.text)
+    l:SetPoint("TOPLEFT", 16, y - 4)
+    l:SetText(label)
+    if control then control:SetPoint("TOPRIGHT", d, "TOPRIGHT", -16, y); d.controls[#d.controls + 1] = control end
+    local h = 30
+    if desc then
+      local t = text(d, 11.5, "regular", C.muted)
+      if t.SetWordWrap then t:SetWordWrap(true) end
+      t:SetPoint("TOPLEFT", 16, y - 28)
+      t:SetWidth(278)
+      t:SetText(desc)
+      h = h + math.max(14, (t:GetStringHeight() or 28)) + 6
+    end
+    local sep = tex(d, "BORDER", C.line)
+    sep:SetPoint("TOPLEFT", 16, y - h - 4); sep:SetPoint("TOPRIGHT", -16, y - h - 4); sep:SetHeight(1)
+    y = y - h - 14
+  end
+  local keep = box(d, 56, function() return (M.pctText(BavvbScanShop().ret):gsub("%%", "")) end,
+    function(t) local n = M.parsePct(t); if n then BavvbScanShop().ret = n; refresh() end end, true)
+  row("Keep at least (%)", keep, "Return on cost after the AH cut. Max prices keep every queued recipe at or above it.")
+  row("Crafted reagents", segmented(d, { { "make", "Make" }, { "buy", "Buy" } },
+    function() return BavvbScanShop().buyMade and "buy" or "make" end,
+    function(k) BavvbScanShop().buyMade = (k == "buy") or nil; refresh() end),
+    "Make: craft a reagent (bars, oils) when that's cheaper than buying it. Buy: never craft one.")
+  row("Add Stock shortfall to the list", toggle(d, function() return BavvbScanDB.listStock ~= false end,
+    function(on) if on then BavvbScanDB.listStock = nil else BavvbScanDB.listStock = false end; refresh() end),
+    "Make Auctionator list also buys what the Stock tab is short of, at the 7-day price at most.")
+  row("Auctionator list name", box(d, 130, function() return BavvbScanShop().name end,
+    function(t) t = (t or ""):gsub("^%s+", ""):gsub("%s+$", ""); BavvbScanShop().name = t ~= "" and t or M.DEFAULT_LIST end))
+  row("Game item tooltips on rows", toggle(d, function() return BavvbScanDB.itemTips and true or false end,
+    function(on) BavvbScanDB.itemTips = on or nil end), "Hovering a row shows the game's tooltip for the item it makes.")
+  row("Hide Blizzard's profession window", toggle(d, hideBlizz, function(on)
+      BavvbScanDB.bsfHideBlizz = (not on) and false or nil
+      if on and hostOpen() then blizzAway() elseif not on then blizzBack() end
+    end),
+    "BSF takes its place; it stays open off screen because crafting needs it. The title bar's Blizzard window button shows it.")
+  d.sync = text(d, 11.5, "regular", C.muted)
+  d.sync:SetPoint("TOPLEFT", 16, y - 4)
+  d.sync:SetWidth(278)
+  if d.sync.SetWordWrap then d.sync:SetWordWrap(true) end
+  function d.Update(self)
+    for _, c in ipairs(self.controls) do if c.Update then c:Update() end end
+    local on = BavvbScanSyncOnline and BavvbScanSyncOnline() or {}
+    self.sync:SetText("Sync: " .. (#on > 0 and (table.concat(on, ", ") .. " online") or "the other account isn't online") .. ". /bsf sync for details.")
+  end
+  d:Hide()
+  return d
+end
+
+local TABS = { { "crafts", "Crafts" }, { "queue", "Queue" }, { "stock", "Stock" } }
+
+local function save()
+  if not win then return end
+  local d = db()
+  d.x, d.y = win:GetLeft(), win:GetTop()
+  d.w, d.h = win:GetWidth(), win:GetHeight()
+end
+
+local function makeWindow()
+  if win then return win end
+  local f = CreateFrame("Frame", "BavvbScanBSFWindow", UIParent)
+  local d = db()
+  f:SetSize(d.w or W, d.h or H)
+  if d.x and d.y then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", d.x, d.y) else f:SetPoint("CENTER") end
+  f:SetFrameStrata("HIGH")
+  f:SetClampedToScreen(true)
+  f:EnableMouse(true)
+  f:SetMovable(true)
+  f:SetResizable(true)
+  if f.SetResizeBounds then f:SetResizeBounds(640, 440, 1800, 1200) elseif f.SetMinResize then f:SetMinResize(640, 440) end
+  f.bg = tex(f, "BACKGROUND", C.win, 0.98)
+  f.bg:SetAllPoints()
+  border(f, C.line2)
+  if UISpecialFrames then table.insert(UISpecialFrames, "BavvbScanBSFWindow") end -- Escape closes it
+
+  -- title bar (drag to move)
+  local bar = CreateFrame("Frame", nil, f)
+  bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT")
+  bar:SetHeight(44)
+  bar:EnableMouse(true)
+  bar:RegisterForDrag("LeftButton")
+  bar:SetScript("OnDragStart", function() f:StartMoving() end)
+  bar:SetScript("OnDragStop", function() f:StopMovingOrSizing(); save() end)
+  local brand = text(bar, 12, "semi", C.gold)
+  brand:SetPoint("LEFT", 16, 0)
+  brand:SetText("BSF")
+  f.prof = button(bar, "Profession", nil, function(b)
+    local fav = BavvbScanFavorites
+    if not fav or not fav.recipes or hostOpen() then return end
+    local list, cur = professions(fav), shownProfession(fav)
+    local nextP = list[1]
+    for i, p in ipairs(list) do if p == cur then nextP = list[i % #list + 1] end end
+    BavvbScanDB.bsfProf = nextP
+    state.sel = nil
+    refresh()
+  end)
+  f.prof:SetPoint("LEFT", brand, "RIGHT", 12, 0)
+  f.prof.tip = function() return { "Profession", hostOpen() and "The open profession window's." or "Click for the next profession you know." } end
+  f.fresh = text(bar, 11.5, "regular", C.muted)
+  f.fresh:SetPoint("LEFT", f.prof, "RIGHT", 12, 0)
+  f.close = button(bar, "×", "ghost", function() f:Hide() end, 30)
+  f.close:SetPoint("RIGHT", -10, 0)
+  f.gear = button(bar, "Settings", "ghost", function() if f.settings:IsShown() then f.settings:Hide() else f.settings:Update(); f.settings:Show() end end)
+  f.gear:SetPoint("RIGHT", f.close, "LEFT", -4, 0)
+    f.blizz = button(bar, "Blizzard window", "ghost", function()
+    if not hostOpen() then return end
+    if hostPoints then blizzBack() else blizzAway() end
+    refresh()
+  end)
+  f.blizz:SetPoint("RIGHT", f.gear, "LEFT", -6, 0)
+  f.blizz.tip = function() return { "Blizzard window", hostOpen() and "Show or hide Blizzard's profession window." or "Open a profession first." } end
+
+  -- tabs
+  local tabs = CreateFrame("Frame", nil, f)
+  tabs:SetPoint("TOPLEFT", 0, -44); tabs:SetPoint("TOPRIGHT", 0, -44)
+  tabs:SetHeight(34)
+  local tl = tex(tabs, "BORDER", C.line)
+  tl:SetPoint("BOTTOMLEFT"); tl:SetPoint("BOTTOMRIGHT"); tl:SetHeight(1)
+  f.tabs = {}
+  local x = 12
+  for i, tb in ipairs(TABS) do
+    local b = CreateFrame("Button", nil, tabs)
+    b.key = tb[1]
+    b.label = text(b, 13, "medium", C.muted, "CENTER")
+    b.label:SetPoint("CENTER", 0, 1)
+    b.label:SetText(tb[2])
+    b.line = tex(b, "ARTWORK", C.gold)
+    b.line:SetPoint("BOTTOMLEFT", 0, 0); b.line:SetPoint("BOTTOMRIGHT", 0, 0); b.line:SetHeight(2)
+    b:SetSize((b.label:GetStringWidth() or 50) + 30, 34)
+    b:SetPoint("BOTTOMLEFT", x, 0)
+    x = x + ((b.label:GetStringWidth() or 50) + 30) + 2
+    b:SetScript("OnClick", function() BavvbScanDB.bsfTab = b.key; refresh() end)
+    f.tabs[i] = b
+  end
+
+  -- the views
+  local body = CreateFrame("Frame", nil, f)
+  body:SetPoint("TOPLEFT", 0, -78); body:SetPoint("BOTTOMRIGHT", 0, 0)
+  f.body = body
+  f.views = {
+    crafts = makeCrafts(body),
+    queue = makePlaceholder(body, "The new Queue (queue and shopping in one) comes in step 4.\nUse /bsf old meanwhile, or type /bsf to open the old window alongside."),
+    stock = makePlaceholder(body, "The new Stock tab comes in step 5.\nThe old window's Stock tab works meanwhile (/bsf)."),
+  }
+  f.settings = makeSettings(body)
+
+  -- resize grip
+  local grip = CreateFrame("Button", nil, f)
+  grip:SetSize(16, 16)
+  grip:SetPoint("BOTTOMRIGHT", -2, 2)
+  grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
+  grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); save(); refresh() end)
+
+  f:SetScript("OnHide", function() blizzBack(); hideTip() end)
+  win = f
+  return f
+end
+
+refresh = function()
+  if not win or not win:IsShown() then return end
+  M.resetStock()
+  local fav = BavvbScanFavorites
+  local t = tab()
+  for _, b in ipairs(win.tabs) do
+    local on = b.key == t
+    local c = on and C.text or C.muted
+    b.label:SetTextColor(c[1], c[2], c[3])
+    if on then b.line:Show() else b.line:Hide() end
+    if b.key == "queue" then
+      local n = 0
+      for _, e in ipairs(BavvbScanShop().recipes) do n = n + e.count end
+      b.label:SetText("Queue" .. (n > 0 and ("  " .. paint(tostring(n), C.gold)) or ""))
+    end
+  end
+  for key, v in pairs(win.views) do if key == t then v:Show() else v:Hide() end end
+  if not fav or fav.format ~= "bavvbfav" then
+    win.prof:SetLabel("No recipe file")
+    win.fresh:SetText(paint("In the shuffle app: File > Link game addon folder, then /reload.", C.amber))
+    return
+  end
+  local prof = shownProfession(fav)
+  win.prof:SetLabel((prof or "?") .. (hostOpen() and "" or "  ›"))
+  local view = win.views[t]
+  view:Update(fav)
+  -- freshness: scan, hourly data, the other account
+  local res = M.prices(fav)
+  local parts = {}
+  parts[#parts + 1] = res.book.scanTime and ("Scan " .. paint(M.clock(res.book.scanTime), C.text)) or paint("No scan on this faction", C.amber)
+  if res.book.apiTime then parts[#parts + 1] = "Hourly " .. paint(M.clock(res.book.apiTime), C.text) end
+  local on = BavvbScanSyncOnline and BavvbScanSyncOnline() or {}
+  if #on > 0 then parts[#parts + 1] = paint("●", C.pos) .. " " .. table.concat(on, ", ") end
+  local mism = BavvbScanRecipeMismatches and BavvbScanRecipeMismatches() or 0
+  if mism > 0 then parts[#parts + 1] = paint("! " .. mism .. " recipes differ: /bsf mismatches", C.amber) end
+  win.fresh:SetText(table.concat(parts, "   "))
+  local open = hostOpen()
+  win.blizz:SetLabel(open and (hostPoints and "Blizzard window" or "Hide Blizzard window") or "Blizzard window")
+  win.blizz.label:SetTextColor((open and C.text or C.faint)[1], (open and C.text or C.faint)[2], (open and C.text or C.faint)[3])
+  if win.settings:IsShown() then win.settings:Update() end
+end
+BavvbScanBSFRefresh = function() refresh() end
+
+-- everything that redraws the old window redraws this one too
+if BavvbScanFavRefresh then
+  local old = BavvbScanFavRefresh
+  BavvbScanFavRefresh = function(...) old(...); refresh() end
+end
+
+-- /bsf new: opens BSF and makes it the window for professions; /bsf old: back to the old window
+function BavvbScanBSFToggle(arg)
+  if arg == "old" then
+    BavvbScanDB.bsfNew = nil
+    if win then win:Hide() end
+    print("|cffffd100BavvbScan|r: back to the old crafting window (/bsf). /bsf new for the new one.")
+    return
+  end
+  BavvbScanDB.bsfNew = true
+  local f = makeWindow()
+  if f:IsShown() then f:Hide() return end
+  f:Show()
+  if hostOpen() and hideBlizz() then blizzAway() end
+  refresh()
+end
+
+-- a profession opened: BSF takes Blizzard's window's place
+local function professionShown()
+  if not BavvbScanDB.bsfNew then return end
+  M.readKnown()
+  local f = makeWindow()
+  state.sel = nil
+  f:Show()
+  if hideBlizz() then blizzAway() end
+  refresh()
+end
+
+local ev = CreateFrame("Frame")
+local pending, bagsPending = false, false
+ev:SetScript("OnEvent", function(_, event)
+  if event == "TRADE_SKILL_SHOW" then
+    if not pending then
+      pending = true
+      C_Timer.After(0.1, function() pending = false; professionShown() end)
+    end
+  elseif event == "TRADE_SKILL_CLOSE" then
+    blizzBack()
+    refresh()
+  elseif event == "BAG_UPDATE_DELAYED" then
+    if win and win:IsShown() and not bagsPending then
+      bagsPending = true
+      C_Timer.After(0.5, function() bagsPending = false; refresh() end)
+    end
+  end
+end)
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED" }) do pcall(ev.RegisterEvent, ev, e) end
+
+-- for the tests
+BavvbScanBSF = { money = money, profit = profit, window = function() return win end, state = state }

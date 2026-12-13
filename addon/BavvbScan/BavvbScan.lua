@@ -386,6 +386,7 @@ SLASH_BAVVBSCAN2 = "/bavvbscan"
 -- /bsf tips: hovering a row shows the game's item tooltip too, or not (CraftPanel.lua);
 -- /bsf mismatches: recipes the game says differ from the app (RecipeCheck.lua; "demo" shows the notice)
 -- /bsf sync: crafts shared live with the other account's client (CraftSync.lua)
+-- /bsf new: the new crafting window (Window.lua, UI overhaul); /bsf old: back to the old one
 SLASH_BAVVBSCANFAV1 = "/bsf"
 SlashCmdList.BAVVBSCANFAV = function(msg)
   local m = string.lower(strtrim(msg or ""))
@@ -395,6 +396,8 @@ SlashCmdList.BAVVBSCANFAV = function(msg)
     if BavvbScanItemTipsToggle then BavvbScanItemTipsToggle() end
   elseif m == "sync" then
     if BavvbScanSyncStatus then BavvbScanSyncStatus() end
+  elseif m == "new" or m == "old" then
+    if BavvbScanBSFToggle then BavvbScanBSFToggle(m) end -- the new window (Window.lua) / back to the old one
   elseif m == "mismatches" or m == "mismatches demo" then
     if BavvbScanRecipeMismatchList then BavvbScanRecipeMismatchList(m:match("demo")) end
   elseif BavvbScanFavToggle then BavvbScanFavToggle() end

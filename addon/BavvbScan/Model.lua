@@ -668,6 +668,59 @@ local function makeList(force)
   return note
 end
 
+-- ---------- the new window's Crafts list (2.30, UI overhaul step 2) ----------
+-- One profession's recipes with the exit used, cost and profit at the cheaper of stock or buying (stockChoice), what one
+-- craft sells for (the exit's value, after the AH cut), return on cost, sold/day, star / known / queued. opts: search
+-- (lower case), profitable, unknown (unknown recipes too), starOnly, sort = { key, desc }. Starred rows first; blanks
+-- last. Transmutes are left out (as in the old window).
+local CRAFT_SORTS = {
+  name = function(x) return x.name end, cost = function(x) return x.cost end, revenue = function(x) return x.revenue end,
+  profit = function(x) return x.profit end, ret = function(x) return x.ret end, ours = function(x) return x.ours end,
+}
+local function craftRows(fav, prof, opts)
+  opts = opts or {}
+  local res = prices(fav)
+  local _, _, stars = settings()
+  local known = prof and knownFor(prof)
+  local useKnown = known and known.matched > 0 and not opts.unknown
+  local search = opts.search or ""
+  local out = {}
+  for rid, r in pairs(fav.recipes) do
+    if r.profession == prof and not r.name:find("^Transmute") then
+      local isKnown = known and known.ids[rid] or false
+      local star = stars[rid] and true or false
+      if (search == "" or string.find(r.name:lower(), search, 1, true)) and (star or not useKnown or isKnown)
+        and (not opts.starOnly or star) then
+        local row = res.row(rid)
+        local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
+        local choice = used and used.profit and stockChoice(row) or nil
+        local saved = choice and choice.saved or 0
+        local profit = used and used.profit and (used.profit + saved)
+        if star or not opts.profitable or (profit and profit > 0) then
+          local cost = row.cheapest and (row.cheapest - saved)
+          local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
+          out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice,
+            cost = cost, revenue = used and used.value, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
+            ours = ours, tsm = tsm, star = star, known = isKnown, queued = countOf(rid) }
+        end
+      end
+    end
+  end
+  local sort = opts.sort or { key = "profit", desc = true }
+  local get = CRAFT_SORTS[sort.key] or CRAFT_SORTS.profit
+  table.sort(out, function(a, b)
+    if a.star ~= b.star then return a.star end
+    local x, y = get(a), get(b)
+    if x == nil and y == nil then return a.name < b.name end
+    if x == nil then return false end
+    if y == nil then return true end
+    if x == y then return a.name < b.name end
+    if sort.desc then return x > y end
+    return x < y
+  end)
+  return out, res
+end
+
 -- ---------- exposed ----------
 
 function M.resetStock() stockCache = {} end -- held counts are read afresh (a refresh, bags, a sale)
@@ -728,3 +781,4 @@ M.nextCraft = nextCraft
 M.stepCover = stepCover
 M.queueStock = queueStock
 M.makeList = makeList
+M.craftRows = craftRows

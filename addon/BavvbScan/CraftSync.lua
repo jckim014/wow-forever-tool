@@ -689,6 +689,13 @@ for _, e in ipairs({ "CHAT_MSG_ADDON", "CHAT_MSG_SYSTEM", "PLAYER_LOGIN", "PLAYE
   pcall(frame.RegisterEvent, frame, e)
 end
 
+-- The partners online now (names as configured), for the new window's title bar (2.30)
+function BavvbScanSyncOnline()
+  local out = {}
+  for _, p in ipairs(partners()) do if online[p] then out[#out + 1] = p end end
+  return out
+end
+
 -- /bsf sync
 function BavvbScanSyncStatus()
   local list = partners()

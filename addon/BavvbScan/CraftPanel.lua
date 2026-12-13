@@ -1767,6 +1767,7 @@ if hooksecurefunc and UpdateUIPanelPositions then
 end
 
 local function dock()
+  if BavvbScanDB.bsfNew then return end -- the new window (Window.lua, /bsf new) takes the profession window instead
   local host = ProfessionsFrame or TradeSkillFrame
   if not host or not host:IsShown() then return end
   readKnown()
