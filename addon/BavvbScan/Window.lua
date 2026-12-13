@@ -241,7 +241,7 @@ local function button(parent, label, style, onClick, w)
   b.bg:SetAllPoints()
   if style == "ghost" then b.bg:SetAlpha(0) end
   border(b, style == "primary" and C.gold or C.line2)
-  if label == "×" then b.label = symbol(b, 16, C.text, "CENTER") -- always Inter (see symbol)
+  if label == "×" or label == "▲" or label == "▼" then b.label = symbol(b, label == "×" and 16 or 10, C.text, "CENTER") -- always Inter (see symbol)
   else b.label = text(b, 13, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER") end
   -- dark text on gold: no shadow (Josh, 2026-12-13: it looked smudged)
   if style == "primary" and b.label.SetShadowOffset then b.label:SetShadowOffset(0, 0) end
@@ -1220,6 +1220,386 @@ local function makeCrafts(parent)
   return v
 end
 
+-- ---------- the Queue tab (step 4): Queue and Shopping in one ----------
+-- Josh, 2026-12-12: the numbers he trades on weren't clear at a glance, and he went back and forth between Queue and
+-- Shopping. Top: Revenue / Your cost / Profit for the whole queue (inventory where cheaper, as the hover's two
+-- versions), market and worst case under them. Then the recipes (crafts − n +, cost, revenue, profit, Keep %, move,
+-- remove) and the reagents (a dot: in bags / get from your inventory / buy; Need, In bags, Get, Buy, Each, Max price;
+-- vendor items marked). Footer: Make Auctionator list, Craft next (the old window's running order, shared), Clear.
+-- Figures from Model.lua (queueTotals = shopping + checkList + session + what inventory saves).
+
+local function vendorPrice(fav, id) return ((fav.items or {})[id] or {}).vendor end
+
+local function makeQueue(parent)
+  local v = CreateFrame("Frame", nil, parent)
+  v:SetAllPoints()
+  -- footer
+  v.foot = CreateFrame("Frame", nil, v)
+  v.foot:SetPoint("BOTTOMLEFT"); v.foot:SetPoint("BOTTOMRIGHT")
+  v.foot:SetHeight(54)
+  v.foot.bg = tex(v.foot, "BACKGROUND", { 0.090, 0.102, 0.125 })
+  v.foot.bg:SetAllPoints()
+  local fl = tex(v.foot, "BORDER", C.line)
+  fl:SetPoint("TOPLEFT"); fl:SetPoint("TOPRIGHT"); fl:SetHeight(1)
+  v.make = button(v.foot, "Make Auctionator list", "primary", function()
+    local msg, asked = M.makeList(state.makeArmed)
+    state.qnote = msg
+    if asked then
+      state.makeArmed = true
+      C_Timer.After(5, function() state.makeArmed = nil end)
+    else state.makeArmed = nil end
+    if msg then M.say(msg) end
+    refresh()
+  end)
+  v.make:SetHeight(30)
+  v.make:SetPoint("LEFT", 14, 0)
+  v.make.tip = function() return { "Make Auctionator list", "Everything the queue still has to buy (Buy), each at most its max price and only as many as are listed under it; plus what Stock is short of when that's on in Settings." } end
+  v.clear = button(v.foot, "Clear", "ghost", function()
+    if not state.clearArmed then
+      state.clearArmed = true
+      C_Timer.After(3, function() state.clearArmed = nil; refresh() end)
+    else
+      state.clearArmed = nil
+      BavvbScanShop().recipes = {}
+      state.qnote = nil
+    end
+    refresh()
+  end)
+  v.clear:SetHeight(30)
+  v.clear:SetPoint("RIGHT", -14, 0)
+  v.craft = button(v.foot, "Craft next", nil, function() if BavvbScanCraftNextNow then BavvbScanCraftNextNow() end; refresh() end)
+  v.craft:SetHeight(30)
+  v.craft:SetPoint("RIGHT", v.clear, "LEFT", -8, 0)
+  v.note = text(v.foot, 12, "regular", C.muted)
+  v.note:SetPoint("LEFT", v.make, "RIGHT", 12, 0)
+  v.note:SetPoint("RIGHT", v.craft, "LEFT", -12, 0)
+
+  -- the scrolling body
+  v.view = CreateFrame("Frame", nil, v)
+  v.view:SetPoint("TOPLEFT"); v.view:SetPoint("BOTTOMRIGHT", v.foot, "TOPRIGHT")
+  if v.view.SetClipsChildren then v.view:SetClipsChildren(true) end
+  v.view:EnableMouseWheel(true)
+  v.scroll = 0
+  v.content = CreateFrame("Frame", nil, v.view)
+  v.content:SetPoint("TOPLEFT", 0, 0); v.content:SetPoint("TOPRIGHT", 0, 0)
+  v.content:SetHeight(10)
+  v.view:SetScript("OnMouseWheel", function(_, d)
+    local max = math.max(0, (v.content:GetHeight() or 0) - (v.view:GetHeight() or 0))
+    v.scroll = math.max(0, math.min(max, v.scroll - d * 40))
+    v.content:ClearAllPoints()
+    v.content:SetPoint("TOPLEFT", 0, v.scroll); v.content:SetPoint("TOPRIGHT", 0, v.scroll)
+  end)
+  local c = v.content
+
+  -- cards
+  v.cards = {}
+  for i = 1, 3 do
+    local b = CreateFrame("Frame", nil, c)
+    b:SetHeight(72)
+    b.bg = tex(b, "BACKGROUND", C.panel)
+    b.bg:SetAllPoints()
+    border(b, C.line)
+    b.k = text(b, 12, "regular", C.muted)
+    b.k:SetPoint("TOPLEFT", 12, -10)
+    b.v = text(b, 24, "semi", C.text)
+    b.v:SetPoint("TOPLEFT", 12, -28)
+    b.s = text(b, 12, "regular", C.muted)
+    b.s:SetPoint("BOTTOMLEFT", 12, 9)
+    v.cards[i] = b
+  end
+  v.under = text(c, 12, "regular", C.muted)
+  v.empty = text(c, 13, "regular", C.muted, "CENTER")
+  if v.empty.SetWordWrap then v.empty:SetWordWrap(true) end
+
+  local function section(label)
+    local f = text(c, 11, "medium", C.muted)
+    f:SetText(label)
+    return f
+  end
+  v.rTitle = section("RECIPES")
+  v.gTitle = section("REAGENTS")
+  v.legend = text(c, 12, "regular", C.muted)
+  v.legend:SetText(paint("●", C.pos) .. " in your bags     " .. paint("●", C.amber) .. " get from your inventory     " .. paint("●", C.neg) .. " buy")
+
+  -- column headers (right to left from the row's right edge; the name takes the rest)
+  local RCOLS = { { "Crafts", 104 }, { "Cost", 88 }, { "Revenue", 88 }, { "Profit", 88 }, { "Keep", 56 }, { "", 84 } }
+  local GCOLS = { { "Need", 56 }, { "In bags", 62 }, { "Get", 52 }, { "Buy", 52 }, { "Each", 84 }, { "Max price", 84 } }
+  local function colX(cols, i) local x = 0; for k = i + 1, #cols do x = x + cols[k][2] end; return x end -- distance from the right
+  local function header(cols, first)
+    local h = CreateFrame("Frame", nil, c)
+    h:SetHeight(24)
+    h.cells = {}
+    local f = text(h, 12, "medium", C.muted)
+    f:SetPoint("LEFT", 8, 0)
+    f:SetText(first)
+    for i, col in ipairs(cols) do
+      local t = text(h, 12, "medium", C.muted, "CENTER")
+      t:SetPoint("RIGHT", h, "RIGHT", -colX(cols, i), 0)
+      t:SetWidth(col[2])
+      t:SetText(col[1])
+    end
+    local ln = tex(h, "BORDER", C.line)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    return h
+  end
+  v.rHead = header(RCOLS, "Recipe")
+  v.gHead = header(GCOLS, "Reagent")
+
+  local function cell(row, cols, i)
+    local t = text(row, 13, "regular", C.text, "CENTER")
+    t:SetPoint("RIGHT", row, "RIGHT", -colX(cols, i), 0)
+    t:SetWidth(cols[i][2])
+    return t
+  end
+  v.rRows, v.gRows = {}, {}
+  local function recipeRow(i)
+    local r = v.rRows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, c)
+    r:SetHeight(32)
+    r.bg = tex(r, "BACKGROUND", C.hover); r.bg:SetAllPoints(); r.bg:SetAlpha(0)
+    local ln = tex(r, "BORDER", C.rowline)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    r.name = text(r, 13, "regular", C.text)
+    r.name:SetPoint("LEFT", 8, 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 0) + 6), 0)
+    -- crafts: − n +
+    r.minus = button(r, "-", nil, nil, 24); r.minus:SetHeight(22)
+    r.count = text(r, 13, "regular", C.text, "CENTER")
+    r.plus = button(r, "+", nil, nil, 24); r.plus:SetHeight(22)
+    local cx = colX(RCOLS, 1)
+    r.plus:SetPoint("RIGHT", r, "RIGHT", -(cx + 10), 0)
+    r.count:SetPoint("RIGHT", r.plus, "LEFT", -2, 0); r.count:SetWidth(36)
+    r.minus:SetPoint("RIGHT", r.count, "LEFT", -2, 0)
+    r.cost, r.rev, r.profit = cell(r, RCOLS, 2), cell(r, RCOLS, 3), cell(r, RCOLS, 4)
+    r.keep = button(r, "10%", "ghost", nil, 50); r.keep:SetHeight(22)
+    r.keep:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 5) + 3), 0)
+    r.up = button(r, "▲", "ghost", nil, 24); r.up:SetHeight(22)
+    r.down = button(r, "▼", "ghost", nil, 24); r.down:SetHeight(22)
+    r.del = button(r, "×", "ghost", nil, 24); r.del:SetHeight(22)
+    r.del:SetPoint("RIGHT", r, "RIGHT", -4, 0)
+    r.down:SetPoint("RIGHT", r.del, "LEFT", -2, 0)
+    r.up:SetPoint("RIGHT", r.down, "LEFT", -2, 0)
+    r:SetScript("OnEnter", function(self) self.bg:SetAlpha(1); if self.tip then showTip(self, self.tip) end end)
+    r:SetScript("OnLeave", function(self) self.bg:SetAlpha(0); hideTip() end)
+    v.rRows[i] = r
+    return r
+  end
+  local function reagentRow(i)
+    local r = v.gRows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, c)
+    r:SetHeight(32)
+    r.bg = tex(r, "BACKGROUND", C.hover); r.bg:SetAllPoints(); r.bg:SetAlpha(0)
+    local ln = tex(r, "BORDER", C.rowline)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    r.dot = tex(r, "ARTWORK", C.pos)
+    r.dot:SetSize(8, 8); r.dot:SetPoint("LEFT", 8, 0)
+    r.icon = iconButton(r, 24)
+    r.icon:SetPoint("LEFT", 22, 0)
+    r.name = text(r, 13, "regular", C.text)
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(GCOLS, 0) + 6), 0)
+    r.need, r.bags, r.get, r.buy, r.each, r.max = cell(r, GCOLS, 1), cell(r, GCOLS, 2), cell(r, GCOLS, 3), cell(r, GCOLS, 4), cell(r, GCOLS, 5), cell(r, GCOLS, 6)
+    r:SetScript("OnEnter", function(self) self.bg:SetAlpha(1); if self.tip then showTip(self, self.tip) end end)
+    r:SetScript("OnLeave", function(self) self.bg:SetAlpha(0); hideTip() end)
+    v.gRows[i] = r
+    return r
+  end
+  local function zero(n, col) return (n or 0) > 0 and (col and paint(tostring(n), col) or tostring(n)) or paint("0", C.faint) end
+
+  function v.Update(self, fav)
+    local shop = BavvbScanShop()
+    local w = self.view:GetWidth() or 700
+    local cw = math.floor((w - 28 - 20) / 3)
+    local y = -14
+    -- figures
+    local q = M.queueTotals(fav)
+    local inv = q.saved > 0.5
+    local labels = { "REVENUE", inv and "YOUR COST (INVENTORY)" or "YOUR COST (MARKET)", inv and "PROFIT (INVENTORY)" or "PROFIT (MARKET)" }
+    local values = { money(q.revenue), money(q.cost), profit(q.profit) }
+    local subs = { "after the 5% AH cut", inv and ("market " .. money(q.market)) or "at what the queue's amounts cost",
+      (q.cost > 0 and (paint(pct(q.profit / q.cost), q.profit >= 0 and C.pos or C.neg) .. " return") or "") }
+    for i, b in ipairs(self.cards) do
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", c, "TOPLEFT", 14 + (i - 1) * (cw + 10), y)
+      b:SetWidth(cw)
+      b.k:SetText(labels[i]); b.v:SetText(values[i]); b.s:SetText(subs[i])
+    end
+    setEdges(self.cards[3], q.profit >= 0 and { 0.22, 0.42, 0.27 } or { 0.45, 0.22, 0.22 })
+    y = y - 82
+    self.under:ClearAllPoints()
+    self.under:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
+    self.under:SetText((inv and ("Profit (market) " .. profit(q.marketProfit) .. "      ") or "")
+      .. "Worst case, paying every max price " .. profit(q.revenue - q.market - (q.marketProfit - q.floor))
+      .. (q.unpriced > 0 and paint("      " .. q.unpriced .. " unpriced left out", C.amber) or ""))
+    y = y - 26
+    if #shop.recipes == 0 then
+      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gHead, self.legend, self.under }) do f:Hide() end
+      for _, b in ipairs(self.cards) do b:Hide() end
+      for _, r in ipairs(self.rRows) do r:Hide() end
+      for _, r in ipairs(self.gRows) do r:Hide() end
+      self.empty:ClearAllPoints()
+      self.empty:SetPoint("TOP", c, "TOP", 0, -60)
+      self.empty:SetWidth(w - 80)
+      self.empty:SetText("The queue is empty: add recipes from Crafts (click one, then Add to queue)."
+        .. (BavvbScanDB.listStock ~= false and "\n\nMake Auctionator list still buys what Stock is short of." or ""))
+      self.empty:Show()
+    else
+      self.empty:Hide()
+      for _, f in ipairs({ self.rTitle, self.rHead, self.gTitle, self.gHead, self.legend, self.under }) do f:Show() end
+      for _, b in ipairs(self.cards) do b:Show() end
+      -- recipes
+      self.rTitle:ClearAllPoints(); self.rTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
+      y = y - 18
+      self.rHead:ClearAllPoints(); self.rHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.rHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      y = y - 26
+      local check = q.check
+      for i, e in ipairs(shop.recipes) do
+        local r = recipeRow(i)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+        local rec = fav.recipes[e.id]
+        local ck = check.recipes[e.id]
+        local name = (rec and rec.name) or ("recipe " .. e.id)
+        local qc = rec and rec.product and qualityColor(rec.product)
+        r.name:SetText((ck and ck.flagged) and paint(name, C.neg) or (qc and paint(name, qc) or name))
+        r.count:SetText(tostring(e.count))
+        local rid, n = e.id, e.count
+        r.minus.onClick = function() M.queueSet(rid, math.max(1, n - 1)); refresh() end
+        r.plus.onClick = function() M.queueSet(rid, n + 1); refresh() end
+        r.cost:SetText(ck and ck.cost and money(n * ck.cost) or money(nil))
+        r.rev:SetText(ck and ck.value and money(n * ck.value) or money(nil))
+        r.profit:SetText(ck and ck.profit and profit(n * ck.profit) or money(nil))
+        local own = shop.retBy[rid]
+        r.keep:SetLabel(M.pctText(ck and ck.pct or own or shop.ret))
+        r.keep.label:SetTextColor((own and C.text or C.muted)[1], (own and C.text or C.muted)[2], (own and C.text or C.muted)[3])
+        r.keep.onClick = function() if BavvbScanAskReturn then BavvbScanAskReturn(rid, name) end end
+        r.keep.tip = { "Keep at least", "This recipe must return at least this % on its cost; its max prices keep it there." .. (own and "" or " (the queue's %; click to give it its own)") }
+        r.up.onClick = function() M.queueMove(rid, -1); refresh() end
+        r.down.onClick = function() M.queueMove(rid, 1); refresh() end
+        r.del.onClick = function() M.queueRemove(rid); refresh() end
+        local t = { { name, qc } }
+        if ck then
+          t[#t + 1] = { "Sells for" .. paint("  " .. n .. " x " .. money(ck.value), C.faint), money(ck.value and n * ck.value) }
+          t[#t + 1] = { "Your cost (market)", ck.cost and (MINUS() .. money(n * ck.cost)) or money(nil) }
+          t[#t + 1] = { "Profit (market)" .. (ck.cost and ck.profit and ck.cost > 0 and paint("   " .. pct(ck.profit / ck.cost), ck.profit >= 0 and C.pos or C.neg) or ""), profit(ck.profit and n * ck.profit), total = true }
+          if ck.flagged then t[#t + 1] = "Under its Keep %: it sets no max prices, and Make list asks before including it." end
+          if ck.atCaps then t[#t + 1] = { "Worst case at max prices", profit(n * ck.atCaps), dim = true } end
+        end
+        t[#t + 1] = "At what the queue's amounts cost (buying more walks up the listings)."
+        r.tip = t
+        r:Show()
+        y = y - 32
+      end
+      for i = #shop.recipes + 1, #self.rRows do self.rRows[i]:Hide() end
+      -- reagents (to buy first, then to get, then in bags)
+      y = y - 14
+      self.gTitle:ClearAllPoints(); self.gTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
+      self.legend:ClearAllPoints(); self.legend:SetPoint("TOPRIGHT", c, "TOPRIGHT", -16, y)
+      y = y - 18
+      self.gHead:ClearAllPoints(); self.gHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.gHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      y = y - 26
+      local lines = {}
+      for _, l in ipairs(q.need.buy) do lines[#lines + 1] = { l = l, vendor = false } end
+      for _, l in ipairs(q.need.vendor) do lines[#lines + 1] = { l = l, vendor = true } end
+      local function rank(x)
+        local l = x.l
+        if (l.buy or 0) > 0 then return 1 end
+        if (l.get or 0) > 0 then return 2 end
+        return 3
+      end
+      table.sort(lines, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return (a.l.name or "") < (b.l.name or "") end)
+      for i, x in ipairs(lines) do
+        local l = x.l
+        local r = reagentRow(i)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+        local bags = math.min(M.bagCount(l.item), l.need)
+        local get = x.vendor and math.max(0, math.min(M.mailCount(l.item), l.need - bags)) or (l.get or 0)
+        local dc = (l.buy or 0) > 0 and C.neg or (get > 0 and C.amber or C.pos)
+        r.dot:SetColorTexture(dc[1], dc[2], dc[3])
+        r.icon:SetItem(l.item)
+        r.name:SetText((l.name or "?") .. (x.vendor and paint("  vendor", C.faint) or ""))
+        r.need:SetText(tostring(l.need))
+        r.bags:SetText(zero(bags))
+        r.get:SetText(zero(get, C.amber))
+        r.buy:SetText(zero(l.buy))
+        local d = q.depth[l.item]
+        local now = q.res.book.price(l.item).reagent
+        local each
+        if x.vendor then each = vendorPrice(fav, l.item)
+        elseif d then each = d.each else each = now end
+        local eachText = ((l.buy or 0) > 0 and each) and money(math.floor(each + 0.5)) or paint("—", C.faint)
+        if not x.vendor and d and (l.buy or 0) > 0 and d.short > 0 then eachText = eachText .. paint(" !", C.neg) end -- not enough listed
+        r.each:SetText(eachText)
+        local cap = q.check.caps[l.item]
+        r.max:SetText(x.vendor and paint("vendor", C.faint) or (((l.buy or 0) > 0 and cap) and money(cap) or paint("—", C.faint)))
+        -- the row's hover: where your units are, why it's bought, what it costs
+        local w2 = l.where or {}
+        local t = { { (l.name or "?"), qualityColor(l.item) } }
+        t[#t + 1] = { "Need", tostring(l.need) }
+        if x.vendor then
+          t[#t + 1] = { "In your bags", tostring(M.bagCount(l.item)) }
+          t[#t + 1] = { "In your mailbox (last visit)", tostring(M.mailCount(l.item)) }
+          t[#t + 1] = { "Buy at a vendor", tostring(l.buy or 0) }
+          t[#t + 1] = "Bought at a merchant (Buy for queue there), not on the Auctionator list."
+        else
+          t[#t + 1] = { "From your inventory", tostring(l.held or 0) }
+          t[#t + 1] = { "   in your bags", tostring(w2.bags or 0), dim = true }
+          t[#t + 1] = { "   this character's bank and mail", tostring(w2.here or 0), dim = true }
+          t[#t + 1] = { "   other characters", tostring(w2.alts or 0), dim = true }
+          t[#t + 1] = { "   other account", tostring(w2.partner or 0), dim = true }
+          t[#t + 1] = { "Buy", tostring(l.buy or 0), total = true }
+          if (l.dearer or 0) > 0 then t[#t + 1] = paint(l.dearer .. " of yours were paid more than today's price, so these are bought instead.", C.amber) end
+          if d and (l.buy or 0) > 0 then
+            t[#t + 1] = { gap = true }
+            t[#t + 1] = { "Today's price", money(d.now), dim = true }
+            t[#t + 1] = { "Buying " .. d.buy .. ": average", money(math.floor(d.each + 0.5)), dim = true }
+            t[#t + 1] = { "Listed (outliers left out)", tostring(d.listed), dim = true }
+            if d.short > 0 then t[#t + 1] = paint("Only " .. d.listed .. " listed: the rest are priced at the dearest listing.", C.neg) end
+          end
+          if cap then
+            t[#t + 1] = { "Max price", money(cap) }
+            t[#t + 1] = "The most per unit that keeps the recipe's return; Make list asks only for the units listed under it."
+          end
+        end
+        r.tip = t
+        r:Show()
+        y = y - 32
+      end
+      for i = #lines + 1, #self.gRows do self.gRows[i]:Hide() end
+    end
+    c:SetHeight(-y + 20)
+    -- footer: Craft next, the times, the last message
+    local busy, nx, why = nil, nil, nil
+    if BavvbScanCraftStatus then busy, nx, why = BavvbScanCraftStatus() end
+    if busy then
+      self.craft:SetLabel("Crafting " .. busy.name .. "... " .. busy.left .. " left"); self.craft:Disable()
+    elseif nx then
+      self.craft:SetLabel("Craft next: " .. nx.name .. " x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or "") .. (nx.sub and ("  for " .. nx.forName) or ""))
+      self.craft:Enable()
+    else
+      self.craft:SetLabel(why and (why:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%l", string.upper)) or "Craft next")
+      self.craft:Disable()
+    end
+    local tc = (busy or not nx) and C.muted or C.text
+    self.craft.label:SetTextColor(tc[1], tc[2], tc[3])
+    self.craft.tip = function()
+      local a, b = nil, nil
+      if BavvbScanCraftTimes then a, b = BavvbScanCraftTimes() end
+      local t = { "Craft next", "One click starts one order: the first queued recipe of the open profession that your bags allow (a missing crafted reagent is made first)." }
+      if a then t[#t + 1] = { a, "" } end
+      if b then t[#t + 1] = { b, "" } end
+      return t
+    end
+    self.clear:SetLabel(state.clearArmed and "Sure?" or "Clear")
+    if #shop.recipes == 0 then self.clear:Disable() else self.clear:Enable() end
+    self.note:SetText(state.qnote or "")
+  end
+  return v
+end
+
 local function makePlaceholder(parent, what)
   local v = CreateFrame("Frame", nil, parent)
   v:SetAllPoints()
@@ -1405,7 +1785,7 @@ local function makeWindow()
   f.body = body
   f.views = {
     crafts = makeCrafts(body),
-    queue = makePlaceholder(body, "The new Queue (queue and shopping in one) comes in step 4.\nUse /bsf old meanwhile, or type /bsf to open the old window alongside."),
+    queue = makeQueue(body),
     stock = makePlaceholder(body, "The new Stock tab comes in step 5.\nThe old window's Stock tab works meanwhile (/bsf)."),
   }
   f.settings = makeSettings(body)

@@ -192,7 +192,7 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Need / In bags / Get / Buy / Price / Max, Make list + Craft next) · Stock; all settings behind a gear; one style
   (clean, flat, dark, gold accent, a bundled Inter font) incl. the notices. Mock-up: data/private/ui-mock/ (private;
   extract.mjs pulls real data, build.mjs writes index.html). Josh: "looks good", wants to judge in game. Build plan:
-  1 Model.lua (done, 2.29) · 2 new window frame (`/bsf new`, old /bsf stays; built 2.30, checked) · 3 Crafts + detail (built 2.30) · 3 Crafts + detail · 4 Queue + Make
+  1 Model.lua (done, 2.29) · 2 new window frame (`/bsf new`, old /bsf stays; built 2.30, checked) · 3 Crafts + detail (built 2.30, checked) · 4 Queue (built 2.30) · 3 Crafts + detail · 4 Queue + Make
   list + Craft next · 5 Stock + notices · 6 switch /bsf over, remove the old window.
   **Window.lua** (2.30, step 2): the new window, `/bsf new` (sets BavvbScanDB.bsfNew: it then takes the profession
   window and the old one stops docking; `/bsf old` goes back; plain /bsf still opens the old one). Frame
@@ -258,6 +258,17 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Third check: Best exit removed (Josh didn't need it); an Exit column (AH / DE / Vendor, sortable) and an Exit filter
   dropdown in the toolbar (craftFilter.exit; craftRows opts.exit); numbers and their headings centred in their columns
   (Recipe stays left).
+  **Queue tab** (step 4, 2.30, 2026-12-13): Queue and Shopping in one. Cards Revenue / Your cost (inventory or market) /
+  Profit (+ return %; green or red border), from Model.lua queueTotals (shopping + checkList + session + what inventory
+  saves); under them Profit (market) when inventory changes it, the worst case paying every max price, unpriced
+  recipes. Recipes: name (red = under its Keep %), crafts − n +, Cost / Revenue / Profit for the crafts, Keep (click:
+  the old window's dialog, BavvbScanAskReturn), ▲ ▼ ×; hover = statement for the crafts. Reagents (to buy, then to
+  get, then in bags): a dot (green in bags / amber get from your inventory / red buy), icon, name (vendor marked), Need,
+  In bags, Get, Buy, Each (depth price; red ! = not enough listed), Max price; hover = where the units are, why bought,
+  today's price and depth, the max price. Footer: Make Auctionator list (M.makeList; asks again when a recipe is under
+  its Keep %), the message, Craft next (CraftPanel's running order via BavvbScanCraftNextNow / BavvbScanCraftStatus,
+  times in its hover), Clear (twice). CraftPanel's dock() now records the open profession before stepping aside for
+  the new window (Craft next needs it).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

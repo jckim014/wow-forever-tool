@@ -726,6 +726,39 @@ local function craftRows(fav, prof, opts)
   return out, res
 end
 
+-- ---------- the new window's Queue (2.30, UI overhaul step 4) ----------
+-- The whole queue at a glance (Josh, 2026-12-12: "not being able to immediately and clearly see costs, revenue,
+-- profit"): revenue (each recipe's exit value x crafts, after the AH cut), cost at what the queue's amounts cost
+-- (market), what your inventory saves (units used from stock at what you paid, as the Shopping tab's "with your stock"),
+-- profit both ways, and the worst case paying every max price. Plus everything shopping() returns.
+local function queueTotals(fav)
+  local res = prices(fav)
+  local list, check, need, qprice, depth = shopping(fav, res)
+  local shop = BavvbScanShop()
+  local revenue, market, unpriced = 0, 0, 0
+  for _, e in ipairs(shop.recipes) do
+    local c = check.recipes[e.id]
+    if c and c.value and c.cost then
+      revenue = revenue + e.count * c.value
+      market = market + e.count * c.cost
+    else unpriced = unpriced + 1 end
+  end
+  local saved = 0
+  for _, l in ipairs(need.buy) do
+    local now = res.book.price(l.item).reagent
+    if now and (l.held or 0) > 0 and BavvbScanLots and BavvbScanBookCore then
+      local capped = {}
+      for i, x in ipairs(BavvbScanLots(l.item, res.faction)) do capped[i] = { units = x.units, unit = x.unit and math.min(x.unit, now) or nil } end
+      local part = BavvbScanBookCore.paidCost(capped, stockCount(l.item), l.held, now)
+      if part then saved = saved + (l.held * now - part) end
+    end
+  end
+  local sess = Core.session(check, shop.recipes)
+  return { revenue = revenue, market = market, saved = saved, cost = market - saved, profit = revenue - market + saved,
+    marketProfit = revenue - market, floor = sess.floor, unpriced = unpriced,
+    list = list, check = check, need = need, qprice = qprice, depth = depth, res = res }
+end
+
 -- ---------- exposed ----------
 
 function M.resetStock() stockCache = {} end -- held counts are read afresh (a refresh, bags, a sale)
@@ -787,3 +820,4 @@ M.stepCover = stepCover
 M.queueStock = queueStock
 M.makeList = makeList
 M.craftRows = craftRows
+M.queueTotals = queueTotals

@@ -2065,6 +2065,64 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
   })
 })
 
+describe('Window.lua: the new Queue tab (UI overhaul step 4)', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  it('figures = the model; a row per recipe and reagent; stepper, remove; Make list; Craft next; Clear twice', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
+      local o = {}
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- the 3 s / 5 s "again" resets must not fire at once
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanShop().recipes = { { id = 10, count = 2 }, { id = 12, count = 1 } }
+      BavvbScanBSFToggle("new")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanDB.bsfTab = "queue"
+      BavvbScanBSFRefresh()
+      local w = BavvbScanBSF.window()
+      local v = w.views.queue
+      local q = BavvbScanModel.queueTotals(BavvbScanFavorites)
+      o.cards = { BAVVB_PLAIN(v.cards[1].v.text), BAVVB_PLAIN(v.cards[2].v.text), BAVVB_PLAIN(v.cards[3].v.text) }
+      o.want = { BAVVB_PLAIN(BavvbScanBSF.money(q.revenue)), BAVVB_PLAIN(BavvbScanBSF.money(q.cost)), BAVVB_PLAIN(BavvbScanBSF.profit(q.profit)) }
+      o.sum = q.revenue - q.cost - q.profit
+      local function shown(list) local n = 0 for _, r in ipairs(list) do if r.shown then n = n + 1 end end return n end
+      o.recipeRows, o.reagentRows, o.wantReagents = shown(v.rRows), shown(v.gRows), #q.need.buy + #q.need.vendor
+      -- stepper and remove
+      v.rRows[1].plus.onClick(v.rRows[1].plus)
+      o.afterPlus = BavvbScanShop().recipes[1].count
+      v.rRows[2].del.onClick(v.rRows[2].del)
+      o.afterDel = #BavvbScanShop().recipes
+      -- Make list (asks first when a recipe is under its Keep %, then makes it)
+      v.make.onClick(v.make)
+      if #made == 0 then v.make.onClick(v.make) end
+      o.listMade = #made
+      o.note = BAVVB_PLAIN(v.note.text)
+      o.craft = BAVVB_PLAIN(v.craft.label.text)
+      -- Clear: twice
+      v.clear.onClick(v.clear)
+      o.afterOneClear = #BavvbScanShop().recipes
+      v.clear.onClick(v.clear)
+      o.afterClear = #BavvbScanShop().recipes
+      o.empty = v.empty:IsShown()
+      return o`)
+    expect(out.cards).toEqual(out.want)
+    expect(Math.abs(out.sum)).toBeLessThan(1)
+    expect(out.recipeRows).toBe(2)
+    expect(out.reagentRows).toBe(out.wantReagents)
+    expect(out.afterPlus).toBe(3)
+    expect(out.afterDel).toBe(1)
+    expect(out.listMade).toBe(1)
+    expect(out.note).toMatch(/^Made "|Nothing/)
+    expect(out.craft.length).toBeGreaterThan(0)
+    expect(out.afterOneClear).toBe(1)
+    expect(out.afterClear).toBe(0)
+    expect(out.empty).toBe(true)
+  })
+})
+
 describe('CraftPanel.lua: a long name with its stock count', () => {
   it('keeps the count whole and shortens the name with "..." only when it does not fit', () => {
     const edits: Edits = { ...emptyEdits(), deTable: [band] }

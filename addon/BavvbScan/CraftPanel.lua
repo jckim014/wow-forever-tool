@@ -1767,13 +1767,13 @@ if hooksecurefunc and UpdateUIPanelPositions then
 end
 
 local function dock()
-  if BavvbScanDB.bsfNew then return end -- the new window (Window.lua, /bsf new) takes the profession window instead
   local host = ProfessionsFrame or TradeSkillFrame
   if not host or not host:IsShown() then return end
   readKnown()
   local prof = professionName()
   if prof ~= profession then closedFor = nil; offset = 0 end
-  profession = prof
+  profession = prof -- also with the new window: Craft next (shared) needs the open profession
+  if BavvbScanDB.bsfNew then return end -- the new window (Window.lua, /bsf new) takes the profession window instead
   if closedFor and closedFor == prof then return end
   if mode == "alone" and panel and panel:IsShown() then BavvbScanFavRefresh() return end -- left where Josh put it
   local p = makePanel()
@@ -1813,6 +1813,19 @@ function BavvbScanFavToggle()
   p:Show()
   BavvbScanFavRefresh()
 end
+
+-- For the new window (Window.lua): Craft next and its state, the queue's times, a recipe's own Keep %. The running
+-- order (busy, the finished-craft count, the batch notice) stays here, shared by both windows.
+function BavvbScanCraftNextNow() craftNext() end -- must run straight from a click (the game wants a key or mouse press)
+function BavvbScanCraftStatus()
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav") then return busy, nil, "no recipe file" end
+  local nx, why = nextCraft(fav)
+  nextInfo = (not busy) and nx or nil
+  return busy, nx, why
+end
+function BavvbScanCraftTimes() return timeLines() end
+function BavvbScanAskReturn(rid, name) askReturn(rid, name) end
 
 -- A finished craft of a queued recipe takes one off its count (the recipe ID is the craft's spell ID). A crafted
 -- reagent made by Craft next for a queued recipe (busy.sub) doesn't.
