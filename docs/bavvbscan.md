@@ -280,6 +280,9 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   price = cost; then Market (the price for the amount to buy, else today's) against Yours (the average paid for the
   units you hold with a purchase record: Book.lua Core.heldPaid), the cheaper green; Max price; notes for units dearer
   than buying and thin listings. Vendor items: Get = mail, Buy at the vendor price.
+  Colours (2026-12-13): Get blue (from your inventory, as the inventory tag), Buy gold (as the Make list button), ready
+  green; red only for losses and warnings. The detail's total on its own line: "× price each", then Cost, bold, a size
+  larger, on a lighter band.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
