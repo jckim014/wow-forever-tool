@@ -161,6 +161,28 @@ function Core.parseStock(body)
   return out
 end
 
+-- Won mails still in a mailbox (2.24): { [id] = "units:each,..." } <-> message bodies "id=units:each,...;id=..."
+-- of at most CHUNK characters.
+function Core.pendingChunks(lots)
+  local ids = {}
+  for id in pairs(lots or {}) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local out, cur = {}, ""
+  for _, id in ipairs(ids) do
+    local piece = id .. "=" .. lots[id]
+    if #cur + #piece + 1 > CHUNK and cur ~= "" then out[#out + 1] = cur; cur = "" end
+    cur = cur == "" and piece or (cur .. ";" .. piece)
+  end
+  if cur ~= "" then out[#out + 1] = cur end
+  return out
+end
+
+function Core.parsePending(body)
+  local out = {}
+  for id, str in string.gmatch(body or "", "(%d+)=([^;]*)") do out[tonumber(id)] = str end
+  return out
+end
+
 -- The items whose count differs between two stock tables (a missing item counts 0), as { id = new count }.
 function Core.diff(old, new)
   local out = {}
@@ -201,7 +223,18 @@ local function db()
   end
   s.buys = s.buys or {}
   s.stock = s.stock or {}
+  s.pending = s.pending or {} -- partner -> faction -> { [id] = lots } (won mails in its mailboxes, last known)
   return s
+end
+
+-- Book.lua: the other account's won mails still in a mailbox, as lot strings for one item
+function BavvbScanSyncPending(id, faction)
+  local out = {}
+  for _, byF in pairs(db().pending) do
+    local str = byF[faction] and byF[faction][id]
+    if str and str ~= "" then out[#out + 1] = str end
+  end
+  return out
 end
 
 -- received crafts as a list (for Core.mergeCrafts), and received crafts and purchases as book / mailbox records (for
@@ -473,6 +506,31 @@ local function stockChanged()
   if C_Timer and C_Timer.After then C_Timer.After(STOCK_WAIT, go) else go() end
 end
 
+-- this account's won mails still in a mailbox (Sales.lua, every character), per faction
+local function ownPending()
+  local by = { Alliance = {}, Horde = {} }
+  for _, w in pairs((BavvbScanDB and BavvbScanDB.wonPending) or {}) do
+    if w.f and w.lots then
+      by[w.f] = by[w.f] or {}
+      for id, str in pairs(w.lots) do by[w.f][id] = by[w.f][id] and (by[w.f][id] .. "," .. str) or str end
+    end
+  end
+  return by
+end
+-- the whole list per faction ("MF" replaces what the partner had, "M" adds); partner nil = every partner online
+local function sendPending(partner, target)
+  for fac, lots in pairs(ownPending()) do
+    local chunks = Core.pendingChunks(lots)
+    if #chunks == 0 then chunks = { "" } end
+    for i, c in ipairs(chunks) do
+      local msg = (i == 1 and "MF~" or "M~") .. time() .. "~" .. fac .. "~" .. c
+      if partner then enqueue(partner, target, msg) else toOnline(msg) end
+    end
+  end
+end
+-- Sales.lua: this character's won mails changed (a mailbox visit)
+function BavvbScanPendingChanged() sendPending() end
+
 local function changed()
   BavvbScanSyncVersion = BavvbScanSyncVersion + 1
   if BavvbScanCostChanged then BavvbScanCostChanged() end
@@ -490,6 +548,7 @@ local function catchUp(partner, since)
   for id, e in pairs(BavvbScanStockTargets()) do
     if (e.t or 0) > 1 then enqueue(partner, online[partner], Core.encodeTarget({ id = id, n = e.n, k = e.k, t = e.t, cover = e.cover, auto = e.auto })) end
   end
+  sendPending(partner, online[partner])
   sendFull(partner, online[partner])
 end
 
@@ -544,6 +603,15 @@ local function onMessage(msg, sender)
       BavvbScanTargetsVersion = BavvbScanTargetsVersion + 1
       if BavvbScanFavRefresh then BavvbScanFavRefresh() end
     end
+  elseif kind == "MF" or kind == "M" then
+    -- won mails in the partner's mailboxes (doesn't mark it online, like stock)
+    local _, fac, body = string.match(rest, "^(%d*)~([^~]*)~?(.*)$")
+    if not fac or fac == "" then return end
+    local byF = s.pending[p] or {}
+    s.pending[p] = byF
+    if kind == "MF" or not byF[fac] then byF[fac] = {} end
+    for id, str in pairs(Core.parsePending(body)) do byF[fac][id] = str end
+    changed()
   elseif kind == "SF" or kind == "S" then
     -- stock doesn't mark the sender online: its final counts follow its bye at logout
     local t, body = string.match(rest, "^(%d*)~?(.*)$")

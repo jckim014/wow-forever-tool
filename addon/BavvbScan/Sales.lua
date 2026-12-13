@@ -526,6 +526,28 @@ local function fullName()
   return name
 end
 
+-- Won mails still in the inbox as lots (2.24, Josh 2026-12-12: stock kept in the mailbox priced at what was paid):
+-- buyers (readInbox) -> { [itemID] = "units:each,units:each" }, oldest mail first (soonest expiry), the units still
+-- attached at the mail's price per unit (total paid / quantity). Nothing is recorded as bought until the units reach the
+-- bags; these lots only price what sits in the mailbox meanwhile (Book.lua's BavvbScanLots). Pure (tested).
+function Core.pendingLots(buyers)
+  local list = {}
+  for _, b in ipairs(buyers or {}) do
+    if b.itemID and (b.remaining or 0) > 0 and (b.count or 0) > 0 and b.price then list[#list + 1] = b end
+  end
+  table.sort(list, function(a, b)
+    if (a.expiry or 0) ~= (b.expiry or 0) then return (a.expiry or 0) < (b.expiry or 0) end
+    return tostring(a.sig) < tostring(b.sig)
+  end)
+  local out = {}
+  for _, b in ipairs(list) do
+    local each = (string.format("%.4f", b.price / b.count):gsub("%.?0+$", ""))
+    local piece = b.remaining .. ":" .. (each == "" and "0" or each)
+    out[b.itemID] = out[b.itemID] and (out[b.itemID] .. "," .. piece) or piece
+  end
+  return out
+end
+
 -- Drops records and visits older than KEEP_DAYS (on every save and at logout, so even a character that hasn't visited a
 -- mailbox for months writes a trimmed file).
 function Core.prune(s, now)
@@ -568,11 +590,25 @@ local function save(v, now)
   if hasNews(summary) and final ~= v.reported then say(final) end
 end
 
+-- this character's won mails still in the mailbox, as lots (Core.pendingLots), for paid costs and the other account
+local function writePending(buyers)
+  local guid = UnitGUID and UnitGUID("player")
+  if not guid then return end
+  BavvbScanDB = BavvbScanDB or {}
+  BavvbScanDB.wonPending = BavvbScanDB.wonPending or {}
+  BavvbScanDB.wonPending[guid] = { at = time(), f = UnitFactionGroup("player"), lots = Core.pendingLots(buyers) }
+  BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1 -- PriceSource.lua's paid-cost caches read the lots
+  if BavvbScanCostChanged then pcall(BavvbScanCostChanged) end
+  if BavvbScanPendingChanged then pcall(BavvbScanPendingChanged) end -- CraftSync.lua: to the other account
+end
+
 local function finishVisit()
   if visit then
     local v = visit
     visit, closing = nil, nil
     save(v, time())
+    -- after the records: a unit taken this visit is now a purchase record, and no longer a pending lot
+    if v.buyersNow then writePending(v.buyersNow) end
   end
 end
 
@@ -655,6 +691,10 @@ frame:SetScript("OnEvent", function(_, event, arg)
     if visit and not closing then
       local list, buyers, totals = readInbox()
       Core.buyers(visit, buyers, totals, time(), db().wonCarry)
+      -- the won mails still here: priced at once on the first look (units taken stay pending until the visit ends,
+      -- when they become purchase records)
+      visit.buyersNow = buyers
+      if not visit.pendingSet then visit.pendingSet = true; writePending(buyers) end
       readBags(visit) -- new watched items get their baseline before any are taken
       Core.inbox(visit, list, time())
     end

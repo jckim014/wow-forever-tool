@@ -403,6 +403,7 @@ const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf
 const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
 const BOOK = readFileSync(resolve(ROOT, 'addon/BavvbScan/Book.lua'), 'utf8')
 const SYNC = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftSync.lua'), 'utf8')
+const SALES = readFileSync(resolve(ROOT, 'addon/BavvbScan/Sales.lua'), 'utf8')
 export const WOW_STUBS = `
 local frames = {}
 BAVVB_FRAMES = frames
@@ -1894,10 +1895,11 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.login).toEqual(['John-Johnson H~0'])
     expect(out.offline).toEqual([])
     // reply first, then the crafts he is missing (only after t 100: the craft made while he was offline), then the
-    // full stock (none held)
+    // won mails in the mailbox per faction (none: empty lists, which clear the partner's copy), full stock (none held)
     expect(out.hello[0]).toBe('John-Johnson W~0')
-    expect(out.hello.length).toBe(3)
-    expect(out.hello[2]).toMatch(/^John-Johnson SF~\d+~$/)
+    expect(out.hello.length).toBe(5)
+    expect(out.hello.slice(2, 4).map((m: string) => m.replace(/~\d+~/, '~t~')).sort()).toEqual(['John-Johnson MF~t~Alliance~', 'John-Johnson MF~t~Horde~'])
+    expect(out.hello[4]).toMatch(/^John-Johnson SF~\d+~$/)
     expect(out.hello[1]).toMatch(/^John-Johnson C~Player-1-ABC~b-Xria-|^John-Johnson C~Player-1-ABC~b-Simone-/)
     expect(out.beforeSettle).toBe(0)
     expect(out.live.length).toBe(1)
@@ -1936,6 +1938,63 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.newer).toEqual(['P~OWN~s1~30~3~2~80~Alliance~b', 'P~OWN~v1~40~2~5~50~Alliance~v'])
     expect(out.lot).toBe('20:450')
     expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b'])
+  })
+  it('won mails still in the mailbox (2.24): priced at what was paid, oldest first; in the paid lots; to and from the partner', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC, "GetMoney = GetMoney or function() return 0 end; DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME or { AddMessage = function() end }", SALES], `
+      local S, C = BavvbScanSalesCore, BavvbScanSyncCore
+      local o = {}
+      -- units still attached, at the mail's price per unit, soonest expiry first; emptied mails and unknown items left out
+      o.pend = S.pendingLots({
+        { sig = "b", itemID = 8, count = 4, price = 1000, remaining = 4, expiry = 200 },
+        { sig = "a", itemID = 8, count = 3, price = 100, remaining = 2, expiry = 100 },
+        { sig = "c", itemID = 9, count = 2, price = 50, remaining = 0, expiry = 50 },
+        { sig = "d", count = 1, price = 5, remaining = 1, expiry = 10 } })
+      o.round = C.parsePending(table.concat(C.pendingChunks({ [8] = "2:33.3333,4:250", [9] = "1:5" }), ";"))
+      -- this account's characters: same faction only, the newest lots
+      BavvbScanDB = BavvbScanDB or {}
+      BavvbScanDB.wonPending = { G1 = { f = "Alliance", lots = { [8] = "2:100" } }, G2 = { f = "Horde", lots = { [8] = "5:1" } } }
+      local lots = BavvbScanLots(8, "Alliance")
+      o.own = lots[#lots].units .. ":" .. string.format("%g", lots[#lots].unit) .. "/" .. #lots
+      -- the partner's arrive and replace its earlier list; ours go out when they change
+      BAVVB_EVENT("PLAYER_LOGIN"); BAVVB_TAKE()
+      BAVVB_EVENT("CHAT_MSG_ADDON", "BavvbSync", "MF~5~Alliance~8=3:70;9=1:5", "WHISPER", "John-Johnson")
+      o.partner = BavvbScanSyncPending(8, "Alliance")
+      lots = BavvbScanLots(8, "Alliance")
+      o.withPartner = lots[#lots].units .. ":" .. string.format("%g", lots[#lots].unit)
+      BAVVB_EVENT("CHAT_MSG_ADDON", "BavvbSync", "MF~6~Alliance~", "WHISPER", "John-Johnson")
+      o.cleared = #BavvbScanSyncPending(8, "Alliance")
+      BAVVB_EVENT("CHAT_MSG_ADDON", "BavvbSync", "W~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      BavvbScanPendingChanged()
+      o.sent = BAVVB_TAKE()
+      -- a mailbox visit: a won mail of 3 Herb for 3s is priced on the first look; taken, it becomes a purchase record
+      BavvbScanDB.wonPending = nil
+      GetInboxInvoiceInfo = function(i) if BAVVB_INBOX[i] then return "buyer", "Herb", nil, 300, 3, 0, 0, 0, 0, 0, 3 end end
+      BAVVB_INBOX = { { { 8, 3 } } }
+      BAVVB_EVENT("MAIL_SHOW"); BAVVB_EVENT("MAIL_INBOX_UPDATE")
+      local guid = UnitGUID("player")
+      o.inMail = BavvbScanDB.wonPending[guid].lots[8]
+      BAVVB_INBOX = {}; BAVVB_BAGS[8] = 3
+      BAVVB_EVENT("BAG_UPDATE_DELAYED"); BAVVB_EVENT("MAIL_INBOX_UPDATE")
+      o.stillPending = BavvbScanDB.wonPending[guid].lots[8] -- taken, not yet recorded: still priced from the mail
+      BAVVB_EVENT("MAIL_CLOSED"); BAVVB_EVENT("PLAYER_LOGOUT")
+      o.afterClose = tostring(BavvbScanDB.wonPending[guid].lots[8])
+      local recs = BavvbScanDB.sales.records
+      local r = recs[#recs]
+      o.record = r.kind .. ":" .. r.itemID .. ":" .. r.count .. ":" .. r.price
+      o.sentAfter = BAVVB_TAKE()
+      return o`)
+    expect(out.pend).toEqual({ 8: '2:33.3333,4:250' })
+    expect(out.round).toEqual({ 8: '2:33.3333,4:250', 9: '1:5' })
+    expect(out.own).toMatch(/^2:100\//)
+    expect(out.partner).toEqual(['3:70'])
+    expect(out.withPartner).toBe('3:70')
+    expect(out.cleared).toBe(0)
+    expect(out.sent.map((m: string) => m.replace(/~\d+~/, '~t~')).sort()).toEqual(['John-Johnson MF~t~Alliance~8=2:100', 'John-Johnson MF~t~Horde~8=5:1'])
+    expect(out.inMail).toBe('3:100')
+    expect(out.stillPending).toBe('3:100')
+    expect(out.afterClose).toBe('nil')
+    expect(out.record).toBe('buy:8:3:300')
+    expect(out.sentAfter.some((m: string) => /MF~\d+~Alliance~$/.test(m))).toBe(true) // the partner's copy is cleared
   })
   it('stock targets (2.19): starting list on first use; an edit goes to the partner at once; edited ones at hello; the newer wins; removals travel', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `

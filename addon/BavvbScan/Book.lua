@@ -257,6 +257,13 @@ function BavvbScanLots(id, faction)
     book, sales = b2, s2
   end
   for _, l in ipairs(Core.ownLots(book, sales, id, faction, file and file.upTo)) do lots[#lots + 1] = l end
+  -- 2.24: won mails still in a mailbox (this account's characters, Sales.lua; the other account's, CraftSync.lua), the
+  -- newest units held: not purchase records yet, but what was paid is known
+  local function add(str) for _, l in ipairs(Core.parseLots(str)) do lots[#lots + 1] = l end end
+  for _, w in pairs((BavvbScanDB and BavvbScanDB.wonPending) or {}) do
+    if w.f == faction and w.lots then add(w.lots[id]) end
+  end
+  if BavvbScanSyncPending then for _, str in ipairs(BavvbScanSyncPending(id, faction)) do add(str) end end
   return lots
 end
 
