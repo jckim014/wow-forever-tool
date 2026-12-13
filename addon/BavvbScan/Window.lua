@@ -90,7 +90,12 @@ local function setEdges(f, c, a) for _, e in ipairs(f.edges or {}) do e:SetColor
 
 -- The font, picked in Settings while we settle it (Josh, 2026-12-13: Inter looked soft, then with a shadow "crispier
 -- but worse"; WoW draws text at the UI scale, so small sizes land on fractional pixels). Saved: BavvbScanDB.bsfFont.
+-- Expressway (Josh, 2026-12-13: "can you use this font", EllesmereUI's menus): read from EllesmereUI's own folder, not
+-- copied (its licence reserves all rights); without EllesmereUI, Arial Narrow. The first entry is the default.
+local EUI = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\"
 local FONTS = {
+  { key = "expressway", label = "Expressway (EllesmereUI's)", paths = { regular = EUI .. "EUI Highway.ttf", medium = EUI .. "EUI Highway.ttf",
+      semi = EUI .. "EUI Highway Black.ttf" }, shadow = true, bigger = 1, fallback = "Fonts\\ARIALN.TTF" },
   { key = "inter", label = "Inter", shadow = true },
   { key = "arialn", label = "Arial Narrow (the game's)", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1, ascii = true },
   -- Arial variants (Josh, 2026-12-13: Arial Narrow read best; "variants of Arial", not other narrow fonts)
@@ -113,6 +118,7 @@ local function setFont(f, weight, size)
   local ch = fontChoice()
   local sz = (size or 13) + (ch.bigger or 0)
   local ok = f:SetFont((ch.paths and ch.paths[weight or "regular"]) or ch.path or FONT[weight or "regular"], sz, "")
+  if ok == false and ch.fallback then ok = f:SetFont(ch.fallback, sz, "") end
   if ok == false then f:SetFont(STANDARD_TEXT_FONT, sz, "") end
   if f.SetShadowOffset then
     if ch.shadow then f:SetShadowOffset(1, -1); f:SetShadowColor(0, 0, 0, 0.75) else f:SetShadowOffset(0, 0) end
@@ -205,7 +211,7 @@ local function showTip(owner, lines)
   for i, l in ipairs(lines) do
     if i == 1 then
       local t = type(l) == "table" and l or { l }
-      local f = L(14, "semi", t[2] or C.text)
+      local f = L(13, "semi", t[2] or C.text)
       f:SetPoint("TOPLEFT", 12, y); f:SetWidth(CARD_W - 24)
       f:SetText(t[1])
       y = y - 22
@@ -220,14 +226,14 @@ local function showTip(owner, lines)
     else
       if l.total then rule(y - 2); y = y - 7 end
       local col = l.dim and C.muted or C.text
-      local f = L(l.total and 13 or 12, l.total and "semi" or "regular", col)
+      local f = L(12, l.total and "semi" or "regular", col) -- one size for every row (Josh, 2026-12-13)
       if f.SetWordWrap then f:SetWordWrap(false) end
       f:SetPoint("TOPLEFT", 12, y); f:SetWidth(CARD_W - 120)
       f:SetText(l[1] or "")
-      local g = R(l.total and 13 or 12, l.total and "semi" or "regular", col)
+      local g = R(12, l.total and "semi" or "regular", col)
       g:SetPoint("TOPRIGHT", -12, y); g:SetWidth(110)
       g:SetText(l[2] or "")
-      y = y - (l.total and 20 or 18)
+      y = y - 18
     end
   end
   c:SetSize(CARD_W, -y + 8)
