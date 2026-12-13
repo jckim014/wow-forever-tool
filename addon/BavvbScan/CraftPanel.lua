@@ -1376,13 +1376,24 @@ local function fromStock(need, res)
   end
 end
 
+-- Vendor items bought on the AH instead, at a fixed max price in copper (Josh, 2026-12-12: Rune Thread, at most 50s,
+-- its vendor price). They leave the vendor lines for the reagent lines (Make list, Get/Buy from stock); their cost in
+-- the calculations stays as it was.
+BavvbScanAHInstead = BavvbScanAHInstead or { [14341] = 5000 } -- Rune Thread
+local AH_INSTEAD = BavvbScanAHInstead
+
 local function shopping(fav, res)
   local shop = BavvbScanShop()
   local list = Core.shopping(fav, res.inter, shop.recipes, held)
   local need = Core.toBuy(list, held)
+  for i = #need.vendor, 1, -1 do
+    if AH_INSTEAD[need.vendor[i].item] then table.insert(need.buy, table.remove(need.vendor, i)) end
+  end
   fromStock(need, res)
   local qprice, depth = Core.queuePrices(res.book, need)
-  return list, Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice), need, qprice, depth
+  local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice)
+  for id, cap in pairs(AH_INSTEAD) do check.caps[id] = cap end
+  return list, check, need, qprice, depth
 end
 
 local function underMargin(check)

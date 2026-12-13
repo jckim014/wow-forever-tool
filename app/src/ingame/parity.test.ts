@@ -767,6 +767,31 @@ describe('CraftPanel.lua runs', () => {
     if (process.env.BAVVB_PRINT) console.log([...out.queue, '---', ...out.shop].join('\n'))
   })
 
+  it('a vendor item bought on the AH instead (Rune Thread, 2.28): on the reagent lines with its fixed max price, on the list, not under From a vendor', () => {
+    const out = runLua(load, `
+      BavvbScanAHInstead[4] = 50 -- the test's Thread, at most 50c
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- Make list's 5 s "again" reset must not fire at once
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
+      BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
+      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+      local text = BAVVB_TEXT()
+      BavvbScanFavPanel.bar.b1.onClick()
+      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
+      return { text = text, terms = made[1], note = BAVVB_PLAIN(BavvbScanFavPanel.sub.text) }`)
+    const thread = out.text.filter((l: string) => l.startsWith('Thread'))
+    expect(thread).toHaveLength(1) // once, on the reagent lines
+    expect(thread[0].split(' | ').slice(-1)[0]).toBe('50c')
+    expect(out.text.some((l: string) => l.startsWith('From a vendor'))).toBe(false) // it was the only vendor item
+    expect(out.note).toMatch(/^Made "/)
+    const t = out.terms.map((x: string) => x.split(';')).find((x: string[]) => x[0] === '"Thread"')
+    expect(t[9]).toBe('0.005') // 50c in gold
+  })
+
   it('Queue order: up / down arrows move a recipe; the first row has no up, the last no down', () => {
     const out = runLua(load, `
       BAVVB_PROF = "Tailoring"
