@@ -390,6 +390,55 @@ end
 BavvbScanAHInstead = BavvbScanAHInstead or { [14341] = 5000 } -- Rune Thread
 local AH_INSTEAD = BavvbScanAHInstead
 
+-- What your inventory saves on the queue (2.27/2.31): per AH line, the units used from stock at what you paid against
+-- today's price; then each reagent's saving split over the queued recipes by the units each uses of it (Josh,
+-- 2026-12-13), so per-recipe figures add up to the whole queue. Returns { saved, byRecipe = { [rid] = copper for all
+-- its queued crafts } }.
+local function inventorySaved(fav, res, need)
+  local shop = BavvbScanShop()
+  local saved, savedItem = 0, {}
+  for _, l in ipairs(need.buy) do
+    local now = res.book.price(l.item).reagent
+    if now and (l.held or 0) > 0 and BavvbScanLots and BavvbScanBookCore then
+      local capped = {}
+      for i, x in ipairs(BavvbScanLots(l.item, res.faction)) do capped[i] = { units = x.units, unit = x.unit and math.min(x.unit, now) or nil } end
+      local part = BavvbScanBookCore.paidCost(capped, stockCount(l.item), l.held, now)
+      if part and l.held * now - part > 0 then
+        saved = saved + (l.held * now - part)
+        savedItem[l.item] = (savedItem[l.item] or 0) + (l.held * now - part)
+      end
+    end
+  end
+  -- what inventory saves, per recipe (Josh, 2026-12-13: the Queue's recipe rows showed market figures under inventory
+  -- cards): each reagent's saving split over the queued recipes by the units each uses of it, so the rows add up to
+  -- the cards. A reagent no recipe lists on its own (shouldn't happen) is split evenly.
+  local byRecipe = {}
+  if saved > 0 then
+    local uses, total = {}, {}
+    for _, e in ipairs(shop.recipes) do
+      local own = Core.shopping(fav, res.inter, { { id = e.id, count = e.count } }, held)
+      local u = {}
+      for _, part in ipairs({ own.buy or {}, own.vendor or {} }) do
+        for _, l in ipairs(part) do
+          if savedItem[l.item] then
+            u[l.item] = (u[l.item] or 0) + (l.qty or 0)
+            total[l.item] = (total[l.item] or 0) + (l.qty or 0)
+          end
+        end
+      end
+      uses[e.id] = u
+      byRecipe[e.id] = 0
+    end
+    for item, amount in pairs(savedItem) do
+      for _, e in ipairs(shop.recipes) do
+        local share = (total[item] or 0) > 0 and ((uses[e.id][item] or 0) / total[item]) or (1 / #shop.recipes)
+        byRecipe[e.id] = byRecipe[e.id] + amount * share
+      end
+    end
+  end
+  return { saved = saved, byRecipe = byRecipe }
+end
+
 local function shopping(fav, res)
   local shop = BavvbScanShop()
   local list = Core.shopping(fav, res.inter, shop.recipes, held)
@@ -399,9 +448,16 @@ local function shopping(fav, res)
   end
   fromStock(need, res)
   local qprice, depth = Core.queuePrices(res.book, need)
-  local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice)
+  -- the Keep % and the max prices judged with your inventory at what you paid (Josh, 2026-12-13: "use inventory to
+  -- match"): each recipe's share of what stock saves, per craft
+  local inv = inventorySaved(fav, res, need)
+  local perCraft = {}
+  for _, e in ipairs(shop.recipes) do
+    if (e.count or 0) > 0 and (inv.byRecipe[e.id] or 0) > 0 then perCraft[e.id] = inv.byRecipe[e.id] / e.count end
+  end
+  local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice, perCraft)
   for id, cap in pairs(AH_INSTEAD) do check.caps[id] = cap end
-  return list, check, need, qprice, depth
+  return list, check, need, qprice, depth, inv
 end
 
 local function underMargin(check)
@@ -422,7 +478,7 @@ function BavvbScanShopCheck()
   for _, e in ipairs(shop.recipes) do
     local c = check.recipes[e.id]
     if c and c.flagged then
-      say("queue: " .. color(RED, c.name) .. (c.profit and (" makes " .. money(c.profit) .. " per craft on " .. (c.exit or "?")) or " can't be priced")
+      say("queue: " .. color(RED, c.name) .. (c.profit and (" makes " .. money(c.profit + (c.saved or 0)) .. " per craft on " .. (c.exit or "?")) or " can't be priced")
         .. ", under the " .. pctText(c.pct) .. " return it must keep.")
     end
   end
@@ -750,7 +806,7 @@ end
 -- profit both ways, and the worst case paying every max price. Plus everything shopping() returns.
 queueTotals = function(fav)
   local res = prices(fav)
-  local list, check, need, qprice, depth = shopping(fav, res)
+  local list, check, need, qprice, depth, inv = shopping(fav, res)
   local shop = BavvbScanShop()
   local revenue, market, unpriced = 0, 0, 0
   for _, e in ipairs(shop.recipes) do
@@ -760,46 +816,7 @@ queueTotals = function(fav)
       market = market + e.count * c.cost
     else unpriced = unpriced + 1 end
   end
-  local saved, savedItem = 0, {}
-  for _, l in ipairs(need.buy) do
-    local now = res.book.price(l.item).reagent
-    if now and (l.held or 0) > 0 and BavvbScanLots and BavvbScanBookCore then
-      local capped = {}
-      for i, x in ipairs(BavvbScanLots(l.item, res.faction)) do capped[i] = { units = x.units, unit = x.unit and math.min(x.unit, now) or nil } end
-      local part = BavvbScanBookCore.paidCost(capped, stockCount(l.item), l.held, now)
-      if part and l.held * now - part > 0 then
-        saved = saved + (l.held * now - part)
-        savedItem[l.item] = (savedItem[l.item] or 0) + (l.held * now - part)
-      end
-    end
-  end
-  -- what inventory saves, per recipe (Josh, 2026-12-13: the Queue's recipe rows showed market figures under inventory
-  -- cards): each reagent's saving split over the queued recipes by the units each uses of it, so the rows add up to
-  -- the cards. A reagent no recipe lists on its own (shouldn't happen) is split evenly.
-  local byRecipe = {}
-  if saved > 0 then
-    local uses, total = {}, {}
-    for _, e in ipairs(shop.recipes) do
-      local own = Core.shopping(fav, res.inter, { { id = e.id, count = e.count } }, held)
-      local u = {}
-      for _, part in ipairs({ own.buy or {}, own.vendor or {} }) do
-        for _, l in ipairs(part) do
-          if savedItem[l.item] then
-            u[l.item] = (u[l.item] or 0) + (l.qty or 0)
-            total[l.item] = (total[l.item] or 0) + (l.qty or 0)
-          end
-        end
-      end
-      uses[e.id] = u
-      byRecipe[e.id] = 0
-    end
-    for item, amount in pairs(savedItem) do
-      for _, e in ipairs(shop.recipes) do
-        local share = (total[item] or 0) > 0 and ((uses[e.id][item] or 0) / total[item]) or (1 / #shop.recipes)
-        byRecipe[e.id] = byRecipe[e.id] + amount * share
-      end
-    end
-  end
+  local saved, byRecipe = inv.saved, inv.byRecipe
   local sess = Core.session(check, shop.recipes)
   return { revenue = revenue, market = market, saved = saved, savedBy = byRecipe, cost = market - saved, profit = revenue - market + saved,
     marketProfit = revenue - market, floor = sess.floor, unpriced = unpriced,

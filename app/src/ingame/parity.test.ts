@@ -1516,6 +1516,19 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       M.resetStock()
       q = M.queueTotals(BavvbScanFavorites)
       o.split = { potion = q.savedBy[13], bag = q.savedBy[10], saved = q.saved }
+      -- the Keep % judged with inventory (2.31): a return the market figures miss passes once stock's saving counts;
+      -- the caps leave room for it
+      do
+        local F, res = BavvbScanFavorites, M.prices(BavvbScanFavorites)
+        local E = { { id = 13, count = 2 } }
+        local base = BavvbScanFavCore.checkList(F, res.book.price, res.inter, E, { pct = 1000 }, {}, nil)
+        local c = base.recipes[13]
+        local inv = BavvbScanFavCore.checkList(F, res.book.price, res.inter, E, { pct = 1000 }, {}, nil, { [13] = c.cost * 0.95 })
+        local small = BavvbScanFavCore.checkList(F, res.book.price, res.inter, E, { pct = 10 }, {}, nil, { [13] = 300 })
+        local smallInv = BavvbScanFavCore.checkList(F, res.book.price, res.inter, E, { pct = 10 }, {}, nil, { [13] = 400 })
+        o.keep = { base = c.flagged, inv = inv.recipes[13].flagged, invCap = inv.caps[8] ~= nil,
+          capUp = (smallInv.caps[8] or 0) - (small.caps[8] or 0), sess = BavvbScanFavCore.session(inv, E).floor, atCaps = inv.recipes[13].atCaps }
+      end
       return o`)
     const now2 = Math.round(2 * out.herbNow)
     // no purchase record: today's price, nothing from stock
@@ -1539,6 +1552,11 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(Math.abs(out.avg.cost * 2 - out.cost)).toBeLessThan(1e-6)
     expect(Math.abs(out.avg.profit * 2 - out.avg.qProfit)).toBeLessThan(1e-6)
     expect(out.split.bag).toBe(0)
+    expect(out.keep.base).toBe(true)      // 1000% at market: under it
+    expect(out.keep.inv).toBe(false)      // with stock's saving: kept
+    expect(out.keep.invCap).toBe(true)    // so it sets max prices again
+    expect(out.keep.capUp).toBeGreaterThan(0) // a bigger saving, higher caps
+    expect(Math.abs(out.keep.sess - 2 * out.keep.atCaps)).toBeLessThan(1e-6)
     expect(Math.abs(out.split.potion - out.split.saved)).toBeLessThan(1e-6)
   })
   it('unitsAtOrBelow (2.27): the held units (the cheapest used ones gone) paid at most the price; no record counts as at the price', () => {

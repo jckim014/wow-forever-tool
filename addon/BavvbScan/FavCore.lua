@@ -705,9 +705,12 @@ end
 -- atCaps = the profit per craft if every cap is paid (value x p / (1 + p)), for C.session.
 -- `qprice` (optional, C.queuePrices): the queue's prices at depth; the profit is then the model's less what the
 -- queue's amounts cost above today's prices (info.extra per craft). Without it, today's prices.
+-- `saved` (optional, { [id] = copper per craft }): what your inventory saves on the recipe (stock at what you paid; Josh,
+-- 2026-12-13): the return is judged on profit + saved against cost - saved, and the caps leave room for it. value,
+-- profit and cost stay market figures (info.saved carries the saving).
 -- Returns { recipes = { [id] = { name, exit, exits, value, profit, cost, pct, keep, flagged, factor, atCaps } },
 -- caps = { [item] = copper } }.
-function C.checkList(fav, price, inter, entries, ret, exits, qprice)
+function C.checkList(fav, price, inter, entries, ret, exits, qprice, saved)
   local pctOf = C.returnOf(ret)
   qprice = qprice or price
   local chained = {}
@@ -724,10 +727,12 @@ function C.checkList(fav, price, inter, entries, ret, exits, qprice)
       local info = { name = r.name, exit = exit and exit.name, exits = names, value = exit and exit.value, profit = exit and exit.profit }
       info.pct = pctOf(e.id)
       local p = info.pct / 100
+      local s = (saved and saved[e.id]) or 0
+      info.saved = s > 0 and s or nil
       local function judge()
         info.cost = (info.value and info.profit) and info.value - info.profit or nil
-        info.keep = info.cost and info.cost * p or nil
-        info.flagged = info.profit == nil or info.keep == nil or info.profit < info.keep
+        info.keep = info.cost and (info.cost - s) * p or nil
+        info.flagged = info.profit == nil or info.keep == nil or info.profit + s < info.keep
       end
       judge()
       -- what one craft buys, as the list buys it
@@ -757,7 +762,7 @@ function C.checkList(fav, price, inter, entries, ret, exits, qprice)
       end
       info.extra = extra
       if priced and ah > 0 then
-        local f = (info.value / (1 + p) - fixed) / ah
+        local f = (info.value / (1 + p) - fixed + s) / ah
         info.factor = f
         if f > 0 and not info.flagged then -- a recipe already under its return sets no caps (it is flagged instead)
           info.atCaps = info.value * p / (1 + p)
@@ -795,7 +800,7 @@ function C.session(check, entries)
       if c.profit == nil then unpriced = unpriced + 1
       else
         expected = expected + n * c.profit
-        floor = floor + n * (c.atCaps or c.profit)
+        floor = floor + n * (c.atCaps or (c.profit + (c.saved or 0)))
       end
     end
   end
