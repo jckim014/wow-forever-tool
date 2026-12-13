@@ -1724,6 +1724,45 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.first).toBe(out.want1)
     expect(out.second).toBe(out.want2)
   })
+  it('cost with your stock at what you paid (2.23): Crafts hover: one craft with held units at their paid cost; Shopping: the whole queue, held first, the rest at the queue price', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+      local function copper(t) -- "1g 02s 03c" -> 10203
+        t = BAVVB_PLAIN(t or ""); local n = 0
+        for v, u in t:gmatch("(%d+)([gsc])") do n = n + tonumber(v) * ({ g = 10000, s = 100, c = 1 })[u] end
+        return n
+      end
+      local function lines(tip)
+        local o = {}
+        for _, l in ipairs(tip) do if type(l) == "table" then o[BAVVB_PLAIN(l[1])] = BAVVB_PLAIN(l[2]) end end
+        return o
+      end
+      TSM_API = { GetPlayerTotals = function(s) return s == "i:8" and 2 or 0, 0, 0, 0 end } -- 2 Herb held (one craft's worth)
+      BAVVB_PROF = "Alchemy"
+      BAVVB_LEARNED = { [13] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local o = {}
+      o.before = lines(BAVVB_ROW("Potion").spec.tip())
+      -- held but no purchase record: today's price, so no second line; then the 2 bought at 1s each
+      BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100" } } }
+      BavvbScanFavRefresh()
+      local t = lines(BAVVB_ROW("Potion").spec.tip())
+      o.cost, o.paid = copper(t["Cost"]), copper(t["Cost, your stock first"])
+      for k, v in pairs(t) do if k:find("^Profit  %(") then o.profit = v end end
+      o.profitPaid = t["Profit, your stock first"]
+      o.herbNow = BavvbScanReagentNow(8)
+      -- the queue: 2 Potions need 4 Herb: 2 held at 1s, 2 at the queue's price
+      BavvbScanShop().recipes = { { id = 13, count = 2 } }
+      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+      local function cell(name) for _, f in ipairs(BAVVB_FRAMES) do if f.shown and f.spec and f.spec.left and BAVVB_PLAIN(f.spec.left):find(name, 1, true) == 1 then return copper(f.spec.cells[6]) end end end
+      o.total, o.withStock = cell("Total expected cost"), cell("With your stock at what you paid")
+      return o`)
+    expect(out.before['Cost, your stock first']).toBeUndefined() // no purchase record: same as today, no second line
+    expect(out.paid).toBe(200)
+    expect(out.cost).toBe(Math.round(2 * out.herbNow))
+    expect(out.profitPaid).toBeDefined()
+    expect(out.withStock).toBe(out.total - Math.round(2 * out.herbNow) + 200)
+  })
 })
 
 describe('CraftPanel.lua: a long name with its stock count', () => {

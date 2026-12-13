@@ -1280,12 +1280,24 @@ local function recipeTip(r, used, book, knownNow)
     end
   end
   t[#t + 1] = { color(GOLD, "Cost"), money(r.cheapest) }
+  -- one craft with the units you hold (both accounts) at what you paid, the rest at today's price (Josh, 2026-12-12:
+  -- "show both"); only when it differs from today's cost
+  local paid
+  if r.cheapest and BavvbScanLots and BavvbScanBookCore then
+    local h = {}
+    for _, l in ipairs(r.lines) do if l.item then h[l.item] = stockCount(l.item) end end
+    paid = BavvbScanPaidCraftCost(r.id, h)
+    if paid then paid = math.floor(paid + 0.5) end
+    if paid and math.abs(paid - r.cheapest) < 1 then paid = nil end
+  end
+  if paid then t[#t + 1] = { color(GOLD, "Cost, your stock first"), money(paid) } end
   historyLines(t, r)
   -- only the exit in use (Josh, 2026-12-06), labelled Profit to line up with Cost; the others are on the Exit cell
   if used then
     local at = exitShort(used.name)
     if used.name == "AH" and r.ahPrice then at = at .. ", sells " .. money(r.ahPrice) .. " each" end
     t[#t + 1] = { color(GOLD, "Profit") .. color(GREY, "  (" .. at .. ")"), profitText(used.profit) }
+    if paid and used.profit then t[#t + 1] = { color(GOLD, "Profit, your stock first"), profitText(used.profit + r.cheapest - paid) } end
   else
     t[#t + 1] = { color(GOLD, "Profit"), color(GREY, "no exit") }
   end
@@ -1915,12 +1927,27 @@ local function buildShop(fav, res)
   for _, l in ipairs(need.vendor) do
     if l.need > 0 then vendor = vendor + l.need * ((fav.items[l.item] or {}).vendor or 0) end
   end
+  -- the same reagents with the units you hold (both accounts) at what you paid, oldest first, the rest at the price
+  -- above (Josh, 2026-12-12: the actual cost of the whole queue; no breakdown)
+  local paidAh = 0
+  for _, l in ipairs(need.buy) do
+    if l.need > 0 then
+      local p = qprice(l.item).reagent
+      local c = p and BavvbScanLots and BavvbScanBookCore
+        and BavvbScanBookCore.paidCost(BavvbScanLots(l.item, res.faction), stockCount(l.item), l.need, p)
+      paidAh = paidAh + (c or (p and l.need * p) or 0)
+    end
+  end
   specs[#specs + 1] = { left = color(GOLD, "Total expected cost") .. color(GREY, "  ·  all reagents for the queue, at what its amounts cost" .. (unpriced > 0 and (", " .. unpriced .. " unpriced left out") or "")),
     cells = { "", "", "", "", "", money(ah + vendor) },
     tip = { "Total expected cost", { "Auction house", money(ah) }, { "Vendor", money(vendor) },
+      { "With your stock at what you paid", money(paidAh + vendor) },
       { "At most, paying every max price", money(capped + vendor) },
       color(GREY, "Every reagent the queue needs, including what you already hold: held units at today's price, units to buy at the average of the cheapest listings that cover them (custom and vendor prices as they are)."),
       color(GREY, "Cheap outliers (under half the price at the cheapest 5% of units) and walls (over 5x) are left out.") } }
+  specs[#specs + 1] = { left = color(GREY, "With your stock at what you paid"), indent = 8, cells = { "", "", "", "", "", money(paidAh + vendor) },
+    tip = { "With your stock at what you paid", "The same reagents, with the units you hold on both accounts at what you paid for them (oldest first), and only the rest at the price above.",
+      color(GREY, "Units with no purchase record (crafted, looted, from before the records) count at today's price. Max prices and Keep still use today's prices.") } }
   specs[#specs + 1] = { left = "" }
   -- each reagent green once the bags hold all the queue needs, red while any is missing from the bags (Josh,
   -- 2026-12-03: items left in the mailbox stalled his crafting twice); Mail = units waiting in the mailbox
