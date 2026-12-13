@@ -2043,8 +2043,10 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.rows.length).toBe(out.items.length)
     expect(out.card).toBe(true)
     expect(out.tip[1]).toMatch(/^Sells for/)
-    expect(out.tip[2]).toMatch(/^Your cost \((market|inventory)\)$/) // only two versions
-    expect(out.tip[3]).toMatch(/^Profit.* \[total\]$/)
+    expect(out.tip[2]).toMatch(/^Your cost \((market|inventory)\)$/) // the version used
+    expect(out.tip[3]).toMatch(/^Your cost \((market|inventory)\)$/) // the other, greyed, under it
+    expect(out.tip[2]).not.toBe(out.tip[3])
+    expect(out.tip[4]).toMatch(/^Profit.* \[total\]$/)
     // each row's profit = Sells for - Cost (the model's figures)
     for (const x of out.items) if (x.profit != null && x.cost != null && x.revenue != null) expect(Math.abs(x.revenue - x.cost - x.profit)).toBeLessThan(1)
     expect([...out.byName]).toEqual([...out.byName].sort((a: string, b: string) => a.localeCompare(b))) // a first click on Recipe: A to Z

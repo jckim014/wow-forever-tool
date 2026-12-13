@@ -269,6 +269,10 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   its Keep %), the message, Craft next (CraftPanel's running order via BavvbScanCraftNextNow / BavvbScanCraftStatus,
   times in its hover), Clear (twice). CraftPanel's dock() now records the open profession before stepping aside for
   the new window (Craft next needs it).
+  First check (2026-12-13): figures, Get hover, Make list, stepper/Keep/move all right. Changes: reagent hover short
+  (Need; Inventory with Bags / Bank / Mail / Other Characters / Other Account; Buy; Avg price (n); Max price; no
+  explanations); recipe names keep their rarity colour, under-Keep shows as a red Keep cell; Crafts hover shows both
+  cost versions side by side (the one used, the other greyed under it) and both profits.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

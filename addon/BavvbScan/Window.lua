@@ -815,16 +815,23 @@ local function craftTip(x)
   local exit = x.used and x.used.name or "no exit"
   t[#t + 1] = { "Sells for" .. paint("  " .. (exit == "AH" and "AH, after the 5% cut" or exit), C.faint), money(x.revenue) }
   -- Josh, 2026-12-13: "Your cost (inventory)" and "Your cost (market)"
-  -- only two versions, so it reads at a glance (Josh, 2026-12-13): (market) normally, (inventory) when your inventory
-  -- makes it cheaper, with the market lines under it
-  local stocked = x.choice and x.choice.saved > 0.5
-  t[#t + 1] = { stocked and "Your cost (inventory)" or "Your cost (market)", x.cost and (MINUS() .. money(x.cost)) or money(nil) }
-  t[#t + 1] = { (stocked and "Profit (inventory)" or "Profit (market)") .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
-  if stocked then
-    t[#t + 1] = { gap = true }
-    t[#t + 1] = { "Your cost (market)", money(x.row.cheapest), dim = true }
-    t[#t + 1] = { "Profit (market)", profit(x.used and x.used.profit), dim = true }
-    t[#t + 1] = "Inventory: the units you hold (both accounts), at what you paid, where that's cheaper than buying. Market: buying it all today."
+  -- the two cost versions side by side (Josh, 2026-12-13): the one used first, the other greyed under it; the same for
+  -- profit. Inventory is used when it makes the craft cheaper, else market.
+  local inv = x.choice and x.choice.saved > 0.5
+  local invCost, mktCost = x.cost, x.row.cheapest
+  local mktProfit = x.used and x.used.profit
+  local invProfit = x.profit
+  local function retTag(p, c) return (p and c and c > 0) and paint("   " .. pct(p / c), p >= 0 and C.pos or C.neg) or "" end
+  if inv then
+    t[#t + 1] = { "Your cost (inventory)", invCost and (MINUS() .. money(invCost)) or money(nil) }
+    t[#t + 1] = { "Your cost (market)", mktCost and (MINUS() .. money(mktCost)) or money(nil), dim = true }
+    t[#t + 1] = { "Profit (inventory)" .. retTag(invProfit, invCost), profit(invProfit), total = true }
+    t[#t + 1] = { "Profit (market)", profit(mktProfit), dim = true }
+  else
+    t[#t + 1] = { "Your cost (market)", mktCost and (MINUS() .. money(mktCost)) or money(nil) }
+    t[#t + 1] = { "Your cost (inventory)", invCost and (MINUS() .. money(invCost)) or money(nil), dim = true }
+    t[#t + 1] = { "Profit (market)" .. retTag(mktProfit, mktCost), profit(mktProfit), total = true }
+    t[#t + 1] = { "Profit (inventory)", profit(invProfit), dim = true }
   end
   local held = x.product and M.stockCount(x.product) or 0
   local target = x.product and M.craftedTarget(x.product)
@@ -1463,7 +1470,7 @@ local function makeQueue(parent)
         local ck = check.recipes[e.id]
         local name = (rec and rec.name) or ("recipe " .. e.id)
         local qc = rec and rec.product and qualityColor(rec.product)
-        r.name:SetText((ck and ck.flagged) and paint(name, C.neg) or (qc and paint(name, qc) or name))
+        r.name:SetText(qc and paint(name, qc) or name) -- rarity colour only; under its Keep % shows on the Keep cell
         r.count:SetText(tostring(e.count))
         local rid, n = e.id, e.count
         r.minus.onClick = function() M.queueSet(rid, math.max(1, n - 1)); refresh() end
@@ -1473,9 +1480,10 @@ local function makeQueue(parent)
         r.profit:SetText(ck and ck.profit and profit(n * ck.profit) or money(nil))
         local own = shop.retBy[rid]
         r.keep:SetLabel(M.pctText(ck and ck.pct or own or shop.ret))
-        r.keep.label:SetTextColor((own and C.text or C.muted)[1], (own and C.text or C.muted)[2], (own and C.text or C.muted)[3])
+        local kc = (ck and ck.flagged) and C.neg or (own and C.text or C.muted) -- red: under its Keep %
+        r.keep.label:SetTextColor(kc[1], kc[2], kc[3])
         r.keep.onClick = function() if BavvbScanAskReturn then BavvbScanAskReturn(rid, name) end end
-        r.keep.tip = { "Keep at least", "This recipe must return at least this % on its cost; its max prices keep it there." .. (own and "" or " (the queue's %; click to give it its own)") }
+        r.keep.tip = { "Keep at least", ((ck and ck.flagged) and "Under it now: no max prices for this recipe. " or "") .. "Click to set this recipe's own %." }
         r.up.onClick = function() M.queueMove(rid, -1); refresh() end
         r.down.onClick = function() M.queueMove(rid, 1); refresh() end
         r.del.onClick = function() M.queueRemove(rid); refresh() end
@@ -1535,34 +1543,27 @@ local function makeQueue(parent)
         r.each:SetText(eachText)
         local cap = q.check.caps[l.item]
         r.max:SetText(x.vendor and paint("vendor", C.faint) or (((l.buy or 0) > 0 and cap) and money(cap) or paint("—", C.faint)))
-        -- the row's hover: where your units are, why it's bought, what it costs
+        -- the row's hover, short (Josh, 2026-12-13): need, inventory and where it is, buy, the price for that many, max
         local w2 = l.where or {}
+        local mail = M.mailCount(l.item)
         local t = { { (l.name or "?"), qualityColor(l.item) } }
         t[#t + 1] = { "Need", tostring(l.need) }
         if x.vendor then
-          t[#t + 1] = { "In your bags", tostring(M.bagCount(l.item)) }
-          t[#t + 1] = { "In your mailbox (last visit)", tostring(M.mailCount(l.item)) }
-          t[#t + 1] = { "Buy at a vendor", tostring(l.buy or 0) }
-          t[#t + 1] = "Bought at a merchant (Buy for queue there), not on the Auctionator list."
+          t[#t + 1] = { "Bags", tostring(M.bagCount(l.item)) }
+          t[#t + 1] = { "Mail", tostring(mail) }
+          t[#t + 1] = { "Buy (vendor)", tostring(l.buy or 0), total = true }
+          if each then t[#t + 1] = { "Price", money(each) } end
         else
-          t[#t + 1] = { "From your inventory", tostring(l.held or 0) }
-          t[#t + 1] = { "   in your bags", tostring(w2.bags or 0), dim = true }
-          t[#t + 1] = { "   this character's bank and mail", tostring(w2.here or 0), dim = true }
-          t[#t + 1] = { "   other characters", tostring(w2.alts or 0), dim = true }
-          t[#t + 1] = { "   other account", tostring(w2.partner or 0), dim = true }
+          t[#t + 1] = { "Inventory", tostring(w2.total or 0) }
+          t[#t + 1] = { "   Bags", tostring(w2.bags or 0), dim = true }
+          t[#t + 1] = { "   Bank", tostring(math.max(0, (w2.here or 0) - mail)), dim = true }
+          t[#t + 1] = { "   Mail", tostring(mail), dim = true }
+          t[#t + 1] = { "   Other Characters", tostring(w2.alts or 0), dim = true }
+          t[#t + 1] = { "   Other Account", tostring(w2.partner or 0), dim = true }
           t[#t + 1] = { "Buy", tostring(l.buy or 0), total = true }
-          if (l.dearer or 0) > 0 then t[#t + 1] = paint(l.dearer .. " of yours were paid more than today's price, so these are bought instead.", C.amber) end
-          if d and (l.buy or 0) > 0 then
-            t[#t + 1] = { gap = true }
-            t[#t + 1] = { "Today's price", money(d.now), dim = true }
-            t[#t + 1] = { "Buying " .. d.buy .. ": average", money(math.floor(d.each + 0.5)), dim = true }
-            t[#t + 1] = { "Listed (outliers left out)", tostring(d.listed), dim = true }
-            if d.short > 0 then t[#t + 1] = paint("Only " .. d.listed .. " listed: the rest are priced at the dearest listing.", C.neg) end
-          end
-          if cap then
-            t[#t + 1] = { "Max price", money(cap) }
-            t[#t + 1] = "The most per unit that keeps the recipe's return; Make list asks only for the units listed under it."
-          end
+          if (l.buy or 0) > 0 and each then t[#t + 1] = { "Avg price (" .. l.buy .. ")", money(math.floor(each + 0.5)) } end
+          if (l.buy or 0) > 0 and cap then t[#t + 1] = { "Max price", money(cap) } end
+          if (l.dearer or 0) > 0 then t[#t + 1] = paint(l.dearer .. " of yours cost more than buying today", C.amber) end
         end
         r.tip = t
         r:Show()
