@@ -2153,6 +2153,47 @@ describe('Window.lua: the new Queue tab (UI overhaul step 4)', () => {
   })
 })
 
+describe('Window.lua: the new Stock tab (UI overhaul step 5)', () => {
+  const edits: Edits = { ...emptyEdits(), deTable: [band] }
+  const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  it('crafted goods and materials as rows; cover − / +; Queue shortfall; a total', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
+      local o = {}
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      local robe = BavvbScanFavorites.recipes[12].product
+      BavvbScanDB.stockSeedVersion = 99
+      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 0, k = "m", t = 5, auto = true },
+        [robe] = { n = 2, k = "c", t = 5, cover = 1 } }
+      BavvbScanBSFToggle("new")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanDB.bsfTab = "stock"
+      BavvbScanBSFRefresh()
+      local v = BavvbScanBSF.window().views.stock
+      local function shown(list) local n = 0 for _, r in ipairs(list) do if r.shown then n = n + 1 end end return n end
+      o.crafted, o.materials = shown(v.cRows), shown(v.mRows)
+      o.robeTarget = BAVVB_PLAIN(v.cRows[1].target.label.text)
+      v.cRows[1].plus.onClick(v.cRows[1].plus)
+      o.coverUp = BavvbScanDB.stockTargets[robe].cover
+      v.cRows[1].minus.onClick(v.cRows[1].minus)
+      o.coverBack = BavvbScanDB.stockTargets[robe].cover
+      v.queueBtn.onClick(v.queueBtn)
+      o.queued = #BavvbScanShop().recipes
+      o.note = BAVVB_PLAIN(v.note.text)
+      o.total = v.total:IsShown()
+      return o`)
+    expect(out.crafted).toBe(1)
+    expect(out.materials).toBeGreaterThanOrEqual(1)
+    expect(out.robeTarget).toBe('2')
+    expect(out.coverUp).toBe(2)
+    expect(out.coverBack).toBe(1)
+    expect(out.queued).toBe(1)
+    expect(out.note).toMatch(/^Stock: queued 1 recipe/)
+    expect(out.total).toBe(true)
+  })
+})
+
 describe('CraftPanel.lua: a long name with its stock count', () => {
   it('keeps the count whole and shortens the name with "..." only when it does not fit', () => {
     const edits: Edits = { ...emptyEdits(), deTable: [band] }

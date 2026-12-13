@@ -1762,6 +1762,223 @@ local function makeQueue(parent)
   return v
 end
 
+-- ---------- the Stock tab (step 5) ----------
+-- The old Stock tab's content in the new style: crafted goods (target, held, to craft, cover − n +; Queue shortfall)
+-- and materials (target, grey when it comes from the covers; held; to buy; max price = the 7-day price; held value; to
+-- fill; a total). Targets: click to change (the old window's dialog: blank = from the covers, 0 removes it); Add
+-- material: shift-click an item or type its name. Counts across both accounts (the common pool); the lines come from
+-- Model.lua's stockLines (the queue's own needs don't count as stock).
+local function makeStock(parent)
+  local v = CreateFrame("Frame", nil, parent)
+  v:SetAllPoints()
+  v.view = CreateFrame("Frame", nil, v)
+  v.view:SetAllPoints()
+  if v.view.SetClipsChildren then v.view:SetClipsChildren(true) end
+  v.view:EnableMouseWheel(true)
+  v.scroll = 0
+  v.content = CreateFrame("Frame", nil, v.view)
+  v.content:SetPoint("TOPLEFT"); v.content:SetPoint("TOPRIGHT")
+  v.content:SetHeight(10)
+  v.view:SetScript("OnMouseWheel", function(_, d)
+    local max = math.max(0, (v.content:GetHeight() or 0) - (v.view:GetHeight() or 0))
+    v.scroll = math.max(0, math.min(max, v.scroll - d * 40))
+    v.content:ClearAllPoints()
+    v.content:SetPoint("TOPLEFT", 0, v.scroll); v.content:SetPoint("TOPRIGHT", 0, v.scroll)
+  end)
+  local c = v.content
+  local CC = { { "Target", 70 }, { "Held", 64 }, { "To craft", 70 }, { "Cover (crafts)", 110 } }
+  local MC = { { "Target", 64 }, { "Held", 64 }, { "To buy", 64 }, { "Max price", 84 }, { "Held value", 90 }, { "To fill", 90 } }
+  local function colX(cols, i) local x = 0; for k = i + 1, #cols do x = x + cols[k][2] end; return x end
+  local function header(cols)
+    local h = CreateFrame("Frame", nil, c)
+    h:SetHeight(24)
+    local f = text(h, 12, "medium", C.muted); f:SetPoint("LEFT", 8, 0); f:SetText("Item")
+    for i, col in ipairs(cols) do
+      local t = text(h, 12, "medium", C.muted, "CENTER")
+      t:SetPoint("RIGHT", h, "RIGHT", -colX(cols, i), 0); t:SetWidth(col[2]); t:SetText(col[1])
+    end
+    local ln = tex(h, "BORDER", C.line)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    return h
+  end
+  local function title(label)
+    local f = text(c, 11, "medium", C.muted)
+    f:SetText(label)
+    return f
+  end
+  v.cTitle, v.mTitle = title("CRAFTED GOODS"), title("MATERIALS")
+  v.cHint = text(c, 12, "regular", C.faint); v.cHint:SetText("right-click a recipe in Crafts to add one")
+  v.mHint = text(c, 12, "regular", C.faint); v.mHint:SetText("both accounts · what's short goes on the Auctionator list")
+  v.queueBtn = button(c, "Queue shortfall", "primary", function() state.snote = M.queueStock(); refresh() end)
+  v.queueBtn:SetHeight(24)
+  v.queueBtn.tip = { "Queue shortfall", "Queues the crafts that cover each crafted good's shortfall (what's already queued counts)." }
+  v.addBtn = button(c, "Add material", nil, function() if BavvbScanAskMaterial then BavvbScanAskMaterial() end end)
+  v.addBtn:SetHeight(24)
+  v.addBtn.tip = { "Add material", "Shift-click the item (bags, a recipe, the auction house) or type its name; then its target." }
+  v.cHead, v.mHead = header(CC), header(MC)
+  v.note = text(c, 12, "regular", C.gold)
+  v.cRows, v.mRows = {}, {}
+  local function cell(r, cols, i)
+    local t = text(r, 13, "regular", C.text, "CENTER")
+    t:SetPoint("RIGHT", r, "RIGHT", -colX(cols, i), 0); t:SetWidth(cols[i][2])
+    return t
+  end
+  local function baseRow(cols)
+    local r = CreateFrame("Button", nil, c)
+    r:SetHeight(30)
+    r.bg = tex(r, "BACKGROUND", C.hover); r.bg:SetAllPoints(); r.bg:SetAlpha(0)
+    r.stripe = tex(r, "BACKGROUND", { 1, 1, 1 }, 0.035)
+    r.stripe:SetDrawLayer("BACKGROUND", -1)
+    r.stripe:SetAllPoints(); r.stripe:Hide()
+    r.icon = iconButton(r, 22)
+    r.icon:SetPoint("LEFT", 8, 0)
+    r.name = text(r, 13, "regular", C.text)
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(cols, 0) + 6), 0)
+    -- the target: a number you click to change
+    r.target = button(r, "0", "ghost", nil, cols[1][2] - 12)
+    r.target:SetHeight(22)
+    r.target:SetPoint("RIGHT", r, "RIGHT", -(colX(cols, 1) + 6), 0)
+    r:SetScript("OnEnter", function(self) self.bg:SetAlpha(1); if self.tip then showTip(self, self.tip) end end)
+    r:SetScript("OnLeave", function(self) self.bg:SetAlpha(0); hideTip() end)
+    return r
+  end
+  local function craftedRow(i)
+    local r = v.cRows[i]
+    if r then return r end
+    r = baseRow(CC)
+    r.held, r.short = cell(r, CC, 2), cell(r, CC, 3)
+    r.minus = button(r, "-", nil, nil, 24); r.minus:SetHeight(22)
+    r.count = text(r, 13, "regular", C.text, "CENTER"); r.count:SetWidth(36)
+    r.plus = button(r, "+", nil, nil, 24); r.plus:SetHeight(22)
+    r.plus:SetPoint("RIGHT", r, "RIGHT", -12, 0)
+    r.count:SetPoint("RIGHT", r.plus, "LEFT", -2, 0)
+    r.minus:SetPoint("RIGHT", r.count, "LEFT", -2, 0)
+    v.cRows[i] = r
+    return r
+  end
+  local function materialRow(i)
+    local r = v.mRows[i]
+    if r then return r end
+    r = baseRow(MC)
+    r.held, r.short, r.max, r.value, r.fill = cell(r, MC, 2), cell(r, MC, 3), cell(r, MC, 4), cell(r, MC, 5), cell(r, MC, 6)
+    v.mRows[i] = r
+    return r
+  end
+  v.total = CreateFrame("Frame", nil, c)
+  v.total:SetHeight(30)
+  v.total.band = tex(v.total, "BACKGROUND", { 0.133, 0.153, 0.192 }); v.total.band:SetAllPoints()
+  v.total.k = text(v.total, 14, "semi", C.text); v.total.k:SetPoint("LEFT", 12, 0); v.total.k:SetText("Total")
+  v.total.value = cell(v.total, MC, 5); v.total.fill = cell(v.total, MC, 6)
+  setFont(v.total.value, "semi", 14); setFont(v.total.fill, "semi", 14)
+  v.total.note = text(v.total, 12, "regular", C.muted); v.total.note:SetPoint("LEFT", v.total.k, "RIGHT", 12, 0)
+  v.empty1 = text(c, 13, "regular", C.faint); v.empty2 = text(c, 13, "regular", C.faint)
+
+  function v.Update(self, fav)
+    local res = M.prices(fav)
+    local need
+    if #BavvbScanShop().recipes > 0 then local _, _, n = M.shopping(fav, res); need = n end
+    local lines = M.stockLines(fav, need)
+    local week = function(id) return Core.week(BavvbScanApi, res.faction, id) end
+    local y = -14
+    -- crafted goods
+    self.cTitle:ClearAllPoints(); self.cTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6)
+    self.cHint:ClearAllPoints(); self.cHint:SetPoint("LEFT", self.cTitle, "RIGHT", 10, 0)
+    self.queueBtn:ClearAllPoints(); self.queueBtn:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
+    y = y - 32
+    self.cHead:ClearAllPoints(); self.cHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.cHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+    y = y - 26
+    for i, l in ipairs(lines.c) do
+      local r = craftedRow(i)
+      r:ClearAllPoints(); r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      if i % 2 == 0 then r.stripe:Show() else r.stripe:Hide() end
+      r.icon:SetItem(l.id)
+      local qc = qualityColor(l.id)
+      r.name:SetText(qc and paint(l.name, qc) or l.name)
+      local id, name = l.id, l.name
+      r.target:SetLabel(tostring(l.target))
+      r.target.onClick = function() if BavvbScanAskTarget then BavvbScanAskTarget(id, "c", name) end end
+      r.target.tip = { "Target", "Click to change it (0 or blank removes it)." }
+      r.held:SetText(tostring(l.held))
+      r.short:SetText(l.short > 0 and paint(tostring(l.short), C.neg) or "")
+      r.count:SetText(tostring(l.cover or 0))
+      r.minus.onClick = function() if (l.cover or 0) > 0 then M.stepCover(id, -1); refresh() end end
+      r.plus.onClick = function() M.stepCover(id, 1); refresh() end
+      local queued = l.free - l.held
+      local t = { { name, qc }, { "Target", tostring(l.target) }, { "Held (both accounts)", tostring(l.held) } }
+      if queued > 0 then t[#t + 1] = { "Queued", tostring(queued) } end
+      t[#t + 1] = { "To craft", tostring(l.short), total = true }
+      t[#t + 1] = { "Cover", (l.cover or 0) .. " crafts' worth of materials", dim = true }
+      r.tip = t
+      r:Show()
+      y = y - 30
+    end
+    for i = #lines.c + 1, #self.cRows do self.cRows[i]:Hide() end
+    self.empty1:ClearAllPoints()
+    if #lines.c == 0 then self.empty1:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6); self.empty1:SetText("No crafted goods yet: right-click a recipe in Crafts."); self.empty1:Show(); y = y - 30
+    else self.empty1:Hide() end
+    -- materials
+    y = y - 20
+    self.mTitle:ClearAllPoints(); self.mTitle:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6)
+    self.mHint:ClearAllPoints(); self.mHint:SetPoint("LEFT", self.mTitle, "RIGHT", 10, 0)
+    self.addBtn:ClearAllPoints(); self.addBtn:SetPoint("TOPRIGHT", c, "TOPRIGHT", -14, y)
+    y = y - 32
+    self.mHead:ClearAllPoints(); self.mHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.mHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+    y = y - 26
+    local heldValue, fillCost, unpriced = 0, 0, 0
+    for i, l in ipairs(lines.m) do
+      local r = materialRow(i)
+      r:ClearAllPoints(); r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      if i % 2 == 0 then r.stripe:Show() else r.stripe:Hide() end
+      r.icon:SetItem(l.id)
+      local qc = qualityColor(l.id)
+      r.name:SetText(qc and paint(l.name, qc) or l.name)
+      local id, name = l.id, l.name
+      local w = week(id)
+      local hv, fc = w and l.held * w or nil, w and l.short * w or nil
+      if w then heldValue, fillCost = heldValue + hv, fillCost + fc else unpriced = unpriced + 1 end
+      r.target:SetLabel(tostring(l.target))
+      local tc = l.auto and C.muted or C.text -- grey: from the covers; white: your own
+      r.target.label:SetTextColor(tc[1], tc[2], tc[3])
+      r.target.onClick = function() if BavvbScanAskTarget then BavvbScanAskTarget(id, "m", name) end end
+      r.target.tip = { "Target", "Click to change it: a number of your own, blank = from the covers, 0 removes it." }
+      r.held:SetText(tostring(l.held))
+      r.short:SetText(l.short > 0 and paint(tostring(l.short), C.neg) or "")
+      r.max:SetText(w and money(w) or paint("none", C.faint))
+      r.value:SetText((hv and hv > 0) and money(hv) or "")
+      r.fill:SetText((fc and fc > 0) and money(fc) or "")
+      local t = { { name, qc }, { "Target" .. (l.auto and "  (from the covers)" or ""), tostring(l.target) } }
+      for _, part in ipairs(l.parts or {}) do t[#t + 1] = { "   " .. part.name .. "  x" .. part.cover, tostring(part.units), dim = true } end
+      t[#t + 1] = { "Held (both accounts)", tostring(l.held) }
+      if l.free ~= l.held then t[#t + 1] = { "Used by the queue", tostring(l.held - l.free), dim = true } end
+      t[#t + 1] = { "To buy", tostring(l.short), total = true }
+      t[#t + 1] = { "Max price (7-day)", w and money(w) or "none" }
+      if l.short > 0 and not w then t[#t + 1] = paint("No 7-day price: not put on the list.", C.neg) end
+      r.tip = t
+      r:Show()
+      y = y - 30
+    end
+    for i = #lines.m + 1, #self.mRows do self.mRows[i]:Hide() end
+    self.empty2:ClearAllPoints()
+    if #lines.m == 0 then
+      self.empty2:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 6); self.empty2:SetText("No materials yet: Add material, above."); self.empty2:Show()
+      self.total:Hide(); y = y - 30
+    else
+      self.empty2:Hide()
+      self.total:ClearAllPoints(); self.total:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y - 4); self.total:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      self.total.value:SetText(money(heldValue))
+      self.total.fill:SetText(fillCost > 0 and money(fillCost) or "")
+      self.total.note:SetText(unpriced > 0 and (unpriced .. " without a 7-day price left out") or "")
+      self.total:Show()
+      y = y - 38
+    end
+    self.note:ClearAllPoints(); self.note:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y - 8)
+    self.note:SetText(state.snote or "")
+    c:SetHeight(-y + 30)
+  end
+  return v
+end
+
 local function makePlaceholder(parent, what)
   local v = CreateFrame("Frame", nil, parent)
   v:SetAllPoints()
@@ -1948,7 +2165,7 @@ local function makeWindow()
   f.views = {
     crafts = makeCrafts(body),
     queue = makeQueue(body),
-    stock = makePlaceholder(body, "The new Stock tab comes in step 5.\nThe old window's Stock tab works meanwhile (/bsf)."),
+    stock = makeStock(body),
   }
   f.settings = makeSettings(body)
 
