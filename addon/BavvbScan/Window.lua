@@ -1326,7 +1326,7 @@ local function makeQueue(parent)
   v.rTitle = section("RECIPES")
   v.gTitle = section("REAGENTS")
   v.legend = text(c, 12, "regular", C.muted)
-  v.legend:SetText(paint("●", C.pos) .. " in your bags     " .. paint("●", C.blue) .. " get from your inventory     " .. paint("●", C.gold) .. " buy")
+  v.legend:SetText(paint("●", C.pos) .. " in your bags     " .. paint("●", C.amber) .. " get from your inventory     " .. paint("●", C.neg) .. " buy")
 
   -- column headers (right to left from the row's right edge; the name takes the rest)
   local RCOLS = { { "Crafts", 104 }, { "Cost", 88 }, { "Revenue", 88 }, { "Profit", 88 }, { "Keep", 56 }, { "", 84 } }
@@ -1412,9 +1412,9 @@ local function makeQueue(parent)
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
     r.name:SetPoint("RIGHT", r, "RIGHT", -118, 0)
-    r.get = text(r, 13, "semi", C.blue, "CENTER") -- get: from your inventory (blue, as the inventory tag)
+    r.get = text(r, 13, "semi", C.amber, "CENTER") -- get: amber; buy: red (Josh kept these, 2026-12-13)
     r.get:SetPoint("RIGHT", r, "RIGHT", -56, 0); r.get:SetWidth(56)
-    r.buy = text(r, 13, "semi", C.gold, "CENTER") -- buy: gold, as the Make list button (red is for losses only)
+    r.buy = text(r, 13, "semi", C.neg, "CENTER")
     r.buy:SetPoint("RIGHT", r, "RIGHT", 0, 0); r.buy:SetWidth(56)
     r:SetScript("OnEnter", function(self) if not self.isSel then self.bg:SetAlpha(1) end end)
     r:SetScript("OnLeave", function(self) if not self.isSel then self.bg:SetAlpha(0) end end)
@@ -1636,7 +1636,7 @@ local function makeQueue(parent)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -(DET_W + 22), 0)
         local l = x.l
-        local dc = x.buy > 0 and C.gold or (x.get > 0 and C.blue or C.pos)
+        local dc = x.buy > 0 and C.neg or (x.get > 0 and C.amber or C.pos)
         r.dot:SetColorTexture(dc[1], dc[2], dc[3])
         r.icon:SetItem(l.item)
         r.name:SetText((l.name or "?") .. (x.vendor and paint("  vendor", C.faint) or ""))
@@ -1668,7 +1668,7 @@ local function makeQueue(parent)
         local out = {}
         out[#out + 1] = { "Need", tostring(l.need) }
         out[#out + 1] = { "− In your bags", tostring(sel.bags) }
-        out[#out + 1] = { "− Get", tostring(sel.get), color = sel.get > 0 and C.blue or C.muted }
+        out[#out + 1] = { "− Get", tostring(sel.get), color = sel.get > 0 and C.amber or C.muted }
         if sel.get > 0 then
           if sel.vendor then out[#out + 1] = { "Mail", tostring(sel.get), color = C.muted, small = true, indent = 12 }
           else
@@ -1680,10 +1680,10 @@ local function makeQueue(parent)
           end
         end
         out[#out + 1] = { rule = true, double = true }
-        out[#out + 1] = { sel.vendor and "= Buy (vendor)" or "= Buy", tostring(sel.buy), color = sel.buy > 0 and C.gold or C.muted, bold = true }
+        out[#out + 1] = { sel.vendor and "= Buy (vendor)" or "= Buy", tostring(sel.buy), color = sel.buy > 0 and C.neg or C.muted, bold = true }
         local each = sel.vendor and vendorPrice(fav, l.item) or (d and d.each) or now
         if sel.buy > 0 and each then
-          out[#out + 1] = { "× " .. money(math.floor(each + 0.5)) .. " each", "" }
+          out[#out + 1] = { "×", money(math.floor(each + 0.5)) } -- the unit price, under the amount (Josh, 2026-12-13)
           out[#out + 1] = { "Cost", money(sel.buy * each), band = true } -- the line the eye lands on (Josh, 2026-12-13)
         end
         if not sel.vendor then
