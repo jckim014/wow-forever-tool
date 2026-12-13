@@ -1916,6 +1916,22 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       o.starredFirst = t.items[1].name
       o.tab = w.views.crafts:IsShown()
       o.queueHidden = not w.views.queue:IsShown()
+      -- column widths: a saved width moves the columns after it; double-clicking the grip resets it
+      local before = t:Positions()[4].x
+      BavvbScanDB.bsfCols.crafts.cost = 150
+      t:Layout()
+      o.moved = t:Positions()[4].x - before
+      t.grips[3].scripts.OnDoubleClick(t.grips[3])
+      o.reset = t:Positions()[4].x - before
+      -- the profession dropdown: the professions this character has opened; picking one shows it
+      BavvbScanDB.known["Player-1-ABC"].Alchemy = { at = 1, learned = 1, matched = 0, ids = {} } -- Alchemy opened once before
+      w.prof.onClick(w.prof)
+      local menu = BavvbScanBSFMenu
+      o.menu = {}
+      for _, b in ipairs(menu.buttons) do if b.shown then o.menu[#o.menu + 1] = BAVVB_PLAIN(b.label.text) end end
+      for _, b in ipairs(menu.buttons) do if BAVVB_PLAIN(b.label.text) == "Alchemy" then b.scripts.OnClick(b) end end
+      o.picked = BAVVB_PLAIN(w.prof.label.text)
+      o.pickedRows = #t.items
       BavvbScanBSFToggle("old")
       o.after = { flag = tostring(BavvbScanDB.bsfNew), shown = w:IsShown() }
       return o`)
@@ -1932,6 +1948,11 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.tab).toBe(true)
     expect(out.queueHidden).toBe(true)
     expect(out.after).toEqual({ flag: 'nil', shown: false })
+    expect(out.moved).toBe(150 - 92)
+    expect(out.reset).toBe(0)
+    expect(out.menu).toEqual(['Alchemy', 'Tailoring'])
+    expect(out.picked).toMatch(/^Alchemy/)
+    expect(out.pickedRows).toBeGreaterThan(0)
   })
 })
 

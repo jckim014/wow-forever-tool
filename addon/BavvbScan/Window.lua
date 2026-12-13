@@ -124,7 +124,7 @@ local function button(parent, label, style, onClick, w)
   b.bg:SetAllPoints()
   if style == "ghost" then b.bg:SetAlpha(0) end
   border(b, style == "primary" and C.gold or C.line2)
-  b.label = text(b, 12.5, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER")
+  b.label = text(b, 13, style == "primary" and "semi" or "medium", style == "primary" and C.ink or C.text, "CENTER")
   b.label:SetPoint("CENTER")
   b.fixed = w
   function b.SetLabel(self, t)
@@ -204,8 +204,8 @@ local function box(parent, w, get, set, numeric)
   local e = CreateFrame("EditBox", nil, parent)
   e:SetSize(w, 24)
   e:SetAutoFocus(false)
-  local ok = e:SetFont(FONT.regular, 12.5, "")
-  if ok == false then e:SetFont(STANDARD_TEXT_FONT, 12.5, "") end
+  local ok = e:SetFont(FONT.medium, 13, "")
+  if ok == false then e:SetFont(STANDARD_TEXT_FONT, 13, "") end
   e:SetTextColor(C.text[1], C.text[2], C.text[3])
   e:SetTextInsets(8, 8, 0, 0)
   if numeric then e:SetJustifyH("RIGHT") end
@@ -227,8 +227,11 @@ local function box(parent, w, get, set, numeric)
   return e
 end
 
--- A sortable, scrolling table. cols = { { key, label, w (nil = takes the rest), align ("LEFT"/"RIGHT"), tip } };
--- opts: rowH, id(item), cell(item, key) -> text, sub(item) -> text under the first flex column, onClick(item, mouse),
+-- A sortable, scrolling table. cols = { { key, label, w (default width), align ("LEFT"/"RIGHT"), tip, sub (a second
+-- line under this column's text), fixed (no resizing) } }. Every column keeps its own width (Josh, 2026-12-13: no
+-- stretching gap; columns resized one by one): drag the edge between two headers to resize the column on its left,
+-- double-click the edge for the default width; widths saved in BavvbScanDB.bsfCols[opts.save][key].
+-- opts: save, rowH, cell(item, key) -> text, sub(item) -> the second line, onClick(item, mouse),
 -- tip(item) -> lines, item(item) -> item ID for the game's tooltip, sortKey() -> key, desc(), onSort(key),
 -- star(item) / onStar(item) for a star column (key "star"), selected(item).
 local function makeTable(parent, cols, opts)
@@ -240,14 +243,47 @@ local function makeTable(parent, cols, opts)
   t.head:SetHeight(26)
   local hl = tex(t.head, "BORDER", C.line)
   hl:SetPoint("BOTTOMLEFT"); hl:SetPoint("BOTTOMRIGHT"); hl:SetHeight(1)
-  t.headCells = {}
+  local function widths()
+    BavvbScanDB.bsfCols = BavvbScanDB.bsfCols or {}
+    local k = opts.save or "table"
+    BavvbScanDB.bsfCols[k] = BavvbScanDB.bsfCols[k] or {}
+    return BavvbScanDB.bsfCols[k]
+  end
+  function t.Width(self, col) return widths()[col.key] or col.w or 80 end
+  local function scale() return (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1 end
+  local function cursorX() local x = GetCursorPosition and GetCursorPosition() or 0; return x / scale() end
+  t.headCells, t.grips = {}, {}
   for i, col in ipairs(cols) do
     local h = CreateFrame("Button", nil, t.head)
-    h.label = text(h, 11.5, "medium", C.muted, col.align or "LEFT")
+    h.label = text(h, 12, "medium", C.muted, col.align or "LEFT")
     h.label:SetPoint("LEFT", 8, 0); h.label:SetPoint("RIGHT", -8, 0)
-    h:SetScript("OnClick", function() if opts.onSort and col.label ~= "" then opts.onSort(col.key) end end)
+    h:SetScript("OnClick", function() if opts.onSort and col.label ~= "" and not col.nosort then opts.onSort(col.key) end end)
     if col.tip then tipOn(h, col.tip) end
     t.headCells[i] = h
+    -- the grip on the column's right edge: drag to resize, double-click for the default
+    if not col.fixed then
+      local g = CreateFrame("Button", nil, t.head)
+      g:SetSize(9, 26)
+      g:SetFrameLevel((h:GetFrameLevel() or 1) + 2)
+      g.line = tex(g, "ARTWORK", C.line2)
+      g.line:SetPoint("TOP", 0, -6); g.line:SetPoint("BOTTOM", 0, 6); g.line:SetWidth(1)
+      g:SetScript("OnEnter", function(self) self.line:SetColorTexture(C.gold[1], C.gold[2], C.gold[3]) end)
+      g:SetScript("OnLeave", function(self) if not self.drag then self.line:SetColorTexture(C.line2[1], C.line2[2], C.line2[3]) end end)
+      g:SetScript("OnMouseDown", function(self)
+        self.drag = { x = cursorX(), w = t:Width(col) }
+        self:SetScript("OnUpdate", function(me)
+          local w = math.max(36, math.floor(me.drag.w + cursorX() - me.drag.x + 0.5))
+          if w ~= widths()[col.key] then widths()[col.key] = w; t:Layout() end
+        end)
+      end)
+      g:SetScript("OnMouseUp", function(self)
+        self:SetScript("OnUpdate", nil)
+        self.drag = nil
+        self.line:SetColorTexture(C.line2[1], C.line2[2], C.line2[3])
+      end)
+      g:SetScript("OnDoubleClick", function() widths()[col.key] = nil; t:Layout() end)
+      t.grips[i] = g
+    end
   end
   t.body = CreateFrame("Frame", nil, t)
   t.body:SetPoint("TOPLEFT", t.head, "BOTTOMLEFT")
@@ -258,18 +294,14 @@ local function makeTable(parent, cols, opts)
   -- a slim scrollbar
   t.bar = tex(t, "ARTWORK", C.line2)
   t.bar:SetWidth(4)
-  t.empty = text(t.body, 12.5, "regular", C.faint, "CENTER")
+  t.empty = text(t.body, 13, "medium", C.faint, "CENTER")
   t.empty:SetPoint("TOP", 0, -40)
 
-  -- column x positions: fixed widths from the right, the flex column takes the rest
+  -- column x positions, left to right, each at its own width
   function t.Positions(self)
-    local width = (self.body:GetWidth() or 600)
-    local fixed = 0
-    for _, col in ipairs(self.cols) do fixed = fixed + (col.w or 0) end
-    local flex = math.max(80, width - fixed)
     local x, out = 0, {}
     for i, col in ipairs(self.cols) do
-      local w = col.w or flex
+      local w = self:Width(col)
       out[i] = { x = x, w = w }
       x = x + w
     end
@@ -298,10 +330,10 @@ local function makeTable(parent, cols, opts)
         s:SetScript("OnClick", function() if r.item and opts.onStar then opts.onStar(r.item) end end)
         r.cells[c] = s
       else
-        local f = text(r, 12.5, "regular", C.text, col.align or "LEFT")
+        local f = text(r, 13, "medium", C.text, col.align or "LEFT")
         r.cells[c] = f
-        if not col.w and not r.sub then
-          r.sub = text(r, 11, "regular", C.muted, "LEFT")
+        if col.sub and not r.sub then
+          r.sub = text(r, 11, "medium", C.muted, "LEFT")
           r.flex = c
         end
       end
@@ -327,6 +359,8 @@ local function makeTable(parent, cols, opts)
       h:ClearAllPoints()
       h:SetPoint("TOPLEFT", self.head, "TOPLEFT", pos[i].x, 0)
       h:SetSize(pos[i].w, 26)
+      local g = self.grips[i]
+      if g then g:ClearAllPoints(); g:SetPoint("CENTER", self.head, "TOPLEFT", pos[i].x + pos[i].w, -13) end
     end
     local visible = math.max(1, math.floor((self.body:GetHeight() or 400) / self.rowH) + 1)
     for i = #self.rows + 1, visible do self.rows[i] = makeRow(i) end
@@ -418,6 +452,54 @@ local function makeTable(parent, cols, opts)
   return t
 end
 
+-- A small list under a button (Josh, 2026-12-13: the profession as a dropdown). items = { { label, onPick, current } };
+-- a second click on the same button, a pick or Escape closes it.
+local menu
+local function showMenu(anchor, items)
+  if not menu then
+    menu = CreateFrame("Frame", "BavvbScanBSFMenu", UIParent)
+    menu:Hide()
+    menu:SetFrameStrata("DIALOG")
+    menu:EnableMouse(true)
+    menu.bg = tex(menu, "BACKGROUND", C.panel)
+    menu.bg:SetAllPoints()
+    border(menu, C.line2)
+    menu.buttons = {}
+    if UISpecialFrames then table.insert(UISpecialFrames, "BavvbScanBSFMenu") end
+  end
+  if menu:IsShown() and menu.anchor == anchor then menu:Hide() return end
+  menu.anchor = anchor
+  local w = 170
+  for i, it in ipairs(items) do
+    local b = menu.buttons[i]
+    if not b then
+      b = CreateFrame("Button", nil, menu)
+      b:SetHeight(28)
+      b.hl = tex(b, "BACKGROUND", C.hover)
+      b.hl:SetAllPoints(); b.hl:SetAlpha(0)
+      b.label = text(b, 13, "medium", C.text)
+      b.label:SetPoint("LEFT", 12, 0)
+      b:SetScript("OnEnter", function(self) self.hl:SetAlpha(1) end)
+      b:SetScript("OnLeave", function(self) self.hl:SetAlpha(0) end)
+      menu.buttons[i] = b
+    end
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", 1, -1 - (i - 1) * 28); b:SetPoint("TOPRIGHT", -1, -1 - (i - 1) * 28)
+    b.label:SetText(it[1])
+    local c = it[3] and C.gold or C.text
+    b.label:SetTextColor(c[1], c[2], c[3])
+    w = math.max(w, (b.label:GetStringWidth() or 120) + 40)
+    b:SetScript("OnClick", function() menu:Hide(); it[2]() end)
+    b:Show()
+  end
+  for i = #items + 1, #menu.buttons do menu.buttons[i]:Hide() end
+  menu:SetSize(w, #items * 28 + 2)
+  menu:ClearAllPoints()
+  menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
+  menu:Show()
+end
+local function hideMenu() if menu then menu:Hide() end end
+
 -- ---------- the window ----------
 
 local W, H = 860, 640
@@ -473,6 +555,7 @@ local function professions(fav)
   return list
 end
 local function shownProfession(fav)
+  if state.prof then return state.prof end -- picked in the dropdown, or the profession window that opened last
   if hostOpen() then local p = M.professionName(); if p then return p end end
   local list = professions(fav)
   for _, p in ipairs(list) do if p == BavvbScanDB.bsfProf then return p end end
@@ -496,9 +579,10 @@ end
 
 -- the Crafts table's cells
 local CRAFT_COLS = {
-  { key = "star", label = "", w = 26 },
-  { key = "name", label = "Recipe" },
-  { key = "cost", label = "Cost", w = 96, align = "RIGHT", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
+  { key = "star", label = "", w = 26, fixed = true },
+  { key = "name", label = "Recipe", w = 250, sub = true },
+  { key = "cost", label = "Cost", w = 92, align = "RIGHT", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today." } },
+  { key = "week", label = "vs 7d", w = 58, align = "RIGHT", nosort = true, tip = { "vs 7d", "Cost now against its 7-day average: green = cheaper than usual, red = dearer." } },
   { key = "revenue", label = "Sells for", w = 88, align = "RIGHT", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
   { key = "profit", label = "Profit", w = 90, align = "RIGHT", tip = { "Profit", "Sells for minus Cost, per craft." } },
   { key = "ret", label = "Return", w = 64, align = "RIGHT", tip = { "Return", "Profit as a % of Cost." } },
@@ -512,14 +596,15 @@ local function weekTag(x)
   if not (h and h.avg and h.avg > 0) then return "" end
   local p = x.row.cheapest / h.avg - 1
   if math.floor(math.abs(p) * 100 + 0.5) == 0 then return "" end
-  return "  " .. paint(pct(p), p < 0 and C.pos or C.neg)
+  return paint(pct(p), p < 0 and C.pos or C.neg)
 end
 
 local function craftCell(x, key)
   if key == "name" then
     local qc = x.product and qualityColor(x.product)
     return qc and paint(x.name, qc) or x.name
-  elseif key == "cost" then return money(x.cost) .. weekTag(x)
+  elseif key == "cost" then return money(x.cost)
+  elseif key == "week" then return weekTag(x)
   elseif key == "revenue" then return money(x.revenue)
   elseif key == "profit" then return profit(x.profit)
   elseif key == "ret" then return paint(pct(x.ret), C.muted)
@@ -553,7 +638,7 @@ local function makeCrafts(parent)
   v.search = box(v, 220, function() return state.search end, function(s) state.search = (s or ""):lower(); refresh() end)
   v.search:SetPoint("TOPLEFT", 14, -10)
   v.search:SetScript("OnTextChanged", function(self, user) if user then state.search = (self:GetText() or ""):lower(); refresh() end end)
-  v.hint = text(v.search, 12.5, "regular", C.faint)
+  v.hint = text(v.search, 13, "medium", C.faint)
   v.hint:SetPoint("LEFT", 8, 0)
   v.hint:SetText("Search recipes")
   v.search:HookScript("OnEditFocusGained", function() v.hint:Hide() end)
@@ -582,7 +667,7 @@ local function makeCrafts(parent)
   v.count:SetPoint("RIGHT", v, "TOPRIGHT", -14, -22)
   local sort = M.settings()
   v.table = makeTable(v, CRAFT_COLS, {
-    rowH = 34,
+    save = "crafts", rowH = 36,
     cell = craftCell, sub = craftSub, tip = craftTip,
     item = function(x) return x.product end,
     sortKey = function() return (M.settings()).key end,
@@ -647,13 +732,13 @@ local function makeSettings(parent)
   local y = -48
   d.controls = {}
   local function row(label, control, desc)
-    local l = text(d, 12.5, "medium", C.text)
+    local l = text(d, 13, "medium", C.text)
     l:SetPoint("TOPLEFT", 16, y - 4)
     l:SetText(label)
     if control then control:SetPoint("TOPRIGHT", d, "TOPRIGHT", -16, y); d.controls[#d.controls + 1] = control end
     local h = 30
     if desc then
-      local t = text(d, 11.5, "regular", C.muted)
+      local t = text(d, 12, "regular", C.muted)
       if t.SetWordWrap then t:SetWordWrap(true) end
       t:SetPoint("TOPLEFT", 16, y - 28)
       t:SetWidth(278)
@@ -683,7 +768,7 @@ local function makeSettings(parent)
       if on and hostOpen() then blizzAway() elseif not on then blizzBack() end
     end),
     "BSF takes its place; it stays open off screen because crafting needs it. The title bar's Blizzard window button shows it.")
-  d.sync = text(d, 11.5, "regular", C.muted)
+  d.sync = text(d, 12, "regular", C.muted)
   d.sync:SetPoint("TOPLEFT", 16, y - 4)
   d.sync:SetWidth(278)
   if d.sync.SetWordWrap then d.sync:SetWordWrap(true) end
@@ -736,17 +821,19 @@ local function makeWindow()
   brand:SetText("BSF")
   f.prof = button(bar, "Profession", nil, function(b)
     local fav = BavvbScanFavorites
-    if not fav or not fav.recipes or hostOpen() then return end
-    local list, cur = professions(fav), shownProfession(fav)
-    local nextP = list[1]
-    for i, p in ipairs(list) do if p == cur then nextP = list[i % #list + 1] end end
-    BavvbScanDB.bsfProf = nextP
-    state.sel = nil
-    refresh()
+    if not fav or not fav.recipes then return end
+    local cur, items = shownProfession(fav), {}
+    for _, p in ipairs(professions(fav)) do
+      items[#items + 1] = { p, function()
+        state.prof, BavvbScanDB.bsfProf, state.sel = p, p, nil
+        if win then win.views.crafts.table.offset = 0 end
+        refresh()
+      end, p == cur }
+    end
+    showMenu(b, items)
   end)
   f.prof:SetPoint("LEFT", brand, "RIGHT", 12, 0)
-  f.prof.tip = function() return { "Profession", hostOpen() and "The open profession window's." or "Click for the next profession you know." } end
-  f.fresh = text(bar, 11.5, "regular", C.muted)
+  f.fresh = text(bar, 12, "medium", C.muted)
   f.fresh:SetPoint("LEFT", f.prof, "RIGHT", 12, 0)
   f.close = button(bar, "×", "ghost", function() f:Hide() end, 30)
   f.close:SetPoint("RIGHT", -10, 0)
@@ -804,7 +891,7 @@ local function makeWindow()
   grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
   grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); save(); refresh() end)
 
-  f:SetScript("OnHide", function() blizzBack(); hideTip() end)
+  f:SetScript("OnHide", function() blizzBack(); hideTip(); hideMenu() end)
   win = f
   return f
 end
@@ -832,7 +919,7 @@ refresh = function()
     return
   end
   local prof = shownProfession(fav)
-  win.prof:SetLabel((prof or "?") .. (hostOpen() and "" or "  ›"))
+  win.prof:SetLabel((prof or "?") .. "  " .. paint("▼", C.muted))
   local view = win.views[t]
   view:Update(fav)
   -- freshness: scan, hourly data, the other account
@@ -879,6 +966,7 @@ local function professionShown()
   M.readKnown()
   local f = makeWindow()
   state.sel = nil
+  state.prof = M.professionName() -- the profession that opened is the one shown
   f:Show()
   if hideBlizz() then blizzAway() end
   refresh()

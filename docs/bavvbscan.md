@@ -208,6 +208,10 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   name, item tooltips, hide Blizzard's window, sync. Font: Inter 4.1 (fonts/, SIL OFL, LICENSE.txt), regular, medium
   and semibold; it lacks ⚙ ✕ ◢ ▾ (so "Settings", ×, and the game's size grabber). Money: "1,234g" from 100g,
   "41g 45s", "34s 12c", coin-coloured unit letters. BavvbScanFavRefresh is wrapped so both windows redraw together.
+  After Josh's first look (2026-12-13): every column has its own width, resizable by dragging the edge between two
+  headers (double-click = default; BavvbScanDB.bsfCols[table][key]), no stretching Recipe column; the 7-day % in its
+  own "vs 7d" column (not sortable); whole font sizes and the medium weight for table text (12.5 pt regular looked
+  jagged); the profession is a dropdown (the professions this character has opened; the one that opens is shown).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
