@@ -1947,6 +1947,16 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       w.prof.onClick(w.prof)
       o.menuNow = {}
       for _, b in ipairs(menu.buttons) do if b.shown then o.menuNow[#o.menuNow + 1] = BAVVB_PLAIN(b.label.text) end end
+      -- the swap (like TSM): Blizzard window switches to Blizzard's and is remembered; its BSF button switches back
+      w.blizz.onClick(w.blizz)
+      o.swap = { mode = tostring(BavvbScanDB.bsfHideBlizz), bsf = w:IsShown() }
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      o.swapReopen = { bsf = w:IsShown(), button = ProfessionsFrame.bsfButton ~= nil and ProfessionsFrame.bsfButton:IsShown() }
+      ProfessionsFrame.bsfButton.onClick(ProfessionsFrame.bsfButton)
+      o.swapBack = { mode = tostring(BavvbScanDB.bsfHideBlizz), bsf = w:IsShown() }
+      -- the font picker: switching applies to every font string at once
+      BavvbScanDB.bsfFont = "friz"
+      o.fontOk = pcall(function() BavvbScanBSFRefresh() end)
       BavvbScanBSFToggle("old")
       o.after = { flag = tostring(BavvbScanDB.bsfNew), shown = w:IsShown() }
       return o`)
@@ -1967,6 +1977,10 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.tab).toBe(true)
     expect(out.queueHidden).toBe(true)
     expect(out.after).toEqual({ flag: 'nil', shown: false })
+    expect(out.swap).toEqual({ mode: 'false', bsf: false })
+    expect(out.swapReopen).toEqual({ bsf: false, button: true })
+    expect(out.swapBack).toEqual({ mode: 'nil', bsf: true })
+    expect(out.fontOk).toBe(true)
     expect(out.moved).toBe(150 - 92)
     expect(out.reset).toBe(0)
     expect(out.menu).toEqual(['Alchemy', 'Tailoring'])

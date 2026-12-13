@@ -221,6 +221,12 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   changes it; held / target, sold per day). Settings stay inside the window (Josh asked; my view: rarely used, and a
   panel outside would collide with the AH beside it). Open: known recipes need the profession opened once per
   character (only readable while its window is open); Josh: "work on that at some point".
+  Third look (2026-12-13): the shadow made Inter "crispier but worse": a temporary font picker in Settings (Inter,
+  Inter without shadow, Friz Quadrata, Arial Narrow +1 pt; BavvbScanDB.bsfFont; switches live via a registry of font
+  strings). Hover wording: "Your cost (stock)" / "Profit (stock)", and "Your cost (market)" / "Profit (market)" when
+  stock changes the figure (Josh's labels; "stock" as the Stock tab says). TSM-style swap: Settings "Open professions in
+  BSF" (bsfHideBlizz; on by default); the title bar's Blizzard window button switches to Blizzard's window (remembered)
+  and closes BSF; a gold BSF button on Blizzard's profession window (top right) switches back. Only while /bsf new is on.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

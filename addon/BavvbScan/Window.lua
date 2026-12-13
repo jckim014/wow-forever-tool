@@ -86,18 +86,39 @@ local function border(f, c, a)
 end
 local function setEdges(f, c, a) for _, e in ipairs(f.edges or {}) do e:SetColorTexture(c[1], c[2], c[3], a or 1) end end
 
--- a font string in Inter (falls back to the game's font if the file can't be loaded)
+-- The font, picked in Settings while we settle it (Josh, 2026-12-13: Inter looked soft, then with a shadow "crispier
+-- but worse"; WoW draws text at the UI scale, so small sizes land on fractional pixels). Saved: BavvbScanDB.bsfFont.
+local FONTS = {
+  { key = "inter", label = "Inter", shadow = true },
+  { key = "inter-flat", label = "Inter, no shadow", shadow = false },
+  { key = "friz", label = "Friz Quadrata (the game's)", path = "Fonts\\FRIZQT__.TTF", shadow = true },
+  { key = "arialn", label = "Arial Narrow (the game's)", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1 },
+}
+local function fontChoice()
+  for _, f in ipairs(FONTS) do if f.key == BavvbScanDB.bsfFont then return f end end
+  return FONTS[1]
+end
+local fontsInUse = setmetatable({}, { __mode = "k" }) -- every font string and box -> { weight, size }, to switch fonts live
+local function setFont(f, weight, size)
+  fontsInUse[f] = { weight or "regular", size or 13 }
+  local ch = fontChoice()
+  local sz = (size or 13) + (ch.bigger or 0)
+  local ok = f:SetFont(ch.path or FONT[weight or "regular"], sz, "")
+  if ok == false then f:SetFont(STANDARD_TEXT_FONT, sz, "") end
+  if f.SetShadowOffset then
+    if ch.shadow then f:SetShadowOffset(1, -1); f:SetShadowColor(0, 0, 0, 0.75) else f:SetShadowOffset(0, 0) end
+  end
+end
+local function applyFonts() for f, v in pairs(fontsInUse) do setFont(f, v[1], v[2]) end end
+
+-- a font string in the chosen font (the game's font if the file can't be loaded)
 local function text(parent, size, weight, c, justify)
   local f = parent:CreateFontString(nil, "OVERLAY")
-  local ok = f:SetFont(FONT[weight or "regular"], size or 13, "")
-  if ok == false then f:SetFont(STANDARD_TEXT_FONT, size or 13, "") end
+  setFont(f, weight, size)
   c = c or C.text
   f:SetTextColor(c[1], c[2], c[3])
   f:SetJustifyH(justify or "LEFT")
   if f.SetWordWrap then f:SetWordWrap(false) end
-  -- a soft shadow, as the game's own fonts have: light text on the dark window reads crisper (Josh, 2026-12-13: the
-  -- medium weight was too heavy)
-  if f.SetShadowOffset then f:SetShadowOffset(1, -1); f:SetShadowColor(0, 0, 0, 0.75) end
   return f
 end
 
@@ -134,8 +155,7 @@ local function showTip(owner, lines)
     nL = nL + 1
     local f = c.left[nL]
     if not f then f = text(c, 12, "regular", C.text); c.left[nL] = f end
-    local ok = f:SetFont(FONT[weight or "regular"], size, "")
-    if ok == false then f:SetFont(STANDARD_TEXT_FONT, size, "") end
+    setFont(f, weight, size)
     f:SetTextColor(col[1], col[2], col[3])
     f:ClearAllPoints()
     f:Show()
@@ -145,8 +165,7 @@ local function showTip(owner, lines)
     nR = nR + 1
     local f = c.right[nR]
     if not f then f = text(c, 12, "regular", C.text, "RIGHT"); c.right[nR] = f end
-    local ok = f:SetFont(FONT[weight or "regular"], size, "")
-    if ok == false then f:SetFont(STANDARD_TEXT_FONT, size, "") end
+    setFont(f, weight, size)
     f:SetTextColor(col[1], col[2], col[3])
     f:ClearAllPoints()
     f:Show()
@@ -293,10 +312,8 @@ local function box(parent, w, get, set, numeric)
   local e = CreateFrame("EditBox", nil, parent)
   e:SetSize(w, 24)
   e:SetAutoFocus(false)
-  local ok = e:SetFont(FONT.regular, 13, "")
-  if ok == false then e:SetFont(STANDARD_TEXT_FONT, 13, "") end
+  setFont(e, "regular", 13)
   e:SetTextColor(C.text[1], C.text[2], C.text[3])
-  if e.SetShadowOffset then e:SetShadowOffset(1, -1); e:SetShadowColor(0, 0, 0, 0.75) end
   e:SetTextInsets(8, 8, 0, 0)
   if numeric then e:SetJustifyH("RIGHT") end
   e.bg = tex(e, "BACKGROUND", C.panel)
@@ -754,13 +771,15 @@ local function craftTip(x)
   local t = { { x.name, qc } }
   local exit = x.used and x.used.name or "no exit"
   t[#t + 1] = { "Sells for" .. paint("  " .. (exit == "AH" and "AH, after the 5% cut" or exit), C.faint), money(x.revenue) }
-  t[#t + 1] = { "Your cost", x.cost and ("−" .. money(x.cost)) or money(nil) }
-  t[#t + 1] = { "Profit" .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
-  if x.choice and x.choice.saved > 0.5 then
+  -- Josh, 2026-12-13: "Your cost (stock)" and "Your cost (market)"; stock, as the Stock tab calls it
+  local stocked = x.choice and x.choice.saved > 0.5
+  t[#t + 1] = { stocked and "Your cost (stock)" or "Your cost", x.cost and ("−" .. money(x.cost)) or money(nil) }
+  t[#t + 1] = { (stocked and "Profit (stock)" or "Profit") .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
+  if stocked then
     t[#t + 1] = { gap = true }
-    t[#t + 1] = { "Market cost", money(x.row.cheapest), dim = true }
-    t[#t + 1] = { "Profit at market cost", profit(x.used and x.used.profit), dim = true }
-    t[#t + 1] = "Your cost uses your stock (what you paid) where it's cheaper than buying today; market cost buys it all today."
+    t[#t + 1] = { "Your cost (market)", money(x.row.cheapest), dim = true }
+    t[#t + 1] = { "Profit (market)", profit(x.used and x.used.profit), dim = true }
+    t[#t + 1] = "Stock: the units you hold, at what you paid, where that's cheaper than buying. Market: buying it all today."
   end
   local held = x.product and M.stockCount(x.product) or 0
   local target = x.product and M.craftedTarget(x.product)
@@ -918,11 +937,26 @@ local function makeSettings(parent)
     function(t) t = (t or ""):gsub("^%s+", ""):gsub("%s+$", ""); BavvbScanShop().name = t ~= "" and t or M.DEFAULT_LIST end))
   row("Game item tooltips on rows", toggle(d, function() return BavvbScanDB.itemTips and true or false end,
     function(on) BavvbScanDB.itemTips = on or nil end), "Hovering a row shows the game's tooltip for the item it makes.")
-  row("Hide Blizzard's profession window", toggle(d, hideBlizz, function(on)
+  row("Open professions in BSF", toggle(d, hideBlizz, function(on)
       BavvbScanDB.bsfHideBlizz = (not on) and false or nil
       if on and hostOpen() then blizzAway() elseif not on then blizzBack() end
     end),
-    "BSF takes its place; it stays open off screen because crafting needs it. The title bar's Blizzard window button shows it.")
+    "On: a profession opens in BSF and Blizzard's window stays out of sight (still open: crafting needs it). Off: Blizzard's window, with a BSF button to switch. The title bar's Blizzard window button switches too; the choice is kept.")
+  local fontBtn = button(d, fontChoice().label, nil, nil)
+  fontBtn.onClick = function(b)
+    local items = {}
+    for _, ch in ipairs(FONTS) do
+      items[#items + 1] = { ch.label, function()
+        BavvbScanDB.bsfFont = ch.key
+        applyFonts()
+        b:SetLabel(ch.label)
+        refresh()
+      end, ch.key == fontChoice().key }
+    end
+    showMenu(b, items)
+  end
+  fontBtn.Update = function(self) self:SetLabel(fontChoice().label) end
+  row("Font (while we choose)", fontBtn, "Applies at once. Button widths settle after a /reload.")
   d.sync = text(d, 12, "regular", C.muted)
   d.sync:SetPoint("TOPLEFT", 16, y - 4)
   d.sync:SetWidth(278)
@@ -996,11 +1030,12 @@ local function makeWindow()
   f.gear:SetPoint("RIGHT", f.close, "LEFT", -4, 0)
     f.blizz = button(bar, "Blizzard window", "ghost", function()
     if not hostOpen() then return end
-    if hostPoints then blizzBack() else blizzAway() end
-    refresh()
+    BavvbScanDB.bsfHideBlizz = false -- remembered: professions open in Blizzard's window until its BSF button
+    blizzBack()
+    f:Hide()
   end)
   f.blizz:SetPoint("RIGHT", f.gear, "LEFT", -6, 0)
-  f.blizz.tip = function() return { "Blizzard window", hostOpen() and "Show or hide Blizzard's profession window." or "Open a profession first." } end
+  f.blizz.tip = function() return { "Blizzard window", hostOpen() and "Switch to Blizzard's profession window (remembered). Its BSF button switches back." or "Open a profession first." } end
 
   -- tabs
   local tabs = CreateFrame("Frame", nil, f)
@@ -1116,13 +1151,36 @@ function BavvbScanBSFToggle(arg)
   refresh()
 end
 
--- a profession opened: BSF takes Blizzard's window's place
+-- The BSF button on Blizzard's profession window (like TSM's): switches professions back to BSF (remembered).
+local function blizzButton()
+  local h = host()
+  if not h then return end
+  if not h.bsfButton then
+    local b = button(h, "BSF", "primary", function()
+      BavvbScanDB.bsfHideBlizz = nil
+      local f = makeWindow()
+      f:Show()
+      blizzAway()
+      refresh()
+    end)
+    b:SetHeight(20)
+    b:SetFrameLevel((h:GetFrameLevel() or 1) + 10)
+    b:SetPoint("TOPRIGHT", h, "TOPRIGHT", -30, -1)
+    b.tip = { "BSF", "Open professions in BSF (remembered). BSF's Blizzard window button switches back." }
+    h.bsfButton = b
+  end
+  if BavvbScanDB.bsfNew then h.bsfButton:Show() else h.bsfButton:Hide() end
+end
+
+-- a profession opened: BSF takes Blizzard's window's place, unless Blizzard's window was the last one chosen
 local function professionShown()
+  blizzButton()
   if not BavvbScanDB.bsfNew then return end
   M.readKnown()
+  state.prof = M.professionName() -- the profession that opened is the one shown
+  if not hideBlizz() then refresh() return end -- Blizzard's window, as chosen last
   local f = makeWindow()
   state.sel = nil
-  state.prof = M.professionName() -- the profession that opened is the one shown
   f:Show()
   if hideBlizz() then blizzAway() end
   refresh()
