@@ -266,6 +266,32 @@ end
 -- for the next order (a click is the key press the game wants behind a craft). Ready-check sound (raid warning when
 -- stopped) and a flashing taskbar icon. Clicks pass through it except on its buttons; it closes with its X, when the
 -- next order starts, or when the profession window closes. Nothing is crafted without a click.
+-- A flat button in the new window's style (2.30 notices): dark fill tinted with its colour, a thin border in it, Arial
+-- Narrow; greyed while disabled. SetText / Disable / Enable work as on any button.
+local function flatButton(parent, w, h, size, c)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, h)
+  local bg = b:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(c[1] * 0.22, c[2] * 0.22, c[3] * 0.22, 0.95)
+  for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" }, { "TOPLEFT", "BOTTOMLEFT", "v" }, { "TOPRIGHT", "BOTTOMRIGHT", "v" } }) do
+    local e = b:CreateTexture(nil, "BORDER")
+    e:SetPoint(side[1]); e:SetPoint(side[2])
+    if side[3] == "h" then e:SetHeight(2) else e:SetWidth(2) end
+    e:SetColorTexture(c[1], c[2], c[3], 1)
+  end
+  local fs = b:CreateFontString(nil, "OVERLAY")
+  if fs:SetFont("Fonts\\ARIALN.TTF", size, "") == false then fs:SetFont(STANDARD_TEXT_FONT, size, "") end
+  fs:SetTextColor(1, 1, 1)
+  fs:SetPoint("CENTER")
+  b:SetFontString(fs)
+  b:SetScript("OnEnter", function() bg:SetColorTexture(c[1] * 0.34, c[2] * 0.34, c[3] * 0.34, 0.95) end)
+  b:SetScript("OnLeave", function() bg:SetColorTexture(c[1] * 0.22, c[2] * 0.22, c[3] * 0.22, 0.95) end)
+  b:SetScript("OnDisable", function() b:SetAlpha(0.4) end)
+  b:SetScript("OnEnable", function() b:SetAlpha(1) end)
+  return b
+end
+
 local notice
 local function makeNotice()
   if notice then return notice end
@@ -280,32 +306,31 @@ local function makeNotice()
     local e = b:CreateTexture(nil, "BORDER")
     e:SetPoint(side[1])
     e:SetPoint(side[2])
-    if side[3] == "h" then e:SetHeight(16) else e:SetWidth(16) end
+    if side[3] == "h" then e:SetHeight(6) else e:SetWidth(6) end
     b.edges[#b.edges + 1] = e
   end
+  -- the new window's style (2.30): Arial Narrow with a soft shadow, flat buttons; still the whole screen (can't be missed)
   local function text(size, flags)
     local f = b:CreateFontString(nil, "OVERLAY")
-    f:SetFont(STANDARD_TEXT_FONT, size, flags)
+    if f:SetFont("Fonts\\ARIALN.TTF", size, flags) == false then f:SetFont(STANDARD_TEXT_FONT, size, flags) end
     f:SetJustifyH("CENTER")
+    if f.SetShadowOffset then f:SetShadowOffset(2, -2); f:SetShadowColor(0, 0, 0, 0.8) end
     return f
   end
-  b.title = text(120, "THICKOUTLINE")
+  b.title = text(130, "")
   b.title:SetPoint("BOTTOM", b, "CENTER", 0, 40)
-  b.sub = text(44, "OUTLINE")
+  b.sub = text(46, "")
   b.sub:SetPoint("TOP", b, "CENTER", 0, 10)
-  b.sub:SetTextColor(1, 1, 1)
+  b.sub:SetTextColor(0.93, 0.91, 0.86)
   b.line = text(30, "")
   b.line:SetPoint("TOP", b.sub, "BOTTOM", 0, -30)
-  b.line:SetTextColor(0.85, 0.85, 0.85)
-  b.go = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
-  b.go:SetSize(820, 64)
+  b.line:SetTextColor(0.6, 0.62, 0.66)
+  b.go = flatButton(b, 820, 70, 28, { 0.886, 0.710, 0.290 })
   b.go:SetPoint("BOTTOM", 0, 60)
-  local gf = b.go:GetFontString()
-  if gf then gf:SetFont(STANDARD_TEXT_FONT, 24, "") end
   b.go:SetScript("OnClick", function() craftNext() end)
-  b.close = CreateFrame("Button", nil, b, "UIPanelCloseButton")
-  b.close:SetSize(64, 64)
-  b.close:SetPoint("TOPRIGHT", -10, -10)
+  b.close = flatButton(b, 64, 64, 40, { 0.55, 0.57, 0.61 })
+  b.close:SetText("×")
+  b.close:SetPoint("TOPRIGHT", -24, -24)
   b.close:SetScript("OnClick", function() b:Hide() end)
   notice = b
   return b
@@ -337,11 +362,11 @@ end
 
 batchEnded = function(o, stopped)
   local b = makeNotice()
-  local c = stopped and { 1, 0.25, 0.25 } or { 0.25, 1, 0.25 }
+  local c = stopped and { 0.94, 0.44, 0.44 } or { 0.37, 0.82, 0.48 } -- the new window's red / green
   local w, h = UIParent:GetWidth() * 0.96, UIParent:GetHeight() * 0.94 -- measured each time: the UI scale can change
   b:SetSize(w, h)
   for _, f in ipairs({ b.title, b.sub, b.line }) do f:SetWidth(w - 80) end
-  b.bg:SetColorTexture(c[1] * 0.15, c[2] * 0.15, c[3] * 0.15, 0.85)
+  b.bg:SetColorTexture(0.04 + c[1] * 0.03, 0.05 + c[2] * 0.03, 0.06 + c[3] * 0.03, 0.93) -- dark, a hint of its colour
   for _, e in ipairs(b.edges) do e:SetColorTexture(c[1], c[2], c[3], 1) end
   b.title:SetTextColor(c[1], c[2], c[3])
   b.title:SetText(stopped and "BATCH STOPPED" or "BATCH DONE")

@@ -192,7 +192,7 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Need / In bags / Get / Buy / Price / Max, Make list + Craft next) · Stock; all settings behind a gear; one style
   (clean, flat, dark, gold accent, a bundled Inter font) incl. the notices. Mock-up: data/private/ui-mock/ (private;
   extract.mjs pulls real data, build.mjs writes index.html). Josh: "looks good", wants to judge in game. Build plan:
-  1 Model.lua (done, 2.29) · 2 new window frame (`/bsf new`, old /bsf stays; built 2.30, checked) · 3 Crafts + detail (built 2.30, checked) · 4 Queue (built 2.30) · 3 Crafts + detail · 4 Queue + Make
+  1 Model.lua (done, 2.29) · 2 new window frame (`/bsf new`, old /bsf stays; built 2.30, checked) · 3 Crafts + detail (built 2.30, checked) · 4 Queue (built 2.30, checked) · 5 Stock + notices (built 2.30) · 3 Crafts + detail · 4 Queue + Make
   list + Craft next · 5 Stock + notices · 6 switch /bsf over, remove the old window.
   **Window.lua** (2.30, step 2): the new window, `/bsf new` (sets BavvbScanDB.bsfNew: it then takes the profession
   window and the old one stops docking; `/bsf old` goes back; plain /bsf still opens the old one). Frame
@@ -286,6 +286,13 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Cost column (amount to buy x price) at a fixed spot right after the names (names 150 px), blank when nothing is bought.
   Zebra stripes (every second row a faint lighter shade, no lines between rows) in the Crafts list, the queue's
   recipes and the reagent list (restarting per group).
+  **Stock tab** (step 5, 2.30, 2026-12-13): the old Stock tab's content in the new style: Crafted goods (icon, name,
+  Target (click: the old dialog, BavvbScanAskTarget), Held, To craft (red), Cover − n +; Queue shortfall) and Materials
+  (Target grey = from the covers; Held; To buy; Max price = 7-day; Held value; To fill; a Total band; Add material,
+  BavvbScanAskMaterial); hovers with the cover parts; zebra stripes. **Notices restyled**: BATCH DONE / STOPPED and
+  the recipe warning keep the whole screen (can't be missed) but use the new look: dark background with a hint of
+  their colour, a 6 px border in the window's green or red, Arial Narrow with a shadow, flat buttons (CraftPanel's and
+  RecipeCheck's flatButton; SetText / Disable / Enable as before, greyed when disabled).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

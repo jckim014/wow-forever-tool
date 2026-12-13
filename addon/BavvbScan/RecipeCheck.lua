@@ -232,6 +232,31 @@ end
 -- ---------- the notice ----------
 
 local MAX_LINES = 12
+-- A flat button in the new window's style (2.30 notices): dark fill tinted with its colour, a thin border in it, Arial
+-- Narrow; greyed while disabled. SetText / Disable / Enable work as on any button.
+local function flatButton(parent, w, h, size, c)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, h)
+  local bg = b:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(c[1] * 0.22, c[2] * 0.22, c[3] * 0.22, 0.95)
+  for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" }, { "TOPLEFT", "BOTTOMLEFT", "v" }, { "TOPRIGHT", "BOTTOMRIGHT", "v" } }) do
+    local e = b:CreateTexture(nil, "BORDER")
+    e:SetPoint(side[1]); e:SetPoint(side[2])
+    if side[3] == "h" then e:SetHeight(2) else e:SetWidth(2) end
+    e:SetColorTexture(c[1], c[2], c[3], 1)
+  end
+  local fs = b:CreateFontString(nil, "OVERLAY")
+  if fs:SetFont("Fonts\\ARIALN.TTF", size, "") == false then fs:SetFont(STANDARD_TEXT_FONT, size, "") end
+  fs:SetTextColor(1, 1, 1)
+  fs:SetPoint("CENTER")
+  b:SetFontString(fs)
+  b:SetScript("OnEnter", function() bg:SetColorTexture(c[1] * 0.34, c[2] * 0.34, c[3] * 0.34, 0.95) end)
+  b:SetScript("OnLeave", function() bg:SetColorTexture(c[1] * 0.22, c[2] * 0.22, c[3] * 0.22, 0.95) end)
+  b:SetScript("OnDisable", function() b:SetAlpha(0.4) end)
+  b:SetScript("OnEnable", function() b:SetAlpha(1) end)
+  return b
+end
 local notice
 local function makeNotice()
   if notice then return notice end
@@ -241,35 +266,33 @@ local function makeNotice()
   b:EnableMouse(false) -- clicks pass through except on OK
   b.bg = b:CreateTexture(nil, "BACKGROUND")
   b.bg:SetAllPoints()
-  b.bg:SetColorTexture(0.18, 0.02, 0.02, 0.9)
+  b.bg:SetColorTexture(0.07, 0.05, 0.06, 0.94) -- dark, a hint of red (the new window's style, 2.30)
   for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" }, { "TOPLEFT", "BOTTOMLEFT", "v" }, { "TOPRIGHT", "BOTTOMRIGHT", "v" } }) do
     local e = b:CreateTexture(nil, "BORDER")
     e:SetPoint(side[1])
     e:SetPoint(side[2])
-    if side[3] == "h" then e:SetHeight(16) else e:SetWidth(16) end
-    e:SetColorTexture(1, 0.2, 0.2, 1)
+    if side[3] == "h" then e:SetHeight(6) else e:SetWidth(6) end
+    e:SetColorTexture(0.94, 0.44, 0.44, 1)
   end
   local function text(size, flags)
     local f = b:CreateFontString(nil, "OVERLAY")
-    f:SetFont(STANDARD_TEXT_FONT, size, flags)
+    if f:SetFont("Fonts\\ARIALN.TTF", size, flags) == false then f:SetFont(STANDARD_TEXT_FONT, size, flags) end
     f:SetJustifyH("CENTER")
+    if f.SetShadowOffset then f:SetShadowOffset(2, -2); f:SetShadowColor(0, 0, 0, 0.8) end
     return f
   end
-  b.title = text(84, "THICKOUTLINE")
+  b.title = text(90, "")
   b.title:SetPoint("TOP", 0, -60)
-  b.title:SetTextColor(1, 0.25, 0.25)
-  b.list = text(28, "OUTLINE")
+  b.title:SetTextColor(0.94, 0.44, 0.44)
+  b.list = text(30, "")
   b.list:SetPoint("TOP", b.title, "BOTTOM", 0, -40)
-  b.list:SetTextColor(1, 1, 1)
+  b.list:SetTextColor(0.93, 0.91, 0.86)
   b.list:SetSpacing(8)
   b.foot = text(26, "")
-  b.foot:SetTextColor(0.9, 0.85, 0.85)
-  b.ok = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
-  b.ok:SetSize(300, 64)
+  b.foot:SetTextColor(0.6, 0.62, 0.66)
+  b.ok = flatButton(b, 300, 70, 30, { 0.94, 0.44, 0.44 })
   b.ok:SetPoint("BOTTOM", 0, 60)
   b.ok:SetText("OK")
-  local fs = b.ok:GetFontString()
-  if fs then fs:SetFont(STANDARD_TEXT_FONT, 28, "") end
   b.foot:SetPoint("BOTTOM", b.ok, "TOP", 0, 30)
   b.ok:SetScript("OnClick", function()
     if b.onOk then b.onOk() end
