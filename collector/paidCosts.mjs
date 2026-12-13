@@ -1,20 +1,23 @@
 // What Josh paid (Josh, 2026-12-11: "use my purchase cost as the crafting cost"; before, BSCost used the market cost
-// /bsf showed at craft time, kept as BSCostNow). Replays the mail ledger first-in first-out, one queue per item and
-// faction (every character on both accounts pooled), and writes two files into the BavvbScan addon folder:
+// /bsf showed at craft time, kept as BSCostNow). Replays the mail ledger, one queue per item and faction (every
+// character on both accounts pooled), each use taking the cheapest units held (Josh, 2026-12-12; was first in, first
+// out: /bsf now chooses the cheaper of stock or buying, so a craft records the cheapest units, and what is held is what
+// is left), and writes two files into the BavvbScan addon folder:
 // - SharedCrafts.lua (sharedCrafts.mjs): every craft with its paid cost (pc) beside the market cost (c), so BSCost on
 //   either account uses what the reagents cost (decision 3: crafts already recorded are recalculated too).
-// - PaidCosts.lua: the lots of every item held now, oldest first, so a new craft in game costs its reagents at what
-//   they were paid (Book.lua Core.paidCost).
+// - PaidCosts.lua: the lots of every item held now, so a new craft in game costs its reagents at what they were paid,
+//   cheapest first (Book.lua Core.paidCost).
 // Rules agreed with Josh (2026-12-11):
 // - The queues start when the crafting book started (its first record; before it, crafts weren't recorded). Stock held
 //   then = TSM's counts (the holdings log), covered by the newest purchases before the start; beyond those, no record.
-// - A purchase (AH buy, vendor) adds a lot at its price each. A craft takes its reagents from the oldest lots and adds
+// - A purchase (AH buy, vendor) adds a lot at its price each. A craft takes its reagents from the cheapest lots and adds
 //   a lot of its product at that paid cost per unit (decision 2: a reagent he crafted costs its own paid craft cost).
 // - A unit with no lot (farmed, older than the records, unrecorded) costs today's price (decision 1): in the replay the
 //   market price when it was used (cheapest 15%, that faction's house); in game the reagent price /bsf shows.
 // - Items in MARKET_PRICED (Death Lotus) always cost today's price: their purchases count as no record (2026-12-12).
 // - TSM's counts are the truth (Josh, 2026-12-11): at the end each queue is matched to the units TSM says are held,
-//   dropping the oldest lots (used without a record) or adding a no-record lot as the oldest.
+//   dropping the cheapest lots (used without a record) or adding a no-record lot.
+// - A sale takes the cheapest units too. A lot with no record ranks at the market price when used (none: last).
 // Never imported by the cloud collector (collect.mjs); runs in the PC sync and Forever Market's Crafting Refresh.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,23 +34,24 @@ const BOOK = new Set(['craft', 'post', 'vendor']);
 
 export const craftKey = (e) => `${e.guid ?? ''}|${e.id}`;
 
-/** Takes n units from the front of lots (oldest first); units with no lot or a no-record lot cost fallback() each
- *  (null = unknown). Returns { cost, unknown } (unknown = units with no price at all). */
-export function takeOldest(lots, n, fallback) {
-  let cost = 0, unknown = 0;
-  const at = (k, unit) => {
-    if (unit == null) unit = fallback();
-    if (unit == null) unknown += k; else cost += k * unit;
-  };
+/** Takes n units from lots, cheapest first (ties: the older lot); a no-record lot ranks and costs at fallback() each
+ *  (null = unknown: ranks last), and so does a shortfall. Returns { cost, unknown } (unknown = units with no price). */
+export function takeCheapest(lots, n, fallback) {
+  let cost = 0, unknown = 0, fb;
+  const fall = () => (fb === undefined ? (fb = fallback() ?? null) : fb);
+  const key = (l) => l.unit ?? fall() ?? Infinity;
+  const at = (k, unit) => { if (unit == null) unknown += k; else cost += k * unit; };
   while (n > 1e-9 && lots.length) {
-    const lot = lots[0];
+    let best = 0;
+    for (let i = 1; i < lots.length; i++) if (key(lots[i]) < key(lots[best])) best = i;
+    const lot = lots[best];
     const k = Math.min(n, lot.units);
-    at(k, lot.unit);
+    at(k, lot.unit ?? fall());
     lot.units -= k;
     n -= k;
-    if (lot.units <= 1e-9) lots.shift();
+    if (lot.units <= 1e-9) lots.splice(best, 1);
   }
-  if (n > 1e-9) at(n, null);
+  if (n > 1e-9) at(n, fall());
   return { cost, unknown };
 }
 
@@ -137,26 +141,22 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt, marke
       const made = Math.max(1, e.made); // every recipe makes at least 1 (BavvbScan 2.4's mid-batch shares, Market's rule)
       let cost = 0, unknown = 0;
       for (const [id, n] of e.reagents ?? []) {
-        const r = takeOldest(q(Number(id)), Number(n), () => priceAt(Number(id), e.t));
+        const r = takeCheapest(q(Number(id)), Number(n), () => priceAt(Number(id), e.t));
         cost += r.cost; unknown += r.unknown;
       }
       paid.set(craftKey(e), unknown > 0 ? null : cost);
       q(Number(e.product)).push({ units: made, unit: unknown > 0 ? null : cost / made });
     } else if (e.kind === 'sale' && e.status === 'ok' && e.itemID && e.count > 0) {
-      takeOldest(q(Number(e.itemID)), e.count, () => null);
+      takeCheapest(q(Number(e.itemID)), e.count, () => priceAt(Number(e.itemID), e.t));
     }
   }
 
-  // TSM's counts are the truth: match every queue to the units held now
+  // TSM's counts are the truth: match every queue to the units held now (units used without a record: the cheapest)
+  const end = lines.length ? lines[lines.length - 1].t : start;
   for (const [id, list] of lots) {
     const want = heldNow.get(id) ?? 0;
-    let have = list.reduce((s, l) => s + l.units, 0);
-    while (have - want > 1e-9 && list.length) {
-      const k = Math.min(have - want, list[0].units);
-      list[0].units -= k;
-      have -= k;
-      if (list[0].units <= 1e-9) list.shift();
-    }
+    const have = list.reduce((s, l) => s + l.units, 0);
+    if (have - want > 1e-9) takeCheapest(list, have - want, () => priceAt(id, end));
     if (want - have > 1e-9) list.unshift({ units: want - have, unit: null });
     if (!list.some((l) => l.unit != null)) lots.delete(id); // nothing paid: the same as no entry (today's price)
   }

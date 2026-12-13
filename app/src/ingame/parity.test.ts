@@ -1643,7 +1643,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.ownOnly).toBe(Math.round(out.nowEach)) // an old record with no paid cost: today's cost to craft one
     expect(out.ownOnlyNow).toBe(50)
   })
-  it("paidCost: the craft takes the oldest of the units held; no record, too few lots or too few held at the fallback", () => {
+  it("paidCost: the craft takes the cheapest of the units held (the cheapest used before are gone); no record, too few lots or too few held at the fallback", () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
       local P, L = BavvbScanBookCore.paidCost, BavvbScanBookCore.parseLots
       local lots = L("2:10,1:,3:30")
@@ -1652,11 +1652,11 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       return { P(lots, 6, 2, 20), P(lots, 4, 2, 20), P(lots, 8, 3, 20), P(lots, 1, 2, 20), z(P(lots, 4, 2, nil)), P(lots, 6, 2, nil),
         P(lots, 3, 0, nil), P({}, 5, 2, 7), z(parsed[1].unit), parsed[2].units, parsed[2].unit }`)
     expect(out).toEqual([
-      20,          // all 6 held: the 2 oldest at 10
-      50,          // 4 held (2 used before): the no-record unit at 20 + one at 30
-      50,          // 8 held, 2 beyond every lot (no record) + one at 10
+      20,          // all 6 held: the 2 cheapest at 10
+      50,          // 4 held (the 2 at 10 used before): the no-record unit at 20 + one at 30
+      40,          // 8 held, 2 beyond every lot (no record, 20): the 2 at 10 + one at 20
       50,          // 1 held: it at 30, the other needed unit isn't held (20)
-      'nil', 20, 0, 14,
+      60, 20, 0, 14, // no fallback: the no-record unit ranks last, so the craft takes two at 30
       'nil', 2, 12.5,
     ])
   })
@@ -2187,7 +2187,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.before).toBe(25)
     expect(out.after).toBe(25) // TSM counts the mail itself now; the saved look isn't added twice
   })
-  it("BSPaid: the average paid over the units held (newest lots cover them), no-record units at today's reagent price, none when nothing is held", () => {
+  it("BSPaid: the average paid over the units held (the cheapest were used first: the dearer are held), no-record units at today's reagent price, none when nothing is held", () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local id = BavvbScanFavorites.recipes[13].reagents[1][1]
@@ -2205,7 +2205,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       return o`)
     expect(typeof out.now).toBe('number')
     expect(out.five).toBe(Math.round((2 * out.now + 300) / 5))
-    expect(out.three).toBe(100)                               // the 3 newest units: all bought at 100
+    expect(out.three).toBe(Math.round((100 + 2 * out.now) / 3)) // 2 of the 100s used (cheapest first): one at 100 + the 2 no-record
     expect(out.seven).toBe(Math.round((4 * out.now + 300) / 7)) // 2 beyond every lot + the 2 with no record
     expect(out.none).toBe('nil')
   })

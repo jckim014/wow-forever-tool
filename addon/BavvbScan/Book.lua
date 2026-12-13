@@ -121,30 +121,38 @@ function Core.parseLots(str)
   return out
 end
 
--- What `qty` units of an item cost when a craft uses them (Josh, 2026-12-11: his purchase cost). `lots` = every lot,
--- oldest first ({ units, unit }; unit nil = no record); the newest of them are the `held` units held now (before
--- this craft), and the craft takes the oldest `qty` of those (first in, first out). Units that no lot covers (held
--- beyond the lots, or the craft needs more than is held) and lots with no record cost `fallback` each (today's
--- price). Returns the copper for the `qty` units, or nil when a unit needs the fallback and there is none.
+-- What `qty` units of an item cost when a craft uses them (Josh, 2026-12-11: his purchase cost), cheapest first
+-- (Josh, 2026-12-12: /bsf chooses the cheaper of stock or buying, so a craft records the cheapest units; was first in,
+-- first out). `lots` = every lot ({ units, unit }; unit nil = no record), oldest first; `held` = units held now (before
+-- this craft). The units used since the lots were counted are taken as the cheapest (the PC's file is exact up to its
+-- hourly write), the rest are held, and the craft takes the cheapest `qty` of those. Held units beyond every lot and
+-- lots with no record rank and cost at `fallback` (today's price; none: ranked last); units needed beyond what is held
+-- cost `fallback` too. Returns the copper for the `qty` units, or nil when a unit needs the fallback and there is none.
 function Core.paidCost(lots, held, qty, fallback)
   if not qty or qty <= 0 then return 0 end
   held = math.max(0, held or 0)
-  local total = 0
-  for _, l in ipairs(lots or {}) do total = total + (l.units or 0) end
-  -- positions from the oldest lot: the craft takes [lo, hi)
-  local lo = total - held
-  local hi = lo + qty
-  local sum, missing = 0, 0
-  if lo < 0 then missing = missing + math.min(hi, 0) - lo end -- held beyond every lot: no record
-  local pos = 0
-  for _, l in ipairs(lots or {}) do
-    local a, b = math.max(lo, pos), math.min(hi, pos + l.units)
-    if b > a then
-      if l.unit then sum = sum + (b - a) * l.unit else missing = missing + (b - a) end
-    end
-    pos = pos + l.units
+  local list, total = {}, 0
+  for i, l in ipairs(lots or {}) do
+    if (l.units or 0) > 0 then list[#list + 1] = { units = l.units, unit = l.unit, i = i }; total = total + l.units end
   end
-  if hi > total then missing = missing + hi - math.max(lo, total) end -- needs more than is held
+  if held > total then list[#list + 1] = { units = held - total, i = #list + 1 }; total = held end -- held beyond every lot
+  local function key(l) return l.unit or fallback or math.huge end
+  table.sort(list, function(a, b)
+    if key(a) ~= key(b) then return key(a) < key(b) end
+    return a.i < b.i
+  end)
+  local skip, take = total - held, qty -- the cheapest `skip` units are gone; the craft takes the next `take`
+  local sum, missing = 0, 0
+  for _, l in ipairs(list) do
+    local u = l.units
+    local s = math.min(skip, u); skip = skip - s; u = u - s
+    local k = math.min(take, u); take = take - k
+    if k > 0 then
+      if l.unit then sum = sum + k * l.unit else missing = missing + k end
+    end
+    if take <= 1e-9 then break end
+  end
+  missing = missing + math.max(0, take) -- needs more than is held
   if missing > 1e-9 then
     if not fallback then return nil end
     sum = sum + missing * fallback

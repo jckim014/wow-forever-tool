@@ -324,7 +324,7 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   STOPPED notice with its own Craft next button when an order ends. Stock "(n)" after product names, `/bsf tips`
   (item tooltip, default off) and a Compact mode (2026-12-06). Reagent costs leave out cheap outliers (under half the
   price at the cheapest 5% of units) and the Queue/Shopping price the amounts to buy at depth (2.15, 2026-12-12). The margin
-  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19), material targets from per-epic covers in crafts, and Make list asks only for units listed under each max price (2.20); crafted names show "(held/target)" (2.21); a Stock on/off switch for Make list (2.22); cost with held units at what you paid beside today's (Crafts hover, Shopping total; 2.23); won mails still in the mailbox count at what was paid (2.24). Priced from the character's own
+  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19), material targets from per-epic covers in crafts, and Make list asks only for units listed under each max price (2.20); crafted names show "(held/target)" (2.21); a Stock on/off switch for Make list (2.22); cost with held units at what you paid beside today's (Crafts hover, Shopping total; 2.23); won mails still in the mailbox count at what was paid (2.24); paid cost cheapest first (2.25). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.
@@ -418,7 +418,7 @@ sign off; read it when an old decision or finding matters).
 
 **Where we left off** (2026-12-11 to 12-12, last): **paid cost + live common pool between the two clients**
 (BavvbScan 2.11-2.14; 35d8f11, 7ba17ff, 3136a1e, 616a4b8, 50b8740, e82045c, all pushed; copied to the WoW folder;
-TSM patch re-applied with BSCostNow and BSPaid). BSCost = what he paid (FIFO lots from the mail ledger,
+TSM patch re-applied with BSCostNow and BSPaid). BSCost = what he paid (lots from the mail ledger, cheapest first since 2.25 (was FIFO),
 `collector/paidCosts.mjs` -> PaidCosts.lua + SharedCrafts.lua `pc`; no-record units at today's price; his crafted
 reagents at their own paid craft cost), BSCostNow = market, BSPaid = his purchase cost per unit held (TSM tooltip).
 CraftSync.lua: Simone-Sharpe and John-Johnson share crafts, purchases and stock (recipe-file items) live by addon

@@ -4,18 +4,34 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { takeOldest, heldAt, paidReplay, upToOf, paidCostsLua, writePaidFiles } from './paidCosts.mjs';
+import { takeCheapest, heldAt, paidReplay, upToOf, paidCostsLua, writePaidFiles } from './paidCosts.mjs';
 import { parseSavedVariables } from './ledger.mjs';
 
 const A = 'Alliance';
 const held = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
 
-test('takeOldest: oldest lots first, no-record lots and a shortfall at the fallback, unknown when there is none', () => {
-  const lots = [{ units: 2, unit: 10 }, { units: 1, unit: null }, { units: 3, unit: 30 }];
-  assert.deepEqual(takeOldest(lots, 4, () => 20), { cost: 2 * 10 + 20 + 30, unknown: 0 });
+test('takeCheapest: cheapest lots first, a no-record lot ranked and priced at the fallback, a shortfall at the fallback, unknown when there is none', () => {
+  const lots = [{ units: 2, unit: 30 }, { units: 1, unit: null }, { units: 3, unit: 10 }];
+  assert.deepEqual(takeCheapest(lots, 4, () => 20), { cost: 3 * 10 + 20, unknown: 0 });
   assert.deepEqual(lots, [{ units: 2, unit: 30 }]);
-  assert.deepEqual(takeOldest(lots, 3, () => null), { cost: 60, unknown: 1 });
+  assert.deepEqual(takeCheapest(lots, 3, () => null), { cost: 60, unknown: 1 });
   assert.deepEqual(lots, []);
+  // no fallback: a no-record lot ranks last; ties take the older lot
+  const two = [{ units: 1, unit: null }, { units: 1, unit: 5, tag: 'old' }, { units: 1, unit: 5, tag: 'new' }];
+  assert.deepEqual(takeCheapest(two, 1, () => null), { cost: 5, unknown: 0 });
+  assert.deepEqual(two.map((l) => l.tag ?? 'none'), ['none', 'new']);
+});
+
+test('paidReplay: a craft takes the cheapest units, even when they were bought after dearer ones', () => {
+  const entries = [
+    { kind: 'vendor', faction: A, itemID: 2, count: 1, price: 5, t: 90, account: 'a', guid: 'G' }, // the crafting book starts
+    { kind: 'buy', status: 'ok', faction: A, itemID: 1, count: 2, price: 600, t: 100, account: 'a', guid: 'G' }, // 300 each (stock)
+    { kind: 'buy', status: 'ok', faction: A, itemID: 1, count: 2, price: 400, t: 110, account: 'a', guid: 'G' }, // 200 each (fresh)
+    { kind: 'craft', faction: A, guid: 'G', id: 'c1', t: 120, product: 3, made: 1, reagents: [[1, 2]], account: 'a' },
+  ];
+  const r = paidReplay({ entries, readings: [], heldNow: held({ 1: 2, 2: 1, 3: 1 }), faction: A, priceAt: () => 250 });
+  assert.equal(r.paid.get('G|c1'), 400);
+  assert.deepEqual(r.lots.get(1), [{ units: 2, unit: 300 }]); // the dearer stock is what is held
 });
 
 test('heldAt: each account\'s newest reading (at or before t), summed, one faction', () => {
