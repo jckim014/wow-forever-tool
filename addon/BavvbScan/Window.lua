@@ -1740,9 +1740,14 @@ local function makeQueue(parent)
         local rid, n = e.id, e.count
         r.minus.onClick = function() M.queueSet(rid, math.max(1, n - 1)); refresh() end
         r.plus.onClick = function() M.queueSet(rid, n + 1); refresh() end
-        r.cost:SetText(ck and ck.cost and money(n * ck.cost) or money(nil))
+        -- inventory, as the cards above (Josh, 2026-12-13): the recipe's share of what your stock saves (queueTotals)
+        local sv = (q.savedBy and q.savedBy[rid]) or 0
+        local rInv = sv > 0.5
+        local cost = ck and ck.cost and (n * ck.cost - sv)
+        local prof = ck and ck.profit and (n * ck.profit + sv)
+        r.cost:SetText(cost and money(cost) or money(nil))
         r.rev:SetText(ck and ck.value and money(n * ck.value) or money(nil))
-        r.profit:SetText(ck and ck.profit and profit(n * ck.profit) or money(nil))
+        r.profit:SetText(prof and profit(prof) or money(nil))
         local own = shop.retBy[rid]
         r.keep:SetLabel(M.pctText(ck and ck.pct or own or shop.ret))
         local kc = (ck and ck.flagged) and C.neg or (own and C.text or C.muted) -- red: under its Keep %
@@ -1755,8 +1760,13 @@ local function makeQueue(parent)
         local t = { { name, qc } }
         if ck then
           t[#t + 1] = { "Sells for" .. paint("  " .. n .. " x " .. money(ck.value), C.faint), money(ck.value and n * ck.value) }
-          t[#t + 1] = { "Your cost (market)", ck.cost and (MINUS() .. money(n * ck.cost)) or money(nil) }
-          t[#t + 1] = { "Profit (market)" .. (ck.cost and ck.profit and ck.cost > 0 and paint("   " .. pct(ck.profit / ck.cost), ck.profit >= 0 and C.pos or C.neg) or ""), profit(ck.profit and n * ck.profit), total = true }
+          local basis = rInv and "inventory" or "market"
+          t[#t + 1] = { "Your cost (" .. basis .. ")", cost and (MINUS() .. money(cost)) or money(nil) }
+          t[#t + 1] = { "Profit (" .. basis .. ")" .. (cost and prof and cost > 0 and paint("   " .. pct(prof / cost), prof >= 0 and C.pos or C.neg) or ""), profit(prof), total = true }
+          if rInv then
+            t[#t + 1] = { "Cost (market)", money(n * ck.cost), dim = true }
+            t[#t + 1] = { "Profit (market)", profit(ck.profit and n * ck.profit), dim = true }
+          end
           if ck.flagged then t[#t + 1] = "Under its Keep %: it sets no max prices, and Make list asks before including it." end
           if ck.atCaps then t[#t + 1] = { "Worst case", profit(n * ck.atCaps), dim = true } end
         end

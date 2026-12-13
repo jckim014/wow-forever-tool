@@ -1506,6 +1506,12 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       M.resetStock()
       local q = M.queueTotals(BavvbScanFavorites)
       o.market, o.saved, o.cost = q.market, q.saved, q.cost
+      o.savedBy = q.savedBy[13]
+      -- a second recipe that doesn't use Herb gets none of the saving
+      BavvbScanShop().recipes = { { id = 13, count = 2 }, { id = 10, count = 1 } }
+      M.resetStock()
+      q = M.queueTotals(BavvbScanFavorites)
+      o.split = { potion = q.savedBy[13], bag = q.savedBy[10], saved = q.saved }
       return o`)
     const now2 = Math.round(2 * out.herbNow)
     // no purchase record: today's price, nothing from stock
@@ -1522,6 +1528,10 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.mixed.cost).toBe(Math.round(100 + out.herbNow))
     expect(Math.abs(out.saved - (2 * out.herbNow - 200))).toBeLessThan(0.5)
     expect(Math.abs(out.cost - (out.market - out.saved))).toBeLessThan(0.5)
+    // the Queue's recipe rows: each recipe's share of the saving, by the units it uses; the rows add up to the cards
+    expect(Math.abs(out.savedBy - out.saved)).toBeLessThan(1e-6)
+    expect(out.split.bag).toBe(0)
+    expect(Math.abs(out.split.potion - out.split.saved)).toBeLessThan(1e-6)
   })
   it('unitsAtOrBelow (2.27): the held units (the cheapest used ones gone) paid at most the price; no record counts as at the price', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, BOOK], `

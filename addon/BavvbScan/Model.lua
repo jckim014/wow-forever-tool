@@ -744,18 +744,48 @@ local function queueTotals(fav)
       market = market + e.count * c.cost
     else unpriced = unpriced + 1 end
   end
-  local saved = 0
+  local saved, savedItem = 0, {}
   for _, l in ipairs(need.buy) do
     local now = res.book.price(l.item).reagent
     if now and (l.held or 0) > 0 and BavvbScanLots and BavvbScanBookCore then
       local capped = {}
       for i, x in ipairs(BavvbScanLots(l.item, res.faction)) do capped[i] = { units = x.units, unit = x.unit and math.min(x.unit, now) or nil } end
       local part = BavvbScanBookCore.paidCost(capped, stockCount(l.item), l.held, now)
-      if part then saved = saved + (l.held * now - part) end
+      if part and l.held * now - part > 0 then
+        saved = saved + (l.held * now - part)
+        savedItem[l.item] = (savedItem[l.item] or 0) + (l.held * now - part)
+      end
+    end
+  end
+  -- what inventory saves, per recipe (Josh, 2026-12-13: the Queue's recipe rows showed market figures under inventory
+  -- cards): each reagent's saving split over the queued recipes by the units each uses of it, so the rows add up to
+  -- the cards. A reagent no recipe lists on its own (shouldn't happen) is split evenly.
+  local byRecipe = {}
+  if saved > 0 then
+    local uses, total = {}, {}
+    for _, e in ipairs(shop.recipes) do
+      local own = Core.shopping(fav, res.inter, { { id = e.id, count = e.count } }, held)
+      local u = {}
+      for _, part in ipairs({ own.buy or {}, own.vendor or {} }) do
+        for _, l in ipairs(part) do
+          if savedItem[l.item] then
+            u[l.item] = (u[l.item] or 0) + (l.qty or 0)
+            total[l.item] = (total[l.item] or 0) + (l.qty or 0)
+          end
+        end
+      end
+      uses[e.id] = u
+      byRecipe[e.id] = 0
+    end
+    for item, amount in pairs(savedItem) do
+      for _, e in ipairs(shop.recipes) do
+        local share = (total[item] or 0) > 0 and ((uses[e.id][item] or 0) / total[item]) or (1 / #shop.recipes)
+        byRecipe[e.id] = byRecipe[e.id] + amount * share
+      end
     end
   end
   local sess = Core.session(check, shop.recipes)
-  return { revenue = revenue, market = market, saved = saved, cost = market - saved, profit = revenue - market + saved,
+  return { revenue = revenue, market = market, saved = saved, savedBy = byRecipe, cost = market - saved, profit = revenue - market + saved,
     marketProfit = revenue - market, floor = sess.floor, unpriced = unpriced,
     list = list, check = check, need = need, qprice = qprice, depth = depth, res = res }
 end
