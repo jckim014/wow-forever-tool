@@ -1411,10 +1411,11 @@ local function makeQueue(parent)
     r.icon:SetPoint("LEFT", 22, 0)
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-    r.name:SetPoint("RIGHT", r, "RIGHT", -262, 0)
-    -- what buying it costs (amount x price), left-aligned beside the name (Josh, 2026-12-13); blank when not buying
+    r.name:SetWidth(150)
+    -- what buying it costs (amount x price), in a column right after the names (Josh, 2026-12-13: "like this");
+    -- blank when not buying
     r.cost = text(r, 13, "regular", C.text, "LEFT")
-    r.cost:SetPoint("RIGHT", r, "RIGHT", -176, 0); r.cost:SetWidth(84)
+    r.cost:SetPoint("LEFT", r, "LEFT", 214, 0); r.cost:SetWidth(90)
     -- ready: the units needed that are in your bags already (blue; Josh, 2026-12-13)
     r.ready = text(r, 13, "semi", C.blue, "CENTER")
     r.ready:SetPoint("RIGHT", r, "RIGHT", -112, 0); r.ready:SetWidth(56)
@@ -1438,7 +1439,7 @@ local function makeQueue(parent)
   v.gListHead:SetHeight(22)
   do
     local a = text(v.gListHead, 12, "medium", C.muted); a:SetPoint("LEFT", 8, 0); a:SetText("Reagent")
-    local cst = text(v.gListHead, 12, "medium", C.muted, "LEFT"); cst:SetPoint("RIGHT", -176, 0); cst:SetWidth(84); cst:SetText("Cost")
+    local cst = text(v.gListHead, 12, "medium", C.muted, "LEFT"); cst:SetPoint("LEFT", 214, 0); cst:SetWidth(90); cst:SetText("Cost")
     local rd = text(v.gListHead, 12, "medium", C.muted, "CENTER"); rd:SetPoint("RIGHT", -112, 0); rd:SetWidth(56); rd:SetText("Ready")
     local g = text(v.gListHead, 12, "medium", C.muted, "CENTER"); g:SetPoint("RIGHT", -56, 0); g:SetWidth(56); g:SetText("Get")
     local b = text(v.gListHead, 12, "medium", C.muted, "CENTER"); b:SetPoint("RIGHT", 0, 0); b:SetWidth(56); b:SetText("Buy")
