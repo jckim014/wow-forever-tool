@@ -17,7 +17,8 @@
 -- place: UnitFullName gives "John", "Johnson"). Replies go to the name the game reports for the sender.
 -- Messages: H~since (hello), W~since (reply), B (bye), C~guid~id~t~product~made~paid~market~faction (a craft),
 -- P~guid~id~t~item~count~price~faction~kind (a purchase: b = AH, v = vendor), SF~t~id:n,... (full stock, first part),
--- S~t~id:n,... (more stock, or changes; n = 0 = none), T~id~n~k~t (a stock target, 2.19: n = 0 = removed; k = m / c).
+-- S~t~id:n,... (more stock, or changes; n = 0 = none), T~id~n~k~t~cover~auto (a stock target, 2.19: n = 0 = removed;
+-- k = m / c; 2.20: cover = crafts' worth on a crafted good, auto = 1 on a material whose target comes from the covers).
 -- /bsf sync prints the state.
 
 local PREFIX = "BavvbSync"
@@ -168,16 +169,17 @@ function Core.diff(old, new)
   return out
 end
 
--- one stock target <-> one message: { id, n (units, 0 = removed), k = "m" material / "c" crafted, t = when set }
+-- one stock target <-> one message: { id, n (units, 0 = removed), k = "m" material / "c" crafted, t = when set,
+-- cover (crafted), auto (material) }
 function Core.encodeTarget(r)
-  return table.concat({ "T", f(r.id), f(r.n), f(r.k), f(r.t) }, "~")
+  return table.concat({ "T", f(r.id), f(r.n), f(r.k), f(r.t), f(r.cover), r.auto and "1" or "" }, "~")
 end
 
 function Core.decodeTarget(msg)
   local parts = split(msg)
   if parts[1] ~= "T" or #parts < 5 then return nil end
   local n = tonumber
-  local r = { id = n(parts[2]), n = n(parts[3]), k = parts[4], t = n(parts[5]) }
+  local r = { id = n(parts[2]), n = n(parts[3]), k = parts[4], t = n(parts[5]), cover = n(parts[6] or ""), auto = parts[7] == "1" or nil }
   if not r.id or not r.n or r.n < 0 or not r.t or (r.k ~= "m" and r.k ~= "c") then return nil end
   return r
 end
@@ -230,7 +232,13 @@ function BavvbScanSyncRecords() local c = lists() return c.book, c.sales end
 BavvbScanTargetsVersion = 0
 function BavvbScanStockTargets()
   BavvbScanDB = BavvbScanDB or {}
-  if type(BavvbScanDB.stockTargets) ~= "table" then BavvbScanDB.stockTargets = BavvbScanFavCore.stockSeed() end
+  if type(BavvbScanDB.stockTargets) ~= "table" then
+    BavvbScanDB.stockTargets = BavvbScanFavCore.stockSeed()
+    BavvbScanDB.stockSeedVersion = BavvbScanFavCore.STOCK_SEED_VERSION
+  end
+  if (BavvbScanDB.stockSeedVersion or 1) < BavvbScanFavCore.STOCK_SEED_VERSION then -- 2.20: covers
+    BavvbScanDB.stockSeedVersion = BavvbScanFavCore.upgradeTargets(BavvbScanDB.stockTargets, BavvbScanDB.stockSeedVersion)
+  end
   return BavvbScanDB.stockTargets
 end
 
@@ -480,14 +488,15 @@ local function catchUp(partner, since)
   for _, msg in ipairs(Core.newer(book, sales, since)) do enqueue(partner, online[partner], msg) end
   -- every stock target edited in game (the starting list is the same on both): the newer one wins on the other side
   for id, e in pairs(BavvbScanStockTargets()) do
-    if (e.t or 0) > 1 then enqueue(partner, online[partner], Core.encodeTarget({ id = id, n = e.n, k = e.k, t = e.t })) end
+    if (e.t or 0) > 1 then enqueue(partner, online[partner], Core.encodeTarget({ id = id, n = e.n, k = e.k, t = e.t, cover = e.cover, auto = e.auto })) end
   end
   sendFull(partner, online[partner])
 end
 
--- CraftPanel.lua: a stock target set in game (n = 0 removes it; kept as 0 so the removal reaches the other account)
-function BavvbScanTargetSet(id, n, k)
-  local r = { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = time() }
+-- CraftPanel.lua: a stock target set in game (n = 0 removes it; kept as 0 so the removal reaches the other account);
+-- cover = crafts' worth on a crafted good, auto = true on a material taking its target from the covers
+function BavvbScanTargetSet(id, n, k, cover, auto)
+  local r = { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = time(), cover = cover, auto = auto or nil }
   local targets = BavvbScanStockTargets()
   local cur = targets[id]
   if cur and (cur.t or 0) >= r.t then r.t = cur.t + 1 end -- two edits in one second: the later still wins

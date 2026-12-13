@@ -778,48 +778,87 @@ function C.session(check, entries)
   return { expected = expected, floor = floor, unpriced = unpriced }
 end
 
--- ---------- stock targets (2.19, Josh 2026-12-12) ----------
--- Josh keeps a small stock of the materials that get gouged (2 days of his epic sales) and 5 of each crafted epic, in
--- the common pool of both accounts. A target = { n = units (0 = removed), k = "m" material (bought) / "c" crafted
--- (made), t = when it was set }. Both accounts keep their own copy; CraftSync.lua sends each change, and the newer
--- one wins (C.mergeTarget). The starting list has t = 1, so any edit in game wins over it on both accounts.
+-- ---------- stock targets (2.19, Josh 2026-12-12; covers 2.20) ----------
+-- Josh keeps a small stock of the materials that get gouged and a few of each crafted epic, in the common pool of both
+-- accounts. A target = { n = units, k = "m" material (bought) / "c" crafted (made), t = when it was set, and
+--   crafted: cover = crafts' worth of materials to keep for it (2.20, Josh: steps of one craft);
+--   material: auto = true when its target is worked out from the covers (C.coverNeeds), else n is its own target }.
+-- n = 0 on a crafted good or a material without auto = removed. Both accounts keep their own copy; CraftSync.lua sends
+-- each change and the newer one wins (C.mergeTarget). The starting list has t = 1, so any edit in game wins over it.
+-- Starting list (2.20): covers = 2 days of his Alliance sales of each epic (7 days to 12-12), the ten gouge-prone
+-- materials from the covers; 5 of each epic.
+C.STOCK_SEED_VERSION = 2
 C.STOCK_SEED = {
-  m = { [15416] = 538, [249429] = 535, [248825] = 1069, [15420] = 1440, [15419] = 303, [12803] = 215, [12804] = 115,
-        [12809] = 58, [18512] = 48, [1529] = 48 }, -- Black Dragonscale, Pristine Scale, Fel Leather, Ironfeather,
-        -- Warbear Leather, Living Essence, Powerful Mojo, Guardian Stone, Larval Acid, Jade
-  c = { [252485] = 5, [252605] = 5, [252486] = 5, [18510] = 5, [252483] = 5, [252484] = 5, [252561] = 5 }, -- Warbear
-        -- Helm, Black Dragonscale Helm, Ironfeather Leggings, Hide of the Wild, Dawn Armor, Timbermaw Tunic, Living Crown
+  m = { 15416, 249429, 248825, 15420, 15419, 12803, 12804, 12809, 18512, 1529 }, -- Black Dragonscale, Pristine Scale,
+      -- Fel Leather, Ironfeather, Warbear Leather, Living Essence, Powerful Mojo, Guardian Stone, Larval Acid, Jade
+  c = { [252485] = 15, [252605] = 13, [252486] = 12, [18510] = 6, [252483] = 6, [252484] = 6, [252561] = 1 }, -- covers:
+      -- Warbear Helm, Black Dragonscale Helm, Ironfeather Leggings, Hide of the Wild, Dawn Armor, Timbermaw Tunic, Living Crown
+  crafted = 5,
 }
 function C.stockSeed()
   local out = {}
-  for k, list in pairs(C.STOCK_SEED) do
-    for id, n in pairs(list) do out[id] = { n = n, k = k, t = 1 } end
-  end
+  for _, id in ipairs(C.STOCK_SEED.m) do out[id] = { n = 0, k = "m", t = 1, auto = true } end
+  for id, cover in pairs(C.STOCK_SEED.c) do out[id] = { n = C.STOCK_SEED.crafted, k = "c", t = 1, cover = cover } end
   return out
 end
 
--- Applies a target { id, n, k, t } when it is newer than the one held (a tie keeps the one held). True when applied.
+-- A saved list from an older starting list: entries never edited (t = 1) take the new starting values; edited ones
+-- stay. Returns the version now held.
+function C.upgradeTargets(targets, version)
+  if (version or 1) >= C.STOCK_SEED_VERSION then return version end
+  for id, e in pairs(C.stockSeed()) do
+    local cur = targets[id]
+    if not cur or (cur.t or 0) <= 1 then targets[id] = e end
+  end
+  return C.STOCK_SEED_VERSION
+end
+
+-- Applies a target { id, n, k, t, cover, auto } when it is newer than the one held (a tie keeps the one held).
 function C.mergeTarget(targets, r)
   if not (r and r.id and r.n and r.t and (r.k == "m" or r.k == "c")) then return false end
   local cur = targets[r.id]
   if cur and (cur.t or 0) >= r.t then return false end
-  targets[r.id] = { n = r.n, k = r.k, t = r.t }
+  targets[r.id] = { n = r.n, k = r.k, t = r.t, cover = r.k == "c" and r.cover or nil, auto = r.k == "m" and r.auto or nil }
   return true
 end
 
--- The Stock lines, materials and crafted goods apart, each sorted by name: { id, name, target, held, free, short }.
--- held(id) = units in the common pool; reserve(id) = units of a material the queue will use up (they don't count as
--- stock); coming(id) = units of a crafted good already queued (they count). short = target - free, at least 0.
-function C.stockLines(targets, held, name, reserve, coming)
+-- What the covers need of each material: recipeOf(product) -> the recipe that makes it ({ name, reagents }) or nil.
+-- Returns { [material] = { total = units, parts = { { name = epic's recipe name, cover, units }, ... } } }.
+function C.coverNeeds(targets, recipeOf)
+  local out = {}
+  for id, e in pairs(targets) do
+    if e.k == "c" and (e.n or 0) > 0 and (e.cover or 0) > 0 then
+      local r = recipeOf(id)
+      for _, g in ipairs((r and r.reagents) or {}) do
+        local x = out[g[1]]
+        if not x then x = { total = 0, parts = {} }; out[g[1]] = x end
+        local units = e.cover * g[2]
+        x.total = x.total + units
+        x.parts[#x.parts + 1] = { name = r.name, cover = e.cover, units = units }
+      end
+    end
+  end
+  for _, x in pairs(out) do table.sort(x.parts, function(a, b) return a.units > b.units end) end
+  return out
+end
+
+-- The Stock lines, materials and crafted goods apart, each sorted by name: { id, name, target, held, free, short,
+-- auto, cover, parts }. held(id) = units in the common pool (both accounts); reserve(id) = units of a material the
+-- queue will use up (they don't count as stock); coming(id) = units of a crafted good already queued (they count);
+-- needs = C.coverNeeds (a material with auto takes its target from it, 0 when no cover uses it).
+function C.stockLines(targets, held, name, reserve, coming, needs)
   local out = { m = {}, c = {} }
   for id, e in pairs(targets) do
-    if (e.n or 0) > 0 and out[e.k] then
+    local need = e.k == "m" and e.auto and needs and needs[id] or nil
+    local target = (e.k == "m" and e.auto) and (need and need.total or 0) or (e.n or 0)
+    if out[e.k] and (target > 0 or (e.k == "m" and e.auto)) then
       local h = held(id) or 0
       local free = h
       if e.k == "m" and reserve then free = free - (reserve(id) or 0) end
       if e.k == "c" and coming then free = free + (coming(id) or 0) end
-      local short = e.n - free
-      out[e.k][#out[e.k] + 1] = { id = id, name = name(id) or ("item " .. id), target = e.n, held = h, free = free, short = short > 0 and short or 0 }
+      local short = target - free
+      out[e.k][#out[e.k] + 1] = { id = id, name = name(id) or ("item " .. id), target = target, held = h, free = free,
+        short = short > 0 and short or 0, auto = e.auto, cover = e.cover, parts = need and need.parts or nil }
     end
   end
   for _, l in pairs(out) do table.sort(l, function(a, b) return a.name < b.name end) end

@@ -804,105 +804,122 @@ describe('CraftPanel.lua runs', () => {
     expect(out.cleared).toBe(true)
   })
 
-  it('Stock (2.19): targets vs the pool, the queue\'s use left out; Make list adds short materials at the 7-day price; Queue them; right-click a Crafts row; Add material', () => {
+  it('Stock (2.19/2.20): covers set material targets (shared ones add up); held across both accounts, held value and to fill at the 7-day price; Make list at the cap; Queue them; edit, right-click, Add material', () => {
     const out = runLua(load, `
       local made = {}
       Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
       local asked
       StaticPopupDialogs = {}
       StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, data = data } end
-      local printed = {}
-      print = function(s) printed[#printed + 1] = s end
+      print = function() end
       C_Timer.After = function(d, fn) if d < 1 then fn() end end -- Make list's 5 s "again" reset must not fire at once
-      BavvbScanApi.Alliance.week = { [3] = 95 } -- Cloth's 7-day price; Herb has none
-      local robe = BavvbScanFavorites.recipes[12].product
+      BavvbScanApi.Alliance.week = { [3] = 95, [8] = 300 } -- 7-day prices of Cloth and Herb
+      local F = BavvbScanFavorites
+      local robe, bag = F.recipes[12].product, F.recipes[10].product
+      local function per(rid, item) for _, g in ipairs(F.recipes[rid].reagents) do if g[1] == item then return g[2] end end return 0 end
+      -- the pool: own counts plus the other account's (CraftSync.lua's BavvbScanHeld)
+      BavvbScanHeld = function(id) return ({ [3] = 20, [8] = 2, [robe] = 1 })[id] or 0 end
       BavvbScanDB = BavvbScanDB or {}
-      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 4, k = "m", t = 5 }, [robe] = { n = 3, k = "c", t = 5 },
-        [1] = { n = 0, k = "m", t = 6 } } -- a removed one: not shown
-      BAVVB_BAGS = { [3] = 20, [robe] = 1 }
+      BavvbScanDB.stockSeedVersion = 2
+      -- Robe: keep 3, cover 2 crafts; Bag: keep 2, cover 1; Herb from the covers; Cloth its own 50; one removed
+      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 0, k = "m", t = 5, auto = true },
+        [robe] = { n = 3, k = "c", t = 5, cover = 2 }, [bag] = { n = 2, k = "c", t = 5, cover = 1 }, [999999] = { n = 0, k = "m", t = 6 } }
       BAVVB_PROF = "Tailoring"
       BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local o = {}
-      -- the tabs in Josh's order; Stock is its own tab; Make list works without a queue
+      local o = { herbPer = per(12, 8) * 2 + per(10, 8) * 1 }
       o.tabs = {}
       for _, b in ipairs(BavvbScanFavPanel.tabs) do o.tabs[#o.tabs + 1] = b.label end
       BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
       o.shopEmpty = BAVVB_TEXT()
       BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
       o.empty = BAVVB_TEXT()
-      BavvbScanFavPanel.bar.b1.onClick()
+      local function row(key) for _, f in ipairs(BAVVB_FRAMES) do if f.shown and f.spec and f.spec.key == key then return f end end end
+      o.herbTip = row("st:8").spec.tip
+      -- + on the Robe's cover: one craft more; - back
+      row("sc:" .. robe).spec.arrows.down()
+      o.coverUp = BavvbScanDB.stockTargets[robe].cover
+      o.herbAfterUp = BAVVB_PLAIN(row("st:8").cells[1].text)
+      row("sc:" .. robe).spec.arrows.up()
+      o.coverBack = BavvbScanDB.stockTargets[robe].cover
+      BavvbScanFavPanel.bar.b1.onClick() -- Make list with an empty queue
       o.emptyTerms = made[1]
       -- the queue needs 1 Robe: its Cloth doesn't count as stock; the Robe it makes counts toward the target
       BavvbScanShop().recipes = { { id = 12, count = 1 } }
       BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      local top = BAVVB_TEXT()
-      o.shopHasStock = false
-      for _, l in ipairs(top) do if l:find("^Crafted stock") then o.shopHasStock = true end end
+      o.queueCloth = (function() for _, l in ipairs(BAVVB_TEXT()) do if l:find("^Cloth") then return l end end end)()
       BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
       o.queued = BAVVB_TEXT()
-      o.queueCloth = (function() for _, l in ipairs(top) do if l:find("^Cloth") then return l end end end)()
       made = {}
       BavvbScanFavPanel.bar.b1.onClick()
       if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
       o.terms = made[1]
-      -- Queue them: Robe 3 - 1 held - 1 queued = 1 more craft
       BAVVB_ROW("Crafted stock").spec.btn.onClick()
       o.recipes = BavvbScanShop().recipes
-      -- click a target: the dialog sets it; 0 removes the line (the Stock line, not the queue's Herb line)
-      local function stockRow(key) for _, f in ipairs(BAVVB_FRAMES) do if f.shown and f.spec and f.spec.key == key then return f end end end
-      stockRow("st:8").spec.cellClick[3]()
+      -- a target: Cloth to 12, then blank = from the covers; 0 removes
+      row("st:3").spec.cellClick[1]()
       o.which, o.text = asked.which, asked.text
       asked.data.set("12")
-      o.herb = BavvbScanDB.stockTargets[8].n
-      stockRow("st:8").spec.cellClick[3](); asked.data.set("0")
-      o.herbGone = stockRow("st:8") == nil
-      -- right-click a recipe in Crafts: its product joins Crafted stock at 5
+      o.cloth = BavvbScanDB.stockTargets[3].n
+      row("st:3").spec.cellClick[1](); asked.data.set("")
+      o.clothAuto = BavvbScanDB.stockTargets[3].auto == true
+      row("st:3").spec.cellClick[1](); asked.data.set("0")
+      o.clothGone = row("st:3") == nil
+      -- a crafted target keeps its cover
+      row("sc:" .. robe).spec.cellClick[1](); asked.data.set("4")
+      o.robe = BavvbScanDB.stockTargets[robe].n .. "/" .. BavvbScanDB.stockTargets[robe].cover
+      -- right-click a recipe in Crafts: its product joins Crafted stock at 5, cover 0
+      BavvbScanDB.stockTargets[bag] = nil
       BavvbScanDB.craftTab = "crafts"; BavvbScanFavRefresh()
-      local bag = BavvbScanFavorites.recipes[10].product
       o.tipBefore = BAVVB_ROW("Bag").spec.tip()
       BAVVB_ROW("Bag").spec.rightClick()
       o.bag = BavvbScanDB.stockTargets[bag]
       -- Add material: a shift-clicked link or a typed name, then the target
       asked = nil
-      BavvbScanStockPick("|cffffffff|Hitem:8::::::::|h[Herb]|h|r")
+      BavvbScanStockPick("|cffffffff|Hitem:3::::::::|h[Cloth]|h|r")
       o.pickLink = asked and asked.text
       asked.data.set("7")
-      o.herbBack = BavvbScanDB.stockTargets[8].n .. BavvbScanDB.stockTargets[8].k
+      o.clothBack = BavvbScanDB.stockTargets[3].n .. BavvbScanDB.stockTargets[3].k
       asked = nil
       BavvbScanStockPick("no such thing")
       o.pickNone = asked == nil
       return o`)
     const line = (rows: string[], name: string) => rows.find((l) => l.startsWith(name))
-    // empty queue: Cloth 50 target, 20 held, 30 short, max 95c; Herb 4, none held, no 7-day price; Robe 3, held 1
     expect(out.tabs).toEqual(['Crafts', 'Shopping', 'Queue', 'Stock'])
     expect(line(out.shopEmpty, 'The queue is empty')).toBeTruthy()
     expect(out.empty[0]).toMatch(/^Stock {2}\|/)
-    const empty = out.empty.slice(1)
-    expect(line(empty, 'Cloth')!.split(' | ')).toEqual(['Cloth', '50', '20', '30', '95c'])
-    expect(line(empty, 'Herb')!.split(' | ')).toEqual(['Herb', '4', '0', '4', 'none'])
-    expect(empty.some((l: string) => /^Robe \| 3 \| 1 \| 2$/.test(l))).toBe(true)
-    expect(out.emptyTerms.map((t: string) => t.split(';')).map((t: string[]) => [t[0], t[9], t[13]])).toEqual([['"Cloth"', '0.0095', '30']])
-    // with the Robe queued: the queue's Cloth use is not stock, so Stock's Cloth shortfall grows; Robe 1 held + 1 queued
-    expect(out.shopHasStock).toBe(false)
-    const queued = out.queued.slice(1)
-    if (process.env.BAVVB_PRINT) console.log([...out.empty, '---', ...out.queued].join('\n'))
+    // crafted: Robe 3 / held 1 / 2 to craft / cover 2; Bag 2 / 0 / 2 / cover 1
+    expect(line(out.empty, 'Robe')).toBe('Robe | 3 | 1 | 2 | 2')
+    // materials: Cloth its own 50, 20 held, 30 to buy, 95c, held 20 x 95c = 19s, fill 30 x 95c = 28s 50c
+    expect(line(out.empty, 'Cloth')).toBe('Cloth | 50 | 20 | 30 | 95c | 19s 00c | 28s 50c')
+    // Herb from the covers: Robe 2 crafts + Bag 1 craft of their Herb, 2 held
+    expect(out.herbPer).toBeGreaterThan(0)
+    const herb = line(out.empty, 'Herb')!.split(' | ')
+    expect(herb.slice(0, 3)).toEqual(['Herb', String(out.herbPer), '2'])
+    expect(out.herbTip.some((l: unknown) => Array.isArray(l) && /Robe {2}x2/.test(l[0] as string))).toBe(true)
+    expect(line(out.empty, 'Total')).toMatch(/^Total \| \d/)
+    expect(out.coverUp).toBe(3)
+    expect(Number(out.herbAfterUp)).toBeGreaterThan(out.herbPer)
+    expect(out.coverBack).toBe(2)
+    expect(out.emptyTerms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"').map((t: string[]) => [t[9], t[13]])).toEqual([['0.0095', '30']])
+    // with the Robe queued: the queue's Cloth use is not stock; the Robe it makes counts (1 held + 1 queued)
     const clothNeed = Number(out.queueCloth.split(' | ')[1])
-    expect(line(queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
-    expect(queued.some((l: string) => /^Robe \| 3 \| 1 \| 1$/.test(l))).toBe(true)
-    // the list: the queue's Cloth line (its own max price) and Stock's, capped at 95c
+    expect(line(out.queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
+    expect(line(out.queued, 'Robe')).toBe('Robe | 3 | 1 | 1 | 2')
     const stockTerm = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095')
     expect(stockTerm.map((t: string[]) => t[13])).toEqual([String(30 + clothNeed)])
-    expect(out.recipes).toEqual([{ id: 12, count: 2 }])
+    expect(out.recipes).toEqual([{ id: 12, count: 2 }, { id: 10, count: 2 }])
     expect(out.which).toBe('BAVVBSCAN_TARGET')
-    expect(out.text).toMatch(/Stock target for Herb/)
-    expect(out.herb).toBe(12)
-    expect(out.herbGone).toBe(true)
+    expect(out.text).toMatch(/Stock target for Cloth.*blank = from the covers/s)
+    expect(out.cloth).toBe(12)
+    expect(out.clothAuto).toBe(true)
+    expect(out.clothGone).toBe(true)
+    expect(out.robe).toBe('4/2')
     expect(out.tipBefore[out.tipBefore.length - 1]).toMatch(/Right-click: add to Stock/)
-    expect(out.bag).toMatchObject({ n: 5, k: 'c' })
-    expect(out.pickLink).toMatch(/Stock target for Herb/)
-    expect(out.herbBack).toBe('7m')
+    expect(out.bag).toMatchObject({ n: 5, k: 'c', cover: 0 })
+    expect(out.pickLink).toMatch(/Stock target for Cloth/)
+    expect(out.clothBack).toBe('7m')
     expect(out.pickNone).toBe(true)
   })
 
@@ -1857,6 +1874,12 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       local o = {}
       o.round = C.encodeTarget(C.decodeTarget("T~15416~538~m~1796000000"))
       o.junk = tostring(C.decodeTarget("T~15416~538~x~5")) .. tostring(C.decodeTarget("T~~1~m~5")) .. tostring(C.decodeTarget("T~1~-2~m~5"))
+      -- 2.20: covers and "from the covers" travel; a 2.19 list is upgraded, edited entries kept
+      o.coverRound = C.encodeTarget(C.decodeTarget("T~252485~5~c~9~15~"))
+      o.autoRound = C.decodeTarget("T~15416~0~m~9~~1").auto == true
+      BavvbScanDB = { stockTargets = { [15416] = { n = 538, k = "m", t = 1 }, [1529] = { n = 99, k = "m", t = 50 }, [252485] = { n = 5, k = "c", t = 1 } } }
+      local up = BavvbScanStockTargets()
+      o.upgraded = { auto = up[15416].auto == true, kept = up[1529].n .. tostring(up[1529].auto), cover = up[252485].cover, version = BavvbScanDB.stockSeedVersion }
       BavvbScanDB = {}
       local t = BavvbScanStockTargets()
       local n = 0
@@ -1890,13 +1913,16 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       for _, m in ipairs(again) do if m:find(" T~") then o.again[#o.again + 1] = m:match(" (T~%d+~%d+~%a)") end end
       table.sort(o.again)
       return o`)
-    expect(out.round).toBe('T~15416~538~m~1796000000')
+    expect(out.round).toBe('T~15416~538~m~1796000000~~')
     expect(out.junk).toBe('nilnilnil')
     expect(out.seeded).toBe(17)
     expect(out.seedHelm).toBe('5c1')
+    expect(out.coverRound).toBe('T~252485~5~c~9~15~')
+    expect(out.autoRound).toBe(true)
+    expect(out.upgraded).toEqual({ auto: true, kept: '99nil', cover: 15, version: 2 })
     expect(out.helloTargets).toBe(0)
     expect(out.sent).toHaveLength(1)
-    expect(out.sent[0]).toMatch(/^John-Johnson T~15416~600~m~\d+$/)
+    expect(out.sent[0]).toMatch(/^John-Johnson T~15416~600~m~\d+~~$/)
     expect(out.newer).toBe(700)
     expect(out.older).toBe(700)
     expect(out.removed).toBe(0)

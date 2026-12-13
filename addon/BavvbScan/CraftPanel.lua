@@ -618,11 +618,11 @@ local COLUMNS = {
   crafts = { { w = 44, j = "LEFT" }, { w = 74 }, { w = 74 }, { w = 40 }, { w = 40 } },
   queue = { { w = 64 }, { w = 48 }, { w = 74 }, { w = 80 } },
   shop = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 }, { w = 74 } },
-  stock = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 }, { w = 74 } },
+  stock = { { w = 44 }, { w = 44 }, { w = 48 }, { w = 58 }, { w = 66 }, { w = 66 } },
 }
 -- room on the right for a box + buttons (crafts: queue box + Add; queue: count box + up/down + x)
 local ARROWS = 48 -- two 22-wide arrow buttons and their gaps
-local CONTROLS = { crafts = 104, queue = 80 + ARROWS, shop = 0, stock = 0 } -- crafts: 12 px clear of the box's left border art (it clipped TSM)
+local CONTROLS = { crafts = 104, queue = 80 + ARROWS, shop = 0, stock = ARROWS + 4 } -- stock: a cover's - / + -- crafts: 12 px clear of the box's left border art (it clipped TSM)
 
 local function fillTip(tt, tip)
   for n, line in ipairs(tip) do
@@ -860,7 +860,7 @@ local function drawRow(b, s, cols, controls)
       for _, k in ipairs({ "up", "down" }) do
         local a = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
         a:SetSize(22, ROW)
-        a:SetText(k == "up" and "^" or "v")
+        a:SetText(k == "up" and "^" or "v") -- set again on each draw (Stock's cover uses - / +)
         a:SetScript("OnClick", function(self)
           local spec = self:GetParent().spec
           local fn = spec and spec.arrows and spec.arrows[k]
@@ -868,7 +868,9 @@ local function drawRow(b, s, cols, controls)
         end)
         a:SetScript("OnEnter", function(self)
           self:GetParent().hl:Show()
-          setTip(self, { k == "up" and "Move up" or "Move down", "Craft next takes the first recipe from the top that your bags allow." })
+          local spec = self:GetParent().spec
+          local tip = spec and spec.arrows and spec.arrows.tips and spec.arrows.tips[k]
+          setTip(self, tip or { k == "up" and "Move up" or "Move down", "Craft next takes the first recipe from the top that your bags allow." })
         end)
         a:SetScript("OnLeave", function(self) self:GetParent().hl:Hide(); GameTooltip:Hide() end)
         b[k] = a
@@ -878,6 +880,7 @@ local function drawRow(b, s, cols, controls)
     b.down:ClearAllPoints(); b.down:SetPoint("RIGHT", b, "RIGHT", right, 0)
     b.up:ClearAllPoints(); b.up:SetPoint("RIGHT", b.down, "LEFT", -2, 0)
     for _, k in ipairs({ "up", "down" }) do
+      b[k]:SetText((s.arrows.text and s.arrows.text[k]) or (k == "up" and "^" or "v"))
       if s.arrows[k] then b[k]:Enable() else b[k]:Disable() end
       b[k]:Show()
     end
@@ -1323,14 +1326,20 @@ local STOCK_CRAFTED = 5 -- a crafted good added from Crafts starts here (Josh's 
 -- the targets (CraftSync.lua's copy; without it, this account's own)
 local function stockTargets()
   if BavvbScanStockTargets then return BavvbScanStockTargets() end
-  if type(BavvbScanDB.stockTargets) ~= "table" then BavvbScanDB.stockTargets = Core.stockSeed() end
+  if type(BavvbScanDB.stockTargets) ~= "table" then
+    BavvbScanDB.stockTargets, BavvbScanDB.stockSeedVersion = Core.stockSeed(), Core.STOCK_SEED_VERSION
+  end
+  if (BavvbScanDB.stockSeedVersion or 1) < Core.STOCK_SEED_VERSION then
+    BavvbScanDB.stockSeedVersion = Core.upgradeTargets(BavvbScanDB.stockTargets, BavvbScanDB.stockSeedVersion)
+  end
   return BavvbScanDB.stockTargets
 end
 -- sets one (CraftSync.lua sends it to the other account; without it, this account's own copy only)
-local function setTarget(id, n, k)
-  if BavvbScanTargetSet then return BavvbScanTargetSet(id, n, k) end
+local function setTarget(id, n, k, cover, auto)
+  if BavvbScanTargetSet then return BavvbScanTargetSet(id, n, k, cover, auto) end
   local cur = stockTargets()[id]
-  Core.mergeTarget(stockTargets(), { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = math.max(time(), ((cur and cur.t) or 0) + 1) })
+  Core.mergeTarget(stockTargets(), { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = math.max(time(), ((cur and cur.t) or 0) + 1),
+    cover = cover, auto = auto or nil })
 end
 
 local function itemName(id)
@@ -1369,11 +1378,18 @@ local function askTarget(id, k, name)
     EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
   }
   local e = stockTargets()[id]
-  StaticPopup_Show("BAVVBSCAN_TARGET", "Stock target for " .. name .. "\n(units across both accounts; 0 or blank removes it)", nil,
-    { cur = (e and (e.n or 0) > 0) and tostring(e.n) or "", set = function(text)
-      local n = tonumber(((text or ""):gsub("[%s,]", ""))) or 0
-      setTarget(id, n, k)
-      note = n > 0 and ("Stock: " .. name .. " target " .. math.floor(n) .. ".") or ("Stock: " .. name .. " removed.")
+  local hint = k == "m" and "units across both accounts; blank = from the covers, 0 removes it" or "units across both accounts; 0 or blank removes it"
+  StaticPopup_Show("BAVVBSCAN_TARGET", "Stock target for " .. name .. "\n(" .. hint .. ")", nil,
+    { cur = (e and not e.auto and (e.n or 0) > 0) and tostring(e.n) or "", set = function(text)
+      local typed = (text or ""):gsub("[%s,]", "")
+      local n = tonumber(typed) or 0
+      if k == "m" and typed == "" then
+        setTarget(id, 0, "m", nil, true)
+        note = "Stock: " .. name .. " target from the covers."
+      else
+        setTarget(id, n, k, k == "c" and e and e.cover or nil, nil)
+        note = n > 0 and ("Stock: " .. name .. " target " .. math.floor(n) .. ".") or ("Stock: " .. name .. " removed.")
+      end
       BavvbScanFavRefresh()
     end })
 end
@@ -1382,8 +1398,8 @@ end
 local function addToStock(id, k, name)
   local e = stockTargets()[id]
   if e and (e.n or 0) > 0 then askTarget(id, e.k or k, name) return end
-  setTarget(id, STOCK_CRAFTED, k)
-  note = "Stock: added " .. name .. ", target " .. STOCK_CRAFTED .. " (Stock tab; click the number to change it)."
+  setTarget(id, STOCK_CRAFTED, k, 0)
+  note = "Stock: added " .. name .. ", target " .. STOCK_CRAFTED .. " (Stock tab: click the number to change it; + on its cover keeps materials for it)."
   say(note)
   BavvbScanFavRefresh()
 end
@@ -1470,8 +1486,18 @@ local function stockLines(fav, need)
     local r = fav.recipes[e.id]
     if r and r.product then coming[r.product] = (coming[r.product] or 0) + e.count * (r.made or 1) end
   end
-  return Core.stockLines(stockTargets(), stockCount, itemName,
-    function(id) return reserve[id] end, function(id) return coming[id] end)
+  local targets = stockTargets()
+  local needs = Core.coverNeeds(targets, function(id) local _, r = makerOf(fav, id) return r end)
+  return Core.stockLines(targets, stockCount, itemName,
+    function(id) return reserve[id] end, function(id) return coming[id] end, needs)
+end
+
+-- A crafted good's cover one craft up or down (Josh, 2026-12-12: steps of one craft)
+local function stepCover(id, d)
+  local e = stockTargets()[id]
+  if not e then return end
+  setTarget(id, e.n, "c", math.max(0, (e.cover or 0) + d), nil)
+  BavvbScanFavRefresh()
 end
 
 -- Queues the crafts that cover each crafted good's shortfall (what is already queued counts).
@@ -1511,49 +1537,82 @@ local function buildStock(fav, res)
   end
   local lines = stockLines(fav, need)
   local week = function(id) return Core.week(BavvbScanApi, res.faction, id) end
-  specs[#specs + 1] = { key = "stock", left = color(GOLD, "Stock") .. color(GREY, "  ·  both accounts; what's short goes on the list"),
-    btn = { text = "Add material", width = 100, onClick = function() askMaterial() end },
-    tip = { "Stock", "A few days of the materials that get gouged, counted across both accounts. Make list adds what is short, at the 7-day price at most, so a gouged material isn't bought: your stock covers it until the price is back.",
-      color(GREY, "Click a target to change it (0 removes the line). Add material: shift-click an item or type its name. Targets reach the other account through the sync.") } }
-  local colTip = { nil, nil, { "Target", "Units to keep across both accounts. Click to change." },
+  local colTip = { { "Target", "Units to keep across both accounts. Click to change." },
     { "Held", "Units in the common pool: both accounts' bags, bank, mail and auctions." } }
-  specs[#specs + 1] = { left = "", indent = 8, cells = { "", "", color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To buy"), color(GREY, "Max price") },
-    cellTip = { nil, nil, colTip[3], colTip[4], { "To buy", "Target minus held. Units the queue will use up don't count as stock." }, { "Max price", "The 7-day price (middle of the hourly cheapest 15% over 7 days). Without one the material isn't listed." } } }
-  for _, l in ipairs(lines.m) do
-    local w = week(l.id)
-    local tip = { l.name, { "Target", tostring(l.target) }, { "Held (both accounts)", tostring(l.held) } }
-    if l.free ~= l.held then tip[#tip + 1] = { "Used by the queue", tostring(l.held - l.free) } end
-    tip[#tip + 1] = { "To buy", tostring(l.short) }
-    tip[#tip + 1] = { "7-day price", w and money(w) or color(GREY, "none") }
-    if l.short > 0 and not w then tip[#tip + 1] = color(RED, "No 7-day price: not put on the list.") end
-    tip[#tip + 1] = color(GREY, "Click the target to change it.")
-    specs[#specs + 1] = { key = "st:" .. l.id, left = l.name, indent = 8, item = l.id,
-      cells = { "", "", tostring(l.target), tostring(l.held), l.short > 0 and color(AMBER, tostring(l.short)) or color(GREY, "-"), w and money(w) or color(GREY, "none") },
-      cellClick = { nil, nil, function() askTarget(l.id, "m", l.name) end }, cellTip = { nil, nil, colTip[3] },
-      tip = tip }
-  end
-  if #lines.m == 0 then specs[#specs + 1] = { left = color(GREY, "No materials. Add material, above."), indent = 8 } end
-  specs[#specs + 1] = { left = "" }
+
+  -- crafted goods first: their covers set the material targets below
   local shortCrafted = 0
   for _, l in ipairs(lines.c) do if l.short > 0 then shortCrafted = shortCrafted + 1 end end
   specs[#specs + 1] = { key = "stockc", left = color(GOLD, "Crafted stock") .. color(GREY, "  ·  right-click a recipe in Crafts to add one"),
     btn = { text = "Queue them", width = 100, onClick = function() queueStock() end },
     tip = { "Crafted stock", "Crafted goods to keep across both accounts. Queue them adds the crafts that cover what is short (what is already queued counts).",
+      "Cover: crafts' worth of materials kept for the item. - / + step it one craft; the material targets below add up every cover that uses them.",
       color(GREY, shortCrafted > 0 and (shortCrafted .. " short now.") or "None short now.") } }
-  specs[#specs + 1] = { left = "", indent = 8, cells = { "", "", color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To craft"), "" },
-    cellTip = { nil, nil, colTip[3], colTip[4], { "To craft", "Target minus held minus what the queue already makes." } } }
+  specs[#specs + 1] = { left = "", indent = 8, cells = { color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To craft"), "", "", color(GREY, "Cover") },
+    cellTip = { colTip[1], colTip[2], { "To craft", "Target minus held minus what the queue already makes." }, nil, nil,
+      { "Cover", "Crafts' worth of materials kept for this item. - / + on the right: one craft." } } }
   for _, l in ipairs(lines.c) do
     local queued = l.free - l.held
     local tip = { l.name, { "Target", tostring(l.target) }, { "Held (both accounts)", tostring(l.held) } }
     if queued > 0 then tip[#tip + 1] = { "Queued", tostring(queued) } end
     tip[#tip + 1] = { "To craft", tostring(l.short) }
-    tip[#tip + 1] = color(GREY, "Click the target to change it.")
-    specs[#specs + 1] = { key = "sc:" .. l.id, left = l.name, indent = 8, item = l.id,
-      cells = { "", "", tostring(l.target), tostring(l.held), l.short > 0 and color(AMBER, tostring(l.short)) or color(GREY, "-"), "" },
-      cellClick = { nil, nil, function() askTarget(l.id, "c", l.name) end }, cellTip = { nil, nil, colTip[3] },
+    tip[#tip + 1] = { "Cover", (l.cover or 0) .. " crafts' worth of materials" }
+    tip[#tip + 1] = color(GREY, "Click the target to change it; - / + change the cover.")
+    local id = l.id
+    specs[#specs + 1] = { key = "sc:" .. id, left = l.name, indent = 8, item = id,
+      cells = { tostring(l.target), tostring(l.held), l.short > 0 and color(AMBER, tostring(l.short)) or color(GREY, "-"), "", "",
+        (l.cover or 0) > 0 and tostring(l.cover) or color(GREY, "0") },
+      cellClick = { function() askTarget(id, "c", l.name) end }, cellTip = { colTip[1] },
+      arrows = { up = (l.cover or 0) > 0 and function() stepCover(id, -1) end or nil, down = function() stepCover(id, 1) end,
+        text = { up = "-", down = "+" },
+        tips = { up = { "One craft less", "Keeps one craft's worth less of its materials." }, down = { "One craft more", "Keeps one craft's worth more of its materials." } } },
       tip = tip }
   end
   if #lines.c == 0 then specs[#specs + 1] = { left = color(GREY, "No crafted goods. Right-click a recipe in Crafts."), indent = 8 } end
+
+  -- materials: target (from the covers, or its own), held across both accounts, and what they are worth
+  specs[#specs + 1] = { left = "" }
+  specs[#specs + 1] = { key = "stock", left = color(GOLD, "Materials") .. color(GREY, "  ·  both accounts; what's short goes on the list"),
+    btn = { text = "Add material", width = 100, onClick = function() askMaterial() end },
+    tip = { "Materials", "The materials that get gouged, counted across both accounts. Make list adds what is short, at the 7-day price at most, so a gouged material isn't bought: your stock covers it until the price is back.",
+      "Target: what the covers above need (grey), or a number you set (white).",
+      color(GREY, "Click a target to change it: blank = from the covers, 0 removes the line. Add material: shift-click an item or type its name. Targets reach the other account through the sync.") } }
+  specs[#specs + 1] = { left = "", indent = 8, cells = { color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To buy"), color(GREY, "Max price"), color(GREY, "Held value"), color(GREY, "To fill") },
+    cellTip = { colTip[1], colTip[2], { "To buy", "Target minus held. Units the queue will use up don't count as stock." },
+      { "Max price", "The 7-day price (middle of the hourly cheapest 15% over 7 days). Without one the material isn't listed." },
+      { "Held value", "Held (both accounts) x the 7-day price: the gold sitting in this material." },
+      { "To fill", "To buy x the 7-day price: the most filling it costs (the list never pays more per unit)." } } }
+  local heldValue, fillCost, unpriced = 0, 0, 0
+  for _, l in ipairs(lines.m) do
+    local w = week(l.id)
+    local hv, fc = w and l.held * w or nil, w and l.short * w or nil
+    if w then heldValue, fillCost = heldValue + hv, fillCost + fc else unpriced = unpriced + 1 end
+    local tip = { l.name, { "Target" .. (l.auto and color(GREY, "  (from the covers)") or ""), tostring(l.target) } }
+    for _, part in ipairs(l.parts or {}) do
+      tip[#tip + 1] = { color(GREY, "    " .. part.name .. "  x" .. part.cover), color(GREY, tostring(part.units)) }
+    end
+    if l.auto and l.target == 0 then tip[#tip + 1] = color(GREY, "No cover uses it: + on a crafted good's cover, or click the target to set your own.") end
+    tip[#tip + 1] = { "Held (both accounts)", tostring(l.held) }
+    if l.free ~= l.held then tip[#tip + 1] = { "Used by the queue", tostring(l.held - l.free) } end
+    tip[#tip + 1] = { "To buy", tostring(l.short) }
+    tip[#tip + 1] = { "7-day price", w and money(w) or color(GREY, "none") }
+    if l.short > 0 and not w then tip[#tip + 1] = color(RED, "No 7-day price: not put on the list.") end
+    tip[#tip + 1] = color(GREY, "Click the target to change it (blank = from the covers, 0 removes it).")
+    local id = l.id
+    specs[#specs + 1] = { key = "st:" .. id, left = l.name, indent = 8, item = id,
+      cells = { l.auto and color(GREY, tostring(l.target)) or tostring(l.target), tostring(l.held),
+        l.short > 0 and color(AMBER, tostring(l.short)) or color(GREY, "-"), w and money(w) or color(GREY, "none"),
+        (hv and hv > 0) and money(hv) or color(GREY, "-"), fc and (fc > 0 and money(fc) or color(GREY, "-")) or color(GREY, "-") },
+      cellClick = { function() askTarget(id, "m", l.name) end }, cellTip = { colTip[1] },
+      tip = tip }
+  end
+  if #lines.m == 0 then specs[#specs + 1] = { left = color(GREY, "No materials. Add material, above."), indent = 8 }
+  else
+    specs[#specs + 1] = { key = "stockTotal", left = color(GOLD, "Total") .. (unpriced > 0 and color(GREY, "  ·  " .. unpriced .. " without a 7-day price left out") or ""), indent = 8,
+      cells = { "", "", "", "", money(heldValue), fillCost > 0 and money(fillCost) or color(GREY, "-") },
+      tip = { "Total", { "Held value (both accounts)", money(heldValue) }, { "To fill", money(fillCost) }, { "Both", money(heldValue + fillCost) },
+        color(GREY, "At the 7-day price. Filling never pays more per unit than that.") } }
+  end
 end
 
 -- ---------- Crafts ----------
