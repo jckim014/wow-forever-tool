@@ -967,7 +967,11 @@ local function makeDetail(parent)
   d.add:SetPoint("LEFT", d.plus, "RIGHT", 10, 0)
   d.queued = text(d.foot, 12, "regular", C.muted)
   d.queued:SetPoint("LEFT", d.add, "RIGHT", 10, 0)
-  d.queued:SetPoint("RIGHT", d.foot, "RIGHT", -14, 0)
+  -- after an add, a link straight to the Queue (Josh, 2026-12-13: Crafts -> Queue was a trip to the tabs)
+  d.open = button(d.foot, "Open queue", "ghost", function() BavvbScanDB.bsfTab = "queue"; state.note = nil; refresh() end)
+  d.open:SetHeight(24)
+  d.open:SetPoint("RIGHT", d.foot, "RIGHT", -10, 0)
+  d.queued:SetPoint("RIGHT", d.open, "LEFT", -6, 0)
 
   -- one reagent line (a pooled row): icon, name (+ inventory tag), price each under it, have / need, cost
   local function line(i)
@@ -1097,6 +1101,7 @@ local function makeDetail(parent)
     self.qty:Update()
     local q = M.countOf(x.rid)
     self.queued:SetText(state.note and paint(state.note, C.gold) or (q and (q .. " queued") or ""))
+    if state.note or q then self.open:Show() else self.open:Hide() end
   end
   d:Hide()
   return d
@@ -1197,10 +1202,26 @@ local function makeCrafts(parent)
       refresh()
     end,
   })
+  -- the queue at a glance along the bottom, one click to it (Josh, 2026-12-13)
+  v.strip = CreateFrame("Button", nil, v)
+  v.strip:SetPoint("BOTTOMLEFT"); v.strip:SetPoint("BOTTOMRIGHT")
+  v.strip:SetHeight(34)
+  v.strip:SetFrameLevel((v:GetFrameLevel() or 1) + 12)
+  v.strip.bg = tex(v.strip, "BACKGROUND", { 0.090, 0.102, 0.125 }); v.strip.bg:SetAllPoints()
+  local sl = tex(v.strip, "BORDER", C.line)
+  sl:SetPoint("TOPLEFT"); sl:SetPoint("TOPRIGHT"); sl:SetHeight(1)
+  v.strip.k = text(v.strip, 12, "medium", C.muted); v.strip.k:SetPoint("LEFT", 14, 0); v.strip.k:SetText("QUEUE")
+  v.strip.t = text(v.strip, 13, "regular", C.text); v.strip.t:SetPoint("LEFT", v.strip.k, "RIGHT", 12, 0)
+  v.strip.open = button(v.strip, "Open queue", nil, function() BavvbScanDB.bsfTab = "queue"; state.note = nil; refresh() end)
+  v.strip.open:SetHeight(24)
+  v.strip.open:SetPoint("RIGHT", -10, 0)
+  v.strip:SetScript("OnClick", function() BavvbScanDB.bsfTab = "queue"; state.note = nil; refresh() end)
+  v.strip:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.110, 0.125, 0.153) end)
+  v.strip:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.090, 0.102, 0.125) end)
   v.detail = makeDetail(v)
   v.detail:SetFrameLevel((v:GetFrameLevel() or 1) + 10)
   v.detail:SetPoint("TOPRIGHT", v, "TOPRIGHT", 0, -42)
-  v.detail:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", 0, 0)
+  v.detail:SetPoint("BOTTOMRIGHT", v.strip, "TOPRIGHT", 0, 0)
   v.table:SetPoint("TOPLEFT", 6, -46)
   v.table:SetPoint("BOTTOMRIGHT", -6, 6)
   function v.Update(self, fav)
@@ -1219,7 +1240,22 @@ local function makeCrafts(parent)
       self.table:SetPoint("BOTTOMRIGHT", self.detail, "BOTTOMLEFT", -6, 6)
     else
       self.detail:Hide()
-      self.table:SetPoint("BOTTOMRIGHT", -6, 6)
+      self.table:SetPoint("BOTTOMRIGHT", self.strip, "TOPRIGHT", -6, 6)
+    end
+    -- the strip: recipes, crafts and the queue's profit (inventory where cheaper, as on the Queue tab)
+    local shop = BavvbScanShop()
+    if #shop.recipes == 0 then
+      self.strip.t:SetText(paint("empty: click a recipe, then Add to queue", C.faint))
+      self.strip.open:Hide()
+    else
+      local crafts = 0
+      for _, e in ipairs(shop.recipes) do crafts = crafts + e.count end
+      local q = M.queueTotals(fav)
+      local inv = q.saved > 0.5
+      self.strip.t:SetText(#shop.recipes .. (#shop.recipes == 1 and " recipe · " or " recipes · ") .. crafts .. (crafts == 1 and " craft" or " crafts")
+        .. paint("   ·   ", C.faint) .. (inv and "Profit (inventory) " or "Profit (market) ") .. profit(q.profit)
+        .. ((q.cost > 0) and paint("  " .. pct(q.profit / q.cost), q.profit >= 0 and C.pos or C.neg) or ""))
+      self.strip.open:Show()
     end
     self.table:SetItems(items, state.search ~= "" and "No recipe matches the search." or (f.profitable and "Nothing profitable right now." or "No recipes."))
     if sel and state.follow then self.table:ShowSelected() end

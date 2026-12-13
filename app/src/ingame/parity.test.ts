@@ -1950,6 +1950,13 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       d.add.onClick(d.add)
       o.queuedMore = (BavvbScanModel.countOf(first.rid) or 0) - before
       o.queuedNote = BAVVB_PLAIN(d.queued.text)
+      -- the queue strip along the bottom of Crafts, and the Open queue link
+      o.strip = BAVVB_PLAIN(w.views.crafts.strip.t.text)
+      o.openShown = d.open:IsShown()
+      d.open.onClick(d.open)
+      o.tabAfterOpen = BavvbScanDB.bsfTab
+      BavvbScanDB.bsfTab = "crafts"
+      BavvbScanBSFRefresh()
       -- switching the exit keeps it listed and its panel open, even under Profitable (it vanished, Josh 2026-12-13)
       local _, filt = BavvbScanModel.settings()
       filt.profitable = true
@@ -2035,6 +2042,9 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.lines).toBe(out.wantLines)
     expect(out.queuedMore).toBe(3)
     expect(out.queuedNote).toMatch(/^Queued 3/)
+    expect(out.strip).toMatch(/^\d+ recipes? · \d+ crafts?.*Profit \((market|inventory)\)/)
+    expect(out.openShown).toBe(true)
+    expect(out.tabAfterOpen).toBe('queue')
     expect(out.closedAgain).toBe(true)
     expect(out.keptAfterExit).toBe(true)
     expect(out.exitFiltered).toBe(true)

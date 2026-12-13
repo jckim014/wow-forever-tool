@@ -293,6 +293,9 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   the recipe warning keep the whole screen (can't be missed) but use the new look: dark background with a hint of
   their colour, a 6 px border in the window's green or red, Arial Narrow with a shadow, flat buttons (CraftPanel's and
   RecipeCheck's flatButton; SetText / Disable / Enable as before, greyed when disabled).
+  Crafts -> Queue (2026-12-13, Josh: the tabs at the top left were a trip): a queue strip along the bottom of Crafts
+  (recipes, crafts, the queue's profit and %, click or Open queue to go there; "empty: ..." when empty) and an Open
+  queue button in the detail panel's footer after an add. Queue recipe hover: "Worst case", no closing note.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
