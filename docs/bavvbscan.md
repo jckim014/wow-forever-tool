@@ -248,6 +248,10 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   (shop.exits, as the queue); each reagent: icon + game tooltip, amount and name (blue "inventory" where your units are
   cheaper), price each (vendor / crafted noted), Have / Need (pooled), line cost, a crafted reagent's ingredients; the
   7-day average cost, now %, low; Add to queue with a count box and the queue message.
+  First check (2026-12-13): figures, tooltips and Add to queue right. Fixes: the selected recipe stays listed whatever
+  the filters (craftRows opts.keep: switching its exit under Profitable had dropped it, panel and all); column headers
+  clipped at the list's edge and the panel drawn above the list (they overlapped); − count + stepper and Add to queue
+  one height; the resize corner above the panel.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,

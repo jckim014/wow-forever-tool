@@ -1950,7 +1950,21 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       d.add.onClick(d.add)
       o.queuedMore = (BavvbScanModel.countOf(first.rid) or 0) - before
       o.queuedNote = BAVVB_PLAIN(d.queued.text)
-      t.opts.onClick(t.items[1], "LeftButton")
+      -- switching the exit keeps it listed and its panel open, even under Profitable (it vanished, Josh 2026-12-13)
+      local _, filt = BavvbScanModel.settings()
+      filt.profitable = true
+      BavvbScanShop().exits[first.rid] = "Vendor"
+      BavvbScanBSFRefresh()
+      local still = false
+      for _, x in ipairs(t.items) do if x.rid == first.rid then still = true end end
+      o.keptAfterExit = still and d:IsShown()
+      filt.profitable = false
+      BavvbScanShop().exits[first.rid] = nil
+      BavvbScanBSFRefresh()
+      -- the stepper
+      d.plus.onClick(d.plus); d.plus.onClick(d.plus); d.minus.onClick(d.minus)
+      o.stepped = BavvbScanBSF.state.addQty
+      for _, x in ipairs(t.items) do if x.rid == first.rid then t.opts.onClick(x, "LeftButton") end end
       o.closedAgain = not d:IsShown()
       -- sort by name, then star the last one: starred first
       t.headCells[2].scripts.OnClick(t.headCells[2])
@@ -2012,6 +2026,8 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.queuedMore).toBe(3)
     expect(out.queuedNote).toMatch(/^Queued 3/)
     expect(out.closedAgain).toBe(true)
+    expect(out.keptAfterExit).toBe(true)
+    expect(out.stepped).toBe(2)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)
     expect(out.card).toBe(true)

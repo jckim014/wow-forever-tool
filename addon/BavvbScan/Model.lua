@@ -696,7 +696,9 @@ local function craftRows(fav, prof, opts)
         local choice = used and used.profit and stockChoice(row) or nil
         local saved = choice and choice.saved or 0
         local profit = used and used.profit and (used.profit + saved)
-        if star or not opts.profitable or (profit and profit > 0) then
+        -- opts.keep: the recipe selected in the new window stays listed whatever its profit (Josh, 2026-12-13: switching
+        -- its exit dropped it from a Profitable list, and the panel with it)
+        if star or rid == opts.keep or not opts.profitable or (profit and profit > 0) then
           local cost = row.cheapest and (row.cheapest - saved)
           local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
           out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice,
