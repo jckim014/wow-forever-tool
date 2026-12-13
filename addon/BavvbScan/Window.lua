@@ -16,7 +16,7 @@ local Core = BavvbScanFavCore
 -- ---------- style ----------
 
 local DIR = "Interface\\AddOns\\BavvbScan\\fonts\\"
-local FONT = { regular = DIR .. "Inter-Regular.ttf", medium = DIR .. "Inter-Medium.ttf", semi = DIR .. "Inter-SemiBold.ttf" }
+local FONT = { regular = DIR .. "Inter-Regular.ttf", medium = DIR .. "Inter-Regular.ttf", semi = DIR .. "Inter-Regular.ttf" } -- symbols
 local C = {
   win = { 0.082, 0.094, 0.114 }, panel = { 0.106, 0.122, 0.149 }, raise = { 0.133, 0.153, 0.192 },
   line = { 0.165, 0.184, 0.224 }, line2 = { 0.208, 0.231, 0.278 }, rowline = { 0.118, 0.133, 0.165 },
@@ -88,30 +88,12 @@ local function border(f, c, a)
 end
 local function setEdges(f, c, a) for _, e in ipairs(f.edges or {}) do e:SetColorTexture(c[1], c[2], c[3], a or 1) end end
 
--- The font, picked in Settings while we settle it (Josh, 2026-12-13: Inter looked soft, then with a shadow "crispier
--- but worse"; WoW draws text at the UI scale, so small sizes land on fractional pixels). Saved: BavvbScanDB.bsfFont.
--- Expressway (Josh, 2026-12-13: "can you use this font", EllesmereUI's menus): read from EllesmereUI's own folder, not
--- copied (its licence reserves all rights); without EllesmereUI, Arial Narrow. The first entry is the default.
-local EUI = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\"
+-- The font: the game's Arial Narrow (Josh, 2026-12-13, after trying Inter, its weights and shadow, narrow fonts, Arial
+-- clones and Expressway). One size step up, a soft shadow. Inter (bundled) only draws the symbols Arial Narrow lacks.
 local FONTS = {
-  { key = "expressway", label = "Expressway (EllesmereUI's)", paths = { regular = EUI .. "EUI Highway.ttf", medium = EUI .. "EUI Highway.ttf",
-      semi = EUI .. "EUI Highway Black.ttf" }, shadow = true, bigger = 1, fallback = "Fonts\\ARIALN.TTF" },
-  { key = "inter", label = "Inter", shadow = true },
-  { key = "arialn", label = "Arial Narrow (the game's)", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1, ascii = true },
-  -- Arial variants (Josh, 2026-12-13: Arial Narrow read best; "variants of Arial", not other narrow fonts)
-  { key = "arialn-flat", label = "Arial Narrow, no shadow", path = "Fonts\\ARIALN.TTF", shadow = false, bigger = 1, ascii = true },
-  { key = "arialn-big", label = "Arial Narrow, larger", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 2, ascii = true },
-  -- bundled metric clones: Liberation Sans Narrow = Arial Narrow's shapes, with a real bold (GPL + font exception);
-  -- Liberation Sans = Arial (SIL OFL)
-  { key = "libnarrow", label = "Liberation Sans Narrow", paths = { regular = DIR .. "LiberationSansNarrow-Regular.ttf",
-      medium = DIR .. "LiberationSansNarrow-Regular.ttf", semi = DIR .. "LiberationSansNarrow-Bold.ttf" }, shadow = true, bigger = 1 },
-  { key = "libsans", label = "Liberation Sans (Arial)", path = DIR .. "LiberationSans-Regular.ttf", shadow = true },
+  { key = "arialn", label = "Arial Narrow", path = "Fonts\\ARIALN.TTF", shadow = true, bigger = 1, ascii = true },
 }
-local function fontChoice()
-  local want = BavvbScanDB and BavvbScanDB.bsfFont
-  for _, f in ipairs(FONTS) do if f.key == want then return f end end
-  return FONTS[1]
-end
+local function fontChoice() return FONTS[1] end
 local fontsInUse = setmetatable({}, { __mode = "k" }) -- every font string and box -> { weight, size }, to switch fonts live
 local function setFont(f, weight, size)
   fontsInUse[f] = { weight or "regular", size or 13 }
@@ -124,7 +106,6 @@ local function setFont(f, weight, size)
     if ch.shadow then f:SetShadowOffset(1, -1); f:SetShadowColor(0, 0, 0, 0.75) else f:SetShadowOffset(0, 0) end
   end
 end
-local function applyFonts() for f, v in pairs(fontsInUse) do setFont(f, v[1], v[2]) end end
 
 -- Symbols (★ ▼ ↓ ↑ ×) in Inter whatever font is chosen: the game's fonts and the narrow ones have no ★ or ▼ and drew
 -- boxes (Josh, 2026-12-13). The game's fonts get a plain "-" for minus too.
@@ -826,8 +807,253 @@ local function craftTip(x)
   t[#t + 1] = { "Held" .. (target and "  ·  target" or ""), held .. (target and (" / " .. target) or ""), dim = true }
   t[#t + 1] = { "Sold per day", perDay(x.ours), dim = true }
   if not x.known then t[#t + 1] = "This character doesn't know this recipe." end
-  t[#t + 1] = "Click to select · right-click to open it in Blizzard's window"
+  t[#t + 1] = "Click for its reagents · right-click to open it in Blizzard's window"
   return t
+end
+
+-- ---------- the recipe detail panel (step 3) ----------
+-- Beside the Crafts list when a recipe is selected (the mock-up's panel; Josh, 2026-12-13: he opens Blizzard's window
+-- only for an item tooltip or the reagents, so both are here): the product, its three figures (your cost, sells for,
+-- profit + return; market and inventory as in the hover), the exit when there are several, each reagent with its icon
+-- (the game's tooltip on hover), Have / Need (both accounts), the price each and the line's cost (an "inventory" tag
+-- where your units are cheaper than buying; a crafted reagent's ingredients under it), the 7-day cost, and Add to queue.
+
+local function itemIcon(id)
+  local t
+  if C_Item and C_Item.GetItemIconByID then local ok, v = pcall(C_Item.GetItemIconByID, id); if ok then t = v end end
+  if not t and GetItemIcon then local ok, v = pcall(GetItemIcon, id); if ok then t = v end end
+  return t or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+local function itemTip(owner, id)
+  if not id then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_CURSOR_RIGHT", 18, -14)
+  pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id)
+  GameTooltip:Show()
+end
+-- an icon with a thin border in the item's quality colour; hover = the game's item tooltip
+local function iconButton(parent, size)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(size, size)
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetPoint("TOPLEFT", 1, -1); b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+  b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  border(b, C.line2)
+  b:SetScript("OnEnter", function(self) itemTip(self, self.item) end)
+  b:SetScript("OnLeave", hideTip)
+  function b.SetItem(self, id)
+    self.item = id
+    self.icon:SetTexture(itemIcon(id))
+    setEdges(self, (id and qualityColor(id)) or C.line2)
+  end
+  return b
+end
+
+local DETAIL_W = 350
+local function makeDetail(parent)
+  local d = CreateFrame("Frame", nil, parent)
+  d:SetWidth(DETAIL_W)
+  d.bg = tex(d, "BACKGROUND", { 0.090, 0.102, 0.125 })
+  d.bg:SetAllPoints()
+  local edge = tex(d, "BORDER", C.line)
+  edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(1)
+  -- header
+  d.icon = iconButton(d, 38)
+  d.icon:SetPoint("TOPLEFT", 14, -14)
+  d.name = text(d, 15, "semi", C.text)
+  d.name:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 10, -1)
+  d.name:SetPoint("RIGHT", d, "RIGHT", -38, 0)
+  d.meta = text(d, 12, "regular", C.muted)
+  d.meta:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -4)
+  d.meta:SetPoint("RIGHT", d, "RIGHT", -14, 0)
+  d.close = button(d, "×", "ghost", function() state.sel = nil; refresh() end, 26)
+  d.close:SetPoint("TOPRIGHT", -8, -10)
+  -- the three figures
+  d.stats = {}
+  local sw = math.floor((DETAIL_W - 28 - 16) / 3)
+  for i = 1, 3 do
+    local b = CreateFrame("Frame", nil, d)
+    b:SetSize(sw, 54)
+    b:SetPoint("TOPLEFT", d, "TOPLEFT", 14 + (i - 1) * (sw + 8), -66)
+    b.bg = tex(b, "BACKGROUND", C.panel)
+    b.bg:SetAllPoints()
+    border(b, C.line)
+    b.k = text(b, 11, "regular", C.muted)
+    b.k:SetPoint("TOPLEFT", 8, -7); b.k:SetPoint("RIGHT", -6, 0)
+    b.v = text(b, 16, "semi", C.text)
+    b.v:SetPoint("BOTTOMLEFT", 8, 8); b.v:SetPoint("RIGHT", -6, 0)
+    d.stats[i] = b
+  end
+  d.note = text(d, 12, "regular", C.muted)
+  d.note:SetPoint("TOPLEFT", 14, -128)
+  d.note:SetPoint("RIGHT", d, "RIGHT", -14, 0)
+  d.market = text(d, 12, "regular", C.faint)
+  d.market:SetPoint("TOPLEFT", d.note, "BOTTOMLEFT", 0, -4)
+  d.market:SetPoint("RIGHT", d, "RIGHT", -14, 0)
+  -- exits (when there are several)
+  d.exitLabel = text(d, 12, "regular", C.muted)
+  d.exitLabel:SetText("Exit")
+  d.exits = {}
+  -- reagents
+  d.rhead = text(d, 11, "medium", C.muted)
+  d.rhead:SetText("REAGENTS")
+  d.rhead2 = text(d, 11, "medium", C.muted, "RIGHT")
+  d.rhead2:SetText("HAVE / NEED        COST")
+  d.lines = {}
+  d.week = text(d, 12, "regular", C.muted)
+  d.week:SetPoint("RIGHT", d, "RIGHT", -14, 0)
+  -- footer: Add to queue
+  d.foot = CreateFrame("Frame", nil, d)
+  d.foot:SetPoint("BOTTOMLEFT"); d.foot:SetPoint("BOTTOMRIGHT")
+  d.foot:SetHeight(52)
+  local fl = tex(d.foot, "BORDER", C.line)
+  fl:SetPoint("TOPLEFT"); fl:SetPoint("TOPRIGHT"); fl:SetHeight(1)
+  d.qty = box(d.foot, 56, function() return tostring(state.addQty or 1) end,
+    function(t) local n = math.floor(tonumber(t) or 1); state.addQty = math.max(1, math.min(9999, n)) end, true)
+  d.qty:SetPoint("LEFT", 14, 0)
+  d.add = button(d.foot, "Add to queue", "primary", function()
+    if d.qty:HasFocus() then d.qty:ClearFocus() end
+    local x = d.item
+    if not x then return end
+    state.note = M.queueAdd(x.rid, state.addQty or 1, x.name)
+    state.addQty = nil
+    refresh()
+  end)
+  d.add:SetPoint("LEFT", d.qty, "RIGHT", 8, 0)
+  d.queued = text(d.foot, 12, "regular", C.muted)
+  d.queued:SetPoint("LEFT", d.add, "RIGHT", 10, 0)
+  d.queued:SetPoint("RIGHT", d.foot, "RIGHT", -14, 0)
+
+  -- one reagent line (a pooled row): icon, name (+ inventory tag), price each under it, have / need, cost
+  local function line(i)
+    local r = d.lines[i]
+    if r then return r end
+    r = CreateFrame("Frame", nil, d)
+    r:SetHeight(34)
+    r.icon = iconButton(r, 26)
+    r.icon:SetPoint("LEFT", 0, 0)
+    r.name = text(r, 13, "regular", C.text)
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -128, 0)
+    r.each = text(r, 11, "regular", C.muted)
+    r.each:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.each:SetPoint("RIGHT", r, "RIGHT", -128, 0)
+    r.have = text(r, 13, "regular", C.text, "RIGHT")
+    r.have:SetPoint("RIGHT", r, "RIGHT", -64, 0)
+    r.have:SetWidth(64)
+    r.cost = text(r, 13, "regular", C.text, "RIGHT")
+    r.cost:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    r.cost:SetWidth(64)
+    local ln = tex(r, "BORDER", C.rowline)
+    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    r.sub = text(r, 11, "regular", C.faint) -- a crafted reagent's ingredients
+    r.sub:SetPoint("TOPLEFT", r.each, "BOTTOMLEFT", 0, -2)
+    r.sub:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    d.lines[i] = r
+    return r
+  end
+
+  function d.Set(self, x)
+    self.item = x
+    local fav = BavvbScanFavorites
+    local row = x.row
+    self.icon:SetItem(x.product)
+    local qc = x.product and qualityColor(x.product)
+    self.name:SetText(x.name)
+    local nc = qc or C.text
+    self.name:SetTextColor(nc[1], nc[2], nc[3])
+    local made = (fav.recipes[x.rid] or {}).made or 1
+    local parts = { "Makes " .. M.qtyText(made) }
+    if row.ahPrice then parts[#parts + 1] = "AH " .. money(row.ahPrice) .. " each" end
+    parts[#parts + 1] = (x.ours and (perDay(x.ours) .. " sold/day")) or "no sales seen"
+    self.meta:SetText(table.concat(parts, paint("  ·  ", C.faint)))
+    -- figures: (inventory) when your units make it cheaper, else (market) (the hover's two versions)
+    local stocked = x.choice and x.choice.saved > 0.5
+    self.stats[1].k:SetText(stocked and "Your cost (inventory)" or "Your cost (market)")
+    self.stats[1].v:SetText(money(x.cost))
+    self.stats[2].k:SetText("Sells for" .. (x.used and ("  (" .. (x.used.name == "Disenchant" and "DE" or x.used.name) .. ")") or ""))
+    self.stats[2].v:SetText(money(x.revenue))
+    self.stats[3].k:SetText(stocked and "Profit (inventory)" or "Profit (market)")
+    self.stats[3].v:SetText(profit(x.profit))
+    setEdges(self.stats[3], x.profit and (x.profit >= 0 and { 0.22, 0.42, 0.27 } or { 0.45, 0.22, 0.22 }) or C.line)
+    self.note:SetText((x.ret and (paint(pct(x.ret), x.ret >= 0 and C.pos or C.neg) .. " return on cost") or "")
+      .. (x.used and x.used.name == "AH" and paint("  ·  after the 5% AH cut", C.faint) or ""))
+    self.market:SetText(stocked and ("Your cost (market) " .. money(row.cheapest) .. "   ·   Profit (market) " .. profit(x.used and x.used.profit)) or "")
+    -- exits: a switch when the recipe has several (the queue uses the same exit)
+    local y = stocked and -168 or -152
+    for _, b in ipairs(self.exits) do b:Hide() end
+    if x.names and #x.names > 1 then
+      self.exitLabel:ClearAllPoints()
+      self.exitLabel:SetPoint("TOPLEFT", 14, y - 6)
+      self.exitLabel:Show()
+      local prev
+      for i, name in ipairs(x.names) do
+        local b = self.exits[i] or button(self, "", nil, nil)
+        self.exits[i] = b
+        b:SetHeight(22)
+        local value
+        for _, e in ipairs(row.exits) do if e.name == name then value = e.value end end
+        b:SetLabel((name == "Disenchant" and "DE" or name) .. "  " .. money(value))
+        local on = x.used and x.used.name == name
+        setEdges(b, on and C.golddim or C.line2)
+        local tc = on and C.text or C.muted
+        b.label:SetTextColor(tc[1], tc[2], tc[3])
+        b.onClick = function() BavvbScanShop().exits[x.rid] = name; refresh() end
+        b:ClearAllPoints()
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", self.exitLabel, "RIGHT", 10, 0) end
+        b:Show()
+        prev = b
+      end
+      y = y - 34
+    else self.exitLabel:Hide() end
+    -- reagents
+    self.rhead:ClearAllPoints(); self.rhead:SetPoint("TOPLEFT", 14, y - 8)
+    self.rhead2:ClearAllPoints(); self.rhead2:SetPoint("TOPRIGHT", -14, y - 8)
+    y = y - 26
+    local n = 0
+    for _, l in ipairs(row.lines) do
+      n = n + 1
+      local r = line(n)
+      r:ClearAllPoints()
+      r:SetPoint("TOPLEFT", 14, y); r:SetPoint("TOPRIGHT", -14, y)
+      r.icon:SetItem(l.item)
+      local fromInv = x.choice and x.choice.per and x.choice.per[l]
+      r.name:SetText(M.qtyText(l.qty) .. " " .. (l.name or "?") .. (fromInv and paint("  inventory", C.blue) or ""))
+      local each = fromInv and (fromInv / l.qty) or l.unit
+      local src = l.source == "vendor" and "  vendor" or (l.source == "craft" and "  crafted" or "")
+      r.each:SetText(l.unit and (money(each) .. " each" .. paint(src, C.faint)) or paint("unpriced", C.neg))
+      local have = l.item and M.stockCount(l.item) or 0
+      local need = l.qty
+      r.have:SetText(paint(tostring(have), have >= need and C.pos or C.muted) .. paint(" / " .. M.qtyText(need), C.faint))
+      r.cost:SetText(l.unit and money(fromInv or l.total) or paint("—", C.faint))
+      local h = 34
+      if l.craft and l.craft.used and l.craft.lines then
+        local sub = {}
+        for _, sl in ipairs(l.craft.lines) do sub[#sub + 1] = M.qtyText(sl.qty) .. " " .. (sl.name or "?") end
+        r.sub:SetText("made from " .. table.concat(sub, ", "))
+        h = 48
+      else r.sub:SetText("") end
+      r:SetHeight(h)
+      r:Show()
+      y = y - h
+    end
+    for i = n + 1, #self.lines do self.lines[i]:Hide() end
+    -- the 7-day cost
+    local hist = row.cheapest and M.prices(fav).history(x.rid)
+    self.week:ClearAllPoints()
+    self.week:SetPoint("TOPLEFT", 14, y - 10)
+    self.week:SetPoint("RIGHT", self, "RIGHT", -14, 0)
+    if hist and hist.avg and hist.avg > 0 then
+      local p = row.cheapest / hist.avg - 1
+      self.week:SetText("7-day average cost " .. money(hist.avg) .. "   ·   now " .. paint(pct(p), p < 0 and C.pos or C.neg)
+        .. (hist.low and ("   ·   low " .. money(hist.low)) or ""))
+    else self.week:SetText(paint("No 7-day cost history yet.", C.faint)) end
+    -- footer
+    self.qty:Update()
+    local q = M.countOf(x.rid)
+    self.queued:SetText(state.note and paint(state.note, C.gold) or (q and (q .. " queued") or ""))
+  end
+  d:Hide()
+  return d
 end
 
 local function makeCrafts(parent)
@@ -898,10 +1124,16 @@ local function makeCrafts(parent)
       if mouse == "RightButton" then
         if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, x.rid) end
         blizzBack()
-      else state.sel = x.rid end
+      else
+        state.sel = (state.sel ~= x.rid) and x.rid or nil -- a second click closes the panel
+        state.note, state.addQty = nil, nil
+      end
       refresh()
     end,
   })
+  v.detail = makeDetail(v)
+  v.detail:SetPoint("TOPRIGHT", v, "TOPRIGHT", 0, -42)
+  v.detail:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", 0, 0)
   v.table:SetPoint("TOPLEFT", 6, -46)
   v.table:SetPoint("BOTTOMRIGHT", -6, 6)
   function v.Update(self, fav)
@@ -909,6 +1141,19 @@ local function makeCrafts(parent)
     local prof = shownProfession(fav)
     local s, f = M.settings()
     local items = M.craftRows(fav, prof, { search = state.search, profitable = f.profitable, unknown = f.unknown, starOnly = state.starOnly, sort = s })
+    -- the detail panel beside the list while the selected recipe is in it
+    local sel
+    for _, x in ipairs(items) do if x.rid == state.sel then sel = x end end
+    self.table:ClearAllPoints()
+    self.table:SetPoint("TOPLEFT", 6, -46)
+    if sel then
+      self.detail:Show()
+      self.detail:Set(sel)
+      self.table:SetPoint("BOTTOMRIGHT", self.detail, "BOTTOMLEFT", -6, 6)
+    else
+      self.detail:Hide()
+      self.table:SetPoint("BOTTOMRIGHT", -6, 6)
+    end
     self.table:SetItems(items, state.search ~= "" and "No recipe matches the search." or (f.profitable and "Nothing profitable right now." or "No recipes."))
     self.count:SetText(#items .. (#items == 1 and " recipe" or " recipes"))
     return prof
@@ -981,21 +1226,6 @@ local function makeSettings(parent)
       if on and hostOpen() then blizzAway() elseif not on then blizzBack() end
     end),
     "On: a profession opens in BSF and Blizzard's window stays out of sight (still open: crafting needs it). Off: Blizzard's window, with a BSF button to switch. The title bar's Blizzard window button switches too; the choice is kept.")
-  local fontBtn = button(d, fontChoice().label, nil, nil)
-  fontBtn.onClick = function(b)
-    local items = {}
-    for _, ch in ipairs(FONTS) do
-      items[#items + 1] = { ch.label, function()
-        BavvbScanDB.bsfFont = ch.key
-        applyFonts()
-        b:SetLabel(ch.label)
-        refresh()
-      end, ch.key == fontChoice().key }
-    end
-    showMenu(b, items)
-  end
-  fontBtn.Update = function(self) self:SetLabel(fontChoice().label) end
-  row("Font (while we choose)", fontBtn, "Applies at once. Button widths settle after a /reload.")
   d.sync = text(d, 12, "regular", C.muted)
   d.sync:SetPoint("TOPLEFT", 16, y - 4)
   d.sync:SetWidth(278)

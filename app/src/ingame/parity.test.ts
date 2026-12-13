@@ -1880,7 +1880,7 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       local m, p = BavvbScanBSF.money, BavvbScanBSF.profit
       return { BAVVB_PLAIN(m(12345678)), BAVVB_PLAIN(m(414500)), BAVVB_PLAIN(m(3412)), BAVVB_PLAIN(m(12)), BAVVB_PLAIN(m(nil)),
         BAVVB_PLAIN(p(69927)), BAVVB_PLAIN(p(-4521)), BAVVB_PLAIN(m(12345678901)) }`)
-    expect(out).toEqual(['1,235g', '41g 45s', '34s 12c', '12c', '—', '+6g 99s', '−45s 21c', '1,234,568g'])
+    expect(out).toEqual(['1,235g', '41g 45s', '34s 12c', '12c', '—', '+6g 99s', '-45s 21c', '1,234,568g']) // Arial Narrow: a plain minus
   })
   it('/bsf new opens it on Crafts; a profession opening shows it (not the old window); rows = the model; sort, star, filter; /bsf old', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
@@ -1933,6 +1933,25 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       end
       o.items = {}
       for _, x in ipairs(t.items) do o.items[#o.items + 1] = { name = x.name, profit = x.profit, cost = x.cost, revenue = x.revenue } end
+      -- the detail panel (step 3): a click selects; figures, one line per reagent; Add to queue; a second click closes it
+      local first = t.items[1]
+      t.opts.onClick(first, "LeftButton")
+      local d = w.views.crafts.detail
+      o.detail = { shown = d:IsShown(), name = BAVVB_PLAIN(d.name.text), cost = BAVVB_PLAIN(d.stats[1].v.text),
+        sells = BAVVB_PLAIN(d.stats[2].v.text), profit = BAVVB_PLAIN(d.stats[3].v.text), costLabel = BAVVB_PLAIN(d.stats[1].k.text) }
+      o.want = { name = first.name, cost = BAVVB_PLAIN(BavvbScanBSF.money(first.cost)), sells = BAVVB_PLAIN(BavvbScanBSF.money(first.revenue)),
+        profit = BAVVB_PLAIN(BavvbScanBSF.profit(first.profit)) }
+      local shownLines = 0
+      for _, r in ipairs(d.lines) do if r.shown then shownLines = shownLines + 1 end end
+      o.lines, o.wantLines = shownLines, #first.row.lines
+      local before = BavvbScanModel.countOf(first.rid) or 0
+      state = BavvbScanBSF.state
+      state.addQty = 3
+      d.add.onClick(d.add)
+      o.queuedMore = (BavvbScanModel.countOf(first.rid) or 0) - before
+      o.queuedNote = BAVVB_PLAIN(d.queued.text)
+      t.opts.onClick(t.items[1], "LeftButton")
+      o.closedAgain = not d:IsShown()
       -- sort by name, then star the last one: starred first
       t.headCells[2].scripts.OnClick(t.headCells[2])
       o.byName = {}
@@ -1986,6 +2005,13 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.xClosesProf).toBe(true)
     expect(out.reopened).toBe(true)
     expect(out.instant).toBe(true)
+    expect(out.detail.shown).toBe(true)
+    expect(out.detail).toMatchObject({ name: out.want.name, cost: out.want.cost, sells: out.want.sells, profit: out.want.profit })
+    expect(out.detail.costLabel).toMatch(/^Your cost \((market|inventory)\)$/)
+    expect(out.lines).toBe(out.wantLines)
+    expect(out.queuedMore).toBe(3)
+    expect(out.queuedNote).toMatch(/^Queued 3/)
+    expect(out.closedAgain).toBe(true)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)
     expect(out.card).toBe(true)

@@ -192,7 +192,7 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Need / In bags / Get / Buy / Price / Max, Make list + Craft next) · Stock; all settings behind a gear; one style
   (clean, flat, dark, gold accent, a bundled Inter font) incl. the notices. Mock-up: data/private/ui-mock/ (private;
   extract.mjs pulls real data, build.mjs writes index.html). Josh: "looks good", wants to judge in game. Build plan:
-  1 Model.lua (done, 2.29) · 2 new window frame (`/bsf new`, old /bsf stays; built 2.30) · 3 Crafts + detail · 4 Queue + Make
+  1 Model.lua (done, 2.29) · 2 new window frame (`/bsf new`, old /bsf stays; built 2.30, checked) · 3 Crafts + detail (built 2.30) · 3 Crafts + detail · 4 Queue + Make
   list + Craft next · 5 Stock + notices · 6 switch /bsf over, remove the old window.
   **Window.lua** (2.30, step 2): the new window, `/bsf new` (sets BavvbScanDB.bsfNew: it then takes the profession
   window and the old one stops docking; `/bsf old` goes back; plain /bsf still opens the old one). Frame
@@ -239,6 +239,15 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   Hover: only two versions, "Your cost (market)" / "Profit (market)", or "(inventory)" first with the market lines
   under it. Swap without the flash: BSF hooks Blizzard's window's OnShow (on load or ADDON_LOADED Blizzard_Professions)
   and takes over in the same frame; TRADE_SKILL_SHOW (0.1 s later) still reads the profession and known recipes.
+  Font settled (2026-12-13): the game's Arial Narrow (+1 pt, soft shadow), no picker; Inter-Regular kept only for the
+  symbols Arial Narrow lacks; the other fonts removed. Hover rows one size (totals bold only).
+  **Recipe detail panel** (step 3, 2.30, 2026-12-13): a click on a Crafts row opens a 350 px panel beside the list (a
+  second click or its × closes it): icon (quality border, the game's item tooltip), name in its quality colour, Makes /
+  AH each / sold per day; three figures Your cost (market or inventory) / Sells for (exit) / Profit (border green or
+  red), return %, the market figures under them when inventory changes them; an exit switch when there are several
+  (shop.exits, as the queue); each reagent: icon + game tooltip, amount and name (blue "inventory" where your units are
+  cheaper), price each (vendor / crafted noted), Have / Need (pooled), line cost, a crafted reagent's ingredients; the
+  7-day average cost, now %, low; Add to queue with a count box and the queue message.
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
