@@ -1302,16 +1302,16 @@ local function makeQueue(parent)
   v.cards = {}
   for i = 1, 3 do
     local b = CreateFrame("Frame", nil, c)
-    b:SetHeight(72)
+    b:SetHeight(84)
     b.bg = tex(b, "BACKGROUND", C.panel)
     b.bg:SetAllPoints()
     border(b, C.line)
     b.k = text(b, 12, "regular", C.muted)
     b.k:SetPoint("TOPLEFT", 12, -10)
     b.v = text(b, 24, "semi", C.text)
-    b.v:SetPoint("TOPLEFT", 12, -28)
+    b.v:SetPoint("TOPLEFT", b.k, "BOTTOMLEFT", 0, -6)
     b.s = text(b, 12, "regular", C.muted)
-    b.s:SetPoint("BOTTOMLEFT", 12, 9)
+    b.s:SetPoint("TOPLEFT", b.v, "BOTTOMLEFT", 0, -6) -- under the figure, so they can't overlap (Josh, 2026-12-13)
     v.cards[i] = b
   end
   v.under = text(c, 12, "regular", C.muted)
@@ -1529,7 +1529,7 @@ local function makeQueue(parent)
       b.k:SetText(labels[i]); b.v:SetText(values[i]); b.s:SetText(subs[i])
     end
     setEdges(self.cards[3], q.profit >= 0 and { 0.22, 0.42, 0.27 } or { 0.45, 0.22, 0.22 })
-    y = y - 82
+    y = y - 94
     self.under:ClearAllPoints()
     self.under:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
     self.under:SetText((inv and ("Profit (market) " .. profit(q.marketProfit) .. "      ") or "")
