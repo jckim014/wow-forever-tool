@@ -382,11 +382,10 @@ frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 
 SLASH_BAVVBSCAN1 = "/bscan"
 SLASH_BAVVBSCAN2 = "/bavvbscan"
--- /bsf: the crafting window, CraftPanel.lua (/bscan fav still works); /bsf gossip: NPCs whose window is skipped (Gossip.lua);
--- /bsf tips: hovering a row shows the game's item tooltip too, or not (CraftPanel.lua);
+-- /bsf: the crafting window BSF, Window.lua (/bscan fav and /bsf new still work); /bsf gossip: NPCs whose window is skipped (Gossip.lua);
+-- /bsf tips: hovering a row shows the game's item tooltip too, or not (Crafting.lua; also in BSF's Settings);
 -- /bsf mismatches: recipes the game says differ from the app (RecipeCheck.lua; "demo" shows the notice)
 -- /bsf sync: crafts shared live with the other account's client (CraftSync.lua)
--- /bsf new: the new crafting window (Window.lua, UI overhaul); /bsf old: back to the old one
 SLASH_BAVVBSCANFAV1 = "/bsf"
 SlashCmdList.BAVVBSCANFAV = function(msg)
   local m = string.lower(strtrim(msg or ""))
@@ -396,17 +395,17 @@ SlashCmdList.BAVVBSCANFAV = function(msg)
     if BavvbScanItemTipsToggle then BavvbScanItemTipsToggle() end
   elseif m == "sync" then
     if BavvbScanSyncStatus then BavvbScanSyncStatus() end
-  elseif m == "new" or m == "old" then
-    -- the new window (Window.lua) / back to the old one; a load or open error is said in chat (WoW hides Lua errors)
-    if not BavvbScanBSFToggle then
-      print("|cffffd100BavvbScan|r: |cffff5050the new window (Window.lua) didn't load.|r Type /console scriptErrors 1, then /reload, to see the error.")
-    else
-      local ok, err = pcall(BavvbScanBSFToggle, m)
-      if not ok then print("|cffffd100BavvbScan|r: |cffff5050new window error: " .. tostring(err) .. "|r") end
-    end
   elseif m == "mismatches" or m == "mismatches demo" then
     if BavvbScanRecipeMismatchList then BavvbScanRecipeMismatchList(m:match("demo")) end
-  elseif BavvbScanFavToggle then BavvbScanFavToggle() end
+  else
+    -- BSF (Window.lua); a load or open error is said in chat (WoW hides Lua errors)
+    if not BavvbScanBSFToggle then
+      print("|cffffd100BavvbScan|r: |cffff5050the crafting window (Window.lua) didn't load.|r Type /console scriptErrors 1, then /reload, to see the error.")
+    else
+      local ok, err = pcall(BavvbScanBSFToggle)
+      if not ok then print("|cffffd100BavvbScan|r: |cffff5050crafting window error: " .. tostring(err) .. "|r") end
+    end
+  end
 end
 
 SlashCmdList.BAVVBSCAN = function(msg)
@@ -426,6 +425,6 @@ SlashCmdList.BAVVBSCAN = function(msg)
   elseif (msg == "mail" or msg == "mail on" or msg == "mail off") and BavvbScanMailSwitch then
     BavvbScanMailSwitch(msg:match("^mail (%a+)$"))
   else
-    say("/bscan scans the auction house (keep it open); /bscan status shows the last scan and when the next is allowed; /bscan demo shows the scan panel; /bsf opens the crafting window (live costs and profits, a queue and a shopping list); /bscan sales shows the latest recorded sales; /bscan book shows the latest crafts, auction posts and vendor purchases recorded; /bscan mail shows whether this character records its mail (on / off to change).")
+    say("/bscan scans the auction house (keep it open); /bscan status shows the last scan and when the next is allowed; /bscan demo shows the scan panel; /bsf opens the crafting window (live costs and profits, a queue and stock); /bscan sales shows the latest recorded sales; /bscan book shows the latest crafts, auction posts and vendor purchases recorded; /bscan mail shows whether this character records its mail (on / off to change).")
   end
 end

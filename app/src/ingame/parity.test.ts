@@ -396,10 +396,10 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
   })
 })
 
-// ---------- the crafting window (CraftPanel.lua + MailStock.lua) with stand-ins for WoW's frame API ----------
-const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf8')
-const MODEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/Model.lua'), 'utf8') // loads before CraftPanel.lua (the .toc)
-const WINDOW = readFileSync(resolve(ROOT, 'addon/BavvbScan/Window.lua'), 'utf8') // the new window (UI overhaul), after CraftPanel.lua
+// ---------- the crafting window BSF (Model.lua, Crafting.lua, Window.lua, MailStock.lua) with stand-ins for WoW's frame API ----------
+const MODEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/Model.lua'), 'utf8') // the calculations; loads first (the .toc)
+const CRAFTING = readFileSync(resolve(ROOT, 'addon/BavvbScan/Crafting.lua'), 'utf8') // Craft next, the queue's count, BATCH DONE, the dialogs
+const WINDOW = readFileSync(resolve(ROOT, 'addon/BavvbScan/Window.lua'), 'utf8') // BSF, after Crafting.lua
 const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
 const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
 const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
@@ -472,522 +472,26 @@ function GetInboxHeaderInfo(i) return nil, nil, nil, "s", 0, 0, 30, #BAVVB_INBOX
 function GetInboxItem(i, a) local x = BAVVB_INBOX[i][a] if not x then return nil end return "n", x[1], nil, x[2] end
 function BAVVB_EVENT(event, ...) for _, f in ipairs(frames) do if f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end end end
 local function plain(s) return ((s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
--- the window's lines as text: name, then the cells shown, " | " between
-function BAVVB_TEXT()
-  local out = { plain(BavvbScanFavPanel.title.text) .. "  |  " .. plain(BavvbScanFavPanel.sub.text) }
-  for _, f in ipairs(frames) do
-    if f.spec and f.shown and f.name then
-      local parts = { plain(f.name.text) }
-      for c = 1, 6 do if f.cells[c].shown and f.cells[c].text ~= "" then parts[#parts + 1] = plain(f.cells[c].text) end end
-      out[#out + 1] = table.concat(parts, " | ")
-    end
-  end
-  return out
-end
-function BAVVB_ROW(match) for _, f in ipairs(frames) do if f.spec and f.shown and f.name and plain(f.name.text):find(match, 1, true) == 1 then return f end end end
 function BAVVB_PLAIN(s) return plain(s) end
 `
 
-describe('CraftPanel.lua runs', () => {
+describe('Crafting.lua: the queue, Craft next and the batch notice, from BSF (2.31: the old window is gone)', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const result = compute(game, config, edits, null)
   const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
-  const load = [WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL]
-
-  it('Crafts: known recipes of the window\'s profession, stars on top, sort, filters, hover, click opens the recipe', () => {
-    const out = runLua(load, `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local known = BAVVB_TEXT()
-      BavvbScanDB.craftFilter.unknown = true; BavvbScanFavRefresh()
-      local all = BAVVB_TEXT()
-      BavvbScanDB.craftFilter.unknown = false
-      BAVVB_ROW("Bolt").spec.starClick()
-      local starred = BAVVB_TEXT()
-      BavvbScanFavPanel.header.spec.onClick() -- sort by name
-      local byName = BAVVB_TEXT()
-      local tip = BAVVB_ROW("Bag").spec.tip()
-      local tipText = {}
-      for _, l in ipairs(tip) do tipText[#tipText + 1] = type(l) == "table" and (BAVVB_PLAIN(l[1]) .. " = " .. BAVVB_PLAIN(l[2])) or BAVVB_PLAIN(l) end
-      local ahTip = {}
-      for _, l in ipairs(BAVVB_ROW("Bolt").spec.cellTip[2]) do ahTip[#ahTip + 1] = type(l) == "table" and (BAVVB_PLAIN(l[1]) .. " = " .. BAVVB_PLAIN(l[2])) or BAVVB_PLAIN(l) end
-      BAVVB_ROW("Bag").spec.onClick()
-      return { ahTip = ahTip, known = known, all = all, starred = starred, byName = byName, tip = tipText, opened = BAVVB_OPENED, saved = BavvbScanDB.known["Player-1-ABC"].Tailoring }`)
-    expect(out.known[0]).toMatch(/^Crafting · Tailoring {2}\| {2}2 known {2}· {2}scan \d{1,2}:\d\d [AP]M {2}· {2}hourly \d{1,2}:\d\d [AP]M$/)
-    // header, then Bolt and Bag (Robe unknown); default sort = profit, high first, blanks last (Bag is judged on
-    // Disenchant, unpriced here)
-    expect(out.known.slice(1).map((l: string) => l.split(' | ')[0])).toEqual(['Recipe', 'Bolt', 'Bag'])
-    expect(out.known[1]).toMatch(/^Recipe \| Exit \| AH \| Profit v \| \/day \| TSM$/)
-    expect(out.ahTip.some((l: string) => /^(Price used|Lowest listed)/.test(l))).toBe(false)
-    expect(out.ahTip.some((l: string) => /^Cost( per unit \(a craft makes .+\))? = \S/.test(l))).toBe(true)
-    expect(out.all.slice(2).map((l: string) => l.split(' | ')[0])).toContain('Robe')
-    expect(out.starred.slice(2, 4).map((l: string) => l.split(' | ')[0])).toEqual(['Bolt', '']) // starred first, then a gap
-    expect(out.byName[1]).toMatch(/^Recipe \^/)
-    expect(out.saved).toMatchObject({ learned: 2, matched: 2 })
-    expect(out.tip.some((l: string) => l.startsWith('Cost = '))).toBe(true)
-    expect(out.tip.some((l: string) => l.startsWith('Sold / day:'))).toBe(true)
-    // only the exit in use, as one Profit line under Cost (Josh, 2026-12-06)
-    expect(out.tip.filter((l: string) => l.startsWith('Profit')).length).toBe(1)
-    expect(out.tip.findIndex((l: string) => l.startsWith('Profit'))).toBe(out.tip.findIndex((l: string) => l.startsWith('Cost = ')) + 1)
-    expect(out.tip.some((l: string) => /^(> )?(Vendor|DE|AH)( *)? = /.test(l))).toBe(false)
-    expect(out.opened).toEqual([10])
-    if (process.env.BAVVB_PRINT) console.log([...out.known, '---', ...out.tip].join('\n'))
-  })
-
-  it('hover a recipe: the game\'s item tooltip with the breakdown under it, one column kept on screen; both hide on leave', () => {
-    const out = runLua(load, `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true }
-      function GetCursorPosition() return 400, 300 end -- at scale 2: x 200, y 150 (near the bottom)
-      UIParent.GetEffectiveScale = function() return 2 end
-      local screenH = 1080
-      UIParent.GetHeight = function() return screenH end
-      local at = {}
-      GameTooltip.SetHyperlink = function(self, l) self.link = l end
-      GameTooltip.GetHeight = function() return 300 end
-      GameTooltip.SetPoint = function(self, p, rel, rp, x, y) at.item = { p, rp, x, y } end
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local row = BAVVB_ROW("Bag")
-      -- /bsf tips off (the default): the breakdown alone in the game tooltip, no item tooltip
-      row.scripts.OnEnter(row)
-      local off = { link = GameTooltip.link, first = BAVVB_PLAIN(GameTooltip.text), extra = BavvbScanBreakdownTip ~= nil }
-      row.scripts.OnLeave(row)
-      BavvbScanItemTipsToggle() -- what /bsf tips calls
-      local on = BavvbScanDB.itemTips
-      row.scripts.OnEnter(row)
-      local tip = BavvbScanBreakdownTip
-      local shown = { item = GameTooltip.shown, link = GameTooltip.link, breakdown = tip and tip.shown, first = tip and BAVVB_PLAIN(tip.text) }
-      row.scripts.OnLeave(row)
-      local after = { item = GameTooltip.shown, breakdown = tip.shown }
-      -- the breakdown is 500 tall (stub): column 300 + 4 + 500 = 804
-      tip.SetPoint = function(self, p, rel, rp, x, y) at.bd = { p, rel == GameTooltip and "item" or "?", rp, x, y } end
-      row.scripts.OnEnter(row)
-      local column = { item = at.item, bd = at.bd }
-      screenH = 700 -- too short for a column: side by side
-      row.scripts.OnEnter(row)
-      return { off = off, on = on, shown = shown, after = after, product = BAVVB_ROW("Bag").spec.item, column = column, side = { item = at.item, bd = at.bd } }`)
-    expect(out.off).toMatchObject({ extra: false })
-    expect(out.off.link ?? null).toBe(null)
-    expect(out.off.first).toMatch(/^Bag/)
-    expect(out.on).toBe(true)
-    expect(out.shown).toMatchObject({ item: true, breakdown: true })
-    expect(out.shown.link).toBe(`item:${out.product}`)
-    expect(out.shown.first).toMatch(/^Bag/)
-    expect(out.after).toEqual({ item: false, breakdown: false })
-    // near the bottom: the column is lifted so the breakdown's bottom is on screen (top at 804), breakdown under the item
-    expect(out.column).toEqual({ item: ['TOPLEFT', 'BOTTOMLEFT', 216, 804], bd: ['TOPLEFT', 'item', 'BOTTOMLEFT', 0, -4] })
-    // screen 700: side by side, top at the taller one's height (500)
-    expect(out.side).toEqual({ item: ['TOPLEFT', 'BOTTOMLEFT', 216, 500], bd: ['TOPLEFT', 'item', 'TOPRIGHT', 4, 0] })
-  })
-
-  it('hover a recipe: 7-day average and low cost under Cost when the hourly file has a history; nothing without it', () => {
-    const n = 30
-    const hours = Array.from({ length: n }, (_, i) => 1000 + i * 3600).join(',')
-    const rep = (v: number) => Array(n).fill(v).join(',')
-    const withHistory = apiLua.replace(/ \} \}$/, `, hours = "${hours}", hourly = { [3] = "${rep(85)}", [8] = "${rep(305)}", [1] = "${rep(3)}" } } }`)
-    expect(withHistory).toContain('hourly')
-    const tipOf = (api: string) => runLua(load.map((x) => (x === apiLua ? api : x)), `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local tip = BAVVB_ROW("Bag").spec.tip()
-      local out = {}
-      for _, l in ipairs(tip) do out[#out + 1] = type(l) == "table" and (BAVVB_PLAIN(l[1]) .. " = " .. BAVVB_PLAIN(l[2])) or BAVVB_PLAIN(l) end
-      return { text = table.concat(out, "\\n"), name = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text) }`)
-    const tip = tipOf(withHistory).text as string
-    expect(tip).toMatch(/\nCost = [^\n]+\n7-day average  \(now (\d+% (below|above)|about the same)\) = [^\n]+\n7-day low  \(1 hour in 10 was cheaper\) = /)
-    expect(tipOf(apiLua).text).not.toMatch(/7-day/)
-    // the row's name carries the same % (Josh, 2026-12-12): -N% below the 7-day average, +N% above, nothing without history
-    const m = /now (\d+)% (below|above)/.exec(tip)
-    expect(m).not.toBeNull()
-    expect(tipOf(withHistory).name).toBe(`Bag  ${m![2] === 'below' ? '-' : '+'}${m![1]}%`)
-    expect(tipOf(apiLua).name).toBe('Bag')
-  })
-
-  it('(n) after a product\'s name: TSM\'s totals (bags, bank, mail, AH, alts), else bags + bank; nothing when none', () => {
-    const out = runLua(load, `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local bag = BAVVB_ROW("Bag").spec.stock
-      local none = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      BAVVB_BAGS[bag] = 3; BavvbScanFavRefresh()
-      local own = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      local asked
-      TSM_API = { GetPlayerTotals = function(s) asked = s; return 2, 5, 1, 4 end }
-      BavvbScanFavRefresh()
-      local tsm = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      -- a Stock target for a crafted good: "(held/target)"; a material target or a removed one changes nothing
-      BavvbScanDB.stockSeedVersion = 99; BavvbScanDB.stockTargets = { [bag] = { n = 5, k = "c", t = 9, cover = 0 } }; BavvbScanFavRefresh()
-      local target = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      TSM_API = nil; BAVVB_BAGS[bag] = 0; BavvbScanFavRefresh()
-      local targetNone = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      BavvbScanDB.stockTargets[bag] = { n = 0, k = "c", t = 10 }; BavvbScanFavRefresh()
-      local removed = BAVVB_PLAIN(BAVVB_ROW("Bag").name.text)
-      return { none = none, own = own, tsm = tsm, asked = asked, bag = bag, target = target, targetNone = targetNone, removed = removed }`)
-    expect(out.none).toBe('Bag')
-    expect(out.own).toBe('Bag (3)')
-    expect(out.tsm).toBe('Bag (12)')
-    expect(out.target).toBe('Bag (12/5)')
-    expect(out.targetNone).toBe('Bag (0/5)')
-    expect(out.removed).toBe('Bag')
-    expect(out.asked).toBe(`i:${out.bag}`)
-  })
-
-  it('compact mode: the profession window moves off screen (still open, full size), /bsf takes its place and can be dragged; back on Full window or close', () => {
-    const out = runLua(load, `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true }
-      local hp = { { "TOPLEFT", "UIParent", "TOPLEFT", 16, -116 } } -- the profession window's own anchor (names for the test)
-      local clamped = true
-      ProfessionsFrame.GetNumPoints = function() return #hp end
-      ProfessionsFrame.GetPoint = function(_, i) return (unpack or table.unpack)(hp[i]) end
-      ProfessionsFrame.ClearAllPoints = function() hp = {} end
-      ProfessionsFrame.SetPoint = function(_, a, rel, b, x, y) hp[#hp + 1] = { a, rel == UIParent and "UIParent" or rel, b, x, y } end
-      ProfessionsFrame.IsClampedToScreen = function() return clamped end
-      ProfessionsFrame.SetClampedToScreen = function(_, v) clamped = v end
-      ProfessionsFrame.GetEffectiveScale = function() return 1.2 end
-      ProfessionsFrame.GetLeft = function() return 300 end
-      ProfessionsFrame.GetTop = function() return 700 end
-      ProfessionsFrame.GetHeight = function() return 600 end
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local p = BavvbScanFavPanel
-      local at, h, moving
-      local own = {} -- /bsf's own clamping after each step (docked: off, so it can follow the window off screen)
-      own.docked = p.clamped
-      p.GetEffectiveScale = function() return 1 end
-      p.SetPoint = function(_, pt, rel, rp, x, y) at = { pt, rel == UIParent and "UIParent" or rel == ProfessionsFrame and "profession" or "?", rp, x, y } end
-      p.SetHeight = function(_, v) h = v end
-      p.GetHeight = function() return h end
-      p.StartMoving = function() moving = true end
-      p.GetLeft = function() return 50 end
-      p.GetTop = function() return 800 end
-      local docked = { button = p.compact.shown, label = p.compact.text }
-      p.scripts.OnDragStart(p)
-      local dragDocked = moving or false
-      BavvbScanCompactToggle()
-      local compact = { host = hp[1], clamped = clamped, at = at, h = h, label = p.compact.text, saved = BavvbScanDB.compact }
-      own.compact = p.clamped
-      p.scripts.OnDragStart(p); p.scripts.OnDragStop(p)
-      local dragged = { moving = moving, pos = BavvbScanDB.compactPos }
-      BavvbScanCompactToggle()
-      local full = { host = hp[1], clamped = clamped, at = at, label = p.compact.text, saved = BavvbScanDB.compact or false }
-      own.full = p.clamped
-      BavvbScanCompactToggle()
-      local again = at
-      BAVVB_EVENT("TRADE_SKILL_CLOSE")
-      local closed = { host = hp[1], saved = BavvbScanDB.compact }
-      BavvbScanFavToggle()
-      own.alone = p.clamped
-      return { docked = docked, dragDocked = dragDocked, compact = compact, dragged = dragged, full = full, again = again, closed = closed, own = own }`)
-    expect(out.own).toEqual({ docked: false, compact: true, full: false, alone: true })
-    expect(out.docked).toEqual({ button: true, label: 'Compact' })
-    expect(out.dragDocked).toBe(false) // docked beside the profession window: not draggable
-    // 300, 700 at the window's scale 1.2 -> 360, 840 in /bsf's units; height 600 x 1.2 = 720; the window off the left edge
-    expect(out.compact).toEqual({ host: ['TOPRIGHT', 'UIParent', 'TOPLEFT', -100, 0], clamped: false,
-      at: ['TOPLEFT', 'UIParent', 'BOTTOMLEFT', 360, 840], h: 720, label: 'Full window', saved: true })
-    expect(out.dragged).toEqual({ moving: true, pos: [50, 800, 720] })
-    // Full window: its own anchor and clamping back, /bsf docked beside it
-    expect(out.full).toEqual({ host: ['TOPLEFT', 'UIParent', 'TOPLEFT', 16, -116], clamped: true,
-      at: ['TOPLEFT', 'profession', 'TOPRIGHT', 52, 0], label: 'Compact', saved: false })
-    expect(out.again).toEqual(['TOPLEFT', 'UIParent', 'BOTTOMLEFT', 50, 800]) // compact again: where he dragged it
-    // closing the profession window while compact: its own anchor back; the setting stays on
-    expect(out.closed).toEqual({ host: ['TOPLEFT', 'UIParent', 'TOPLEFT', 16, -116], saved: true })
-  })
-
-  it('recipe IDs that don\'t match: every recipe shown, with a note', () => {
-    const out = runLua(load, `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [99901] = true, [99902] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      return BAVVB_TEXT()`)
-    expect(out[0]).toContain("recipe IDs didn't match (2 learned)")
-    expect(out.slice(2).map((l: string) => l.split(' | ')[0]).sort()).toEqual(['Bag', 'Bolt', 'Robe'])
-  })
-
-  it('Queue: Add, a finished craft counts down, click fills the amount; Shopping less bags + mail; Make list', () => {
-    const out = runLua(load, `
-      local made = {}
-      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = { caller = caller, name = name, terms = terms } end } } }
-      local printed = {}
-      print = function(s) printed[#printed + 1] = s end
-      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- the 3 s / 5 s "again" resets must not fire at once
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local bag = BAVVB_ROW("Bag")
-      bag.box.text = "4"; bag.box.HasFocus = function() return true end -- typed, not yet left the box
-      bag.spec.btn.onClick(bag)
-      bag.box.HasFocus = function() return false end
-      local robe = BAVVB_ROW("Robe")
-      addQty = nil
-      robe.spec.box.set(2); robe.spec.btn.onClick(robe)
-      local afterAdd = BAVVB_TEXT()
-      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 10)
-      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "target", "cast-2", 10) -- someone else: ignored
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local queue = BAVVB_TEXT()
-      BAVVB_ROW("Bag").spec.onClick()
-      -- 7 Cloth in the bags, a mail with 5 Cloth + 1 Herb
-      BAVVB_BAGS = { [3] = 7 }
-      BAVVB_INBOX = { { {3, 5}, {8, 1} } }
-      BAVVB_EVENT("MAIL_SHOW"); BAVVB_EVENT("MAIL_INBOX_UPDATE"); BAVVB_EVENT("MAIL_CLOSED")
-      BAVVB_INBOX = {}
-      BAVVB_EVENT("MAIL_INBOX_UPDATE") -- after closing: not read (the client may report an empty inbox)
-      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      local shop = BAVVB_TEXT()
-      local shopRaw = { cloth = BAVVB_ROW("Cloth").name.text }
-      BavvbScanFavPanel.bar.b1.onClick() -- Make list (held back if under the margin)
-      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
-      -- two crafts of the Robe finish: it leaves the queue
-      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12); BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
-      return { shopRaw = shopRaw, afterAdd = afterAdd, queue = queue, opened = BAVVB_OPENED, amount = BAVVB_AMOUNT, shop = shop, made = made, printed = printed,
-        recipes = BavvbScanDB.shop.recipes, mail = BavvbScanDB.mailStock["Player-1-ABC"] }`)
-    expect(out.afterAdd.some((l: string) => l.startsWith('Bag  (4 queued)'))).toBe(true)
-    expect(out.afterAdd.some((l: string) => l.startsWith('Robe  (2 queued)'))).toBe(true)
-    expect(out.queue.some((l: string) => /^Bag/.test(l))).toBe(true)
-    expect(out.queue.some((l: string) => /^Queued {2}· {2}5 crafts/.test(l))).toBe(true) // 4 - 1 + 2
-    expect(out.opened).toEqual([10])
-    expect(out.amount).toBe(3)
-    expect(out.mail).toMatchObject({ items: { 3: 5, 8: 1 } })
-    expect(out.shop[0]).toMatch(/mail as of/)
-    expect(out.shop.some((l: string) => /^Total expected cost {2}· {2}all reagents for the queue.* \| \d/.test(l))).toBe(true)
-    // Bag x3 + Robe x2 need Bolt 3x2 + 2x4 = 14 -> crafted from Cloth (14 x 3 = 42 Cloth), Thread 3, Herb 2
-    const cloth = out.shop.find((l: string) => l.startsWith('Cloth'))
-    expect(cloth.split(' | ').slice(1, 5)).toEqual(['42', '7', '5', '30']) // need, bags, mail, buy
-    expect(out.shop.find((l: string) => l.startsWith('Herb')).split(' | ').slice(1, 5)).toEqual(['2', '0', '1', '1'])
-    expect(out.shopRaw.cloth).toMatch(/^\|cffff5050Cloth/) // red: missing from the bags
-    expect(out.made).toHaveLength(1)
-    const terms = out.made[0].terms.map((t: string) => t.split(';'))
-    expect(terms.map((t: string[]) => [t[0], t[13]])).toEqual([['"Cloth"', '30'], ['"Herb"', '1']])
-    expect(out.recipes).toEqual([{ id: 10, count: 3 }])
-    expect(out.printed.some((s: string) => s.includes('Robe: queue done'))).toBe(true)
-    if (process.env.BAVVB_PRINT) console.log([...out.queue, '---', ...out.shop].join('\n'))
-  })
-
-  it('a vendor item bought on the AH instead (Rune Thread, 2.28): on the reagent lines with its fixed max price, on the list, not under From a vendor', () => {
-    const out = runLua(load, `
-      BavvbScanAHInstead[4] = 50 -- the test's Thread, at most 50c
-      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- Make list's 5 s "again" reset must not fire at once
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local made = {}
-      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
-      BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
-      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      local text = BAVVB_TEXT()
-      BavvbScanFavPanel.bar.b1.onClick()
-      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
-      return { text = text, terms = made[1], note = BAVVB_PLAIN(BavvbScanFavPanel.sub.text) }`)
-    const thread = out.text.filter((l: string) => l.startsWith('Thread'))
-    expect(thread).toHaveLength(1) // once, on the reagent lines
-    expect(thread[0].split(' | ').slice(-1)[0]).toBe('50c')
-    expect(out.text.some((l: string) => l.startsWith('From a vendor'))).toBe(false) // it was the only vendor item
-    expect(out.note).toMatch(/^Made "/)
-    const t = out.terms.map((x: string) => x.split(';')).find((x: string[]) => x[0] === '"Thread"')
-    expect(t[9]).toBe('0.005') // 50c in gold
-  })
-
-  it('Queue order: up / down arrows move a recipe; the first row has no up, the last no down', () => {
-    const out = runLua(load, `
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      BavvbScanShop().recipes = { { id = 10, count = 1 }, { id = 11, count = 2 }, { id = 12, count = 3 } }
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local ends = { BAVVB_ROW("Bag").up.disabled, BAVVB_ROW("Robe").down.disabled, BAVVB_ROW("Bolt").up.disabled }
-      BAVVB_ROW("Robe").up.scripts.OnClick(BAVVB_ROW("Robe").up)
-      BAVVB_ROW("Bag").down.scripts.OnClick(BAVVB_ROW("Bag").down)
-      local order = {}
-      for _, e in ipairs(BavvbScanDB.shop.recipes) do order[#order + 1] = e.id end
-      return { ends = ends, order = order, text = BAVVB_TEXT() }`)
-    expect(out.ends).toEqual([true, true, false])
-    expect(out.order).toEqual([12, 10, 11]) // Robe up past Bolt, then Bag down past Robe
-    expect(out.text.slice(2, 5).map((l: string) => l.split(' ')[0])).toEqual(['Robe', 'Bag', 'Bolt'])
-  })
-
-  it('Queue Keep cell: the queue\'s % in grey; a click asks for the recipe\'s own %; blank goes back', () => {
-    const out = runLua(load, `
-      local asked
-      StaticPopupDialogs = {}
-      StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, data = data } end
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      BavvbScanShop().recipes = { { id = 10, count = 1 }, { id = 12, count = 3 } }
-      BavvbScanShop().ret = 15
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local before = BAVVB_ROW("Bag").cells[2].text
-      BAVVB_ROW("Bag").spec.cellClick[2]()
-      local text = asked.text
-      asked.data.set("12.5%")
-      local own = BavvbScanDB.shop.retBy[10]
-      local after = BAVVB_ROW("Bag").cells[2].text
-      asked.data.set("")
-      return { before = before, text = text, own = own, after = after, cleared = BavvbScanDB.shop.retBy[10] == nil, which = asked.which }`)
-    expect(out.before).toMatch(/15%/)
-    expect(out.before).toMatch(/^\|cff8c8c8c/) // grey: the queue's
-    expect(out.which).toBe('BAVVBSCAN_RETURN')
-    expect(out.text).toMatch(/Bag.*queue's 15%/s)
-    expect(out.own).toBe(12.5)
-    expect(out.after).toBe('12.5%')
-    expect(out.cleared).toBe(true)
-  })
-
-  it('Stock (2.19/2.20): covers set material targets (shared ones add up); held across both accounts, held value and to fill at the 7-day price; Make list at the cap; Queue them; edit, right-click, Add material', () => {
-    const out = runLua(load, `
-      local made = {}
-      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
-      local asked
-      StaticPopupDialogs = {}
-      StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, data = data } end
-      print = function() end
-      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- Make list's 5 s "again" reset must not fire at once
-      BavvbScanApi.Alliance.week = { [3] = 95, [8] = 300 } -- 7-day prices of Cloth and Herb
-      local F = BavvbScanFavorites
-      local robe, bag = F.recipes[12].product, F.recipes[10].product
-      local function per(rid, item) for _, g in ipairs(F.recipes[rid].reagents) do if g[1] == item then return g[2] end end return 0 end
-      -- the pool: own counts plus the other account's (CraftSync.lua's BavvbScanHeld)
-      BavvbScanHeld = function(id) return ({ [3] = 20, [8] = 2, [robe] = 1 })[id] or 0 end
-      BavvbScanDB = BavvbScanDB or {}
-      BavvbScanDB.stockSeedVersion = 2
-      -- Robe: keep 3, cover 2 crafts; Bag: keep 2, cover 1; Herb from the covers; Cloth its own 50; one removed
-      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 0, k = "m", t = 5, auto = true },
-        [robe] = { n = 3, k = "c", t = 5, cover = 2 }, [bag] = { n = 2, k = "c", t = 5, cover = 1 }, [999999] = { n = 0, k = "m", t = 6 } }
-      BAVVB_PROF = "Tailoring"
-      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
-      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BAVVB_EVENT("TRADE_SKILL_SHOW")
-      local o = { herbPer = per(12, 8) * 2 + per(10, 8) * 1 }
-      o.tabs = {}
-      for _, b in ipairs(BavvbScanFavPanel.tabs) do o.tabs[#o.tabs + 1] = b.label end
-      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      o.shopEmpty = BAVVB_TEXT()
-      BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
-      o.empty = BAVVB_TEXT()
-      local function row(key) for _, f in ipairs(BAVVB_FRAMES) do if f.shown and f.spec and f.spec.key == key then return f end end end
-      o.herbTip = row("st:8").spec.tip
-      -- + on the Robe's cover: one craft more; - back
-      row("sc:" .. robe).spec.arrows.down()
-      o.coverUp = BavvbScanDB.stockTargets[robe].cover
-      o.herbAfterUp = BAVVB_PLAIN(row("st:8").cells[1].text)
-      row("sc:" .. robe).spec.arrows.up()
-      o.coverBack = BavvbScanDB.stockTargets[robe].cover
-      BavvbScanFavPanel.bar.b1.onClick() -- Make list with an empty queue
-      o.emptyTerms = made[1]
-      o.emptyNote = BAVVB_PLAIN(BavvbScanFavPanel.sub.text)
-      -- the units listed under a cap: Cloth is "20:2000,5:450,1:5000" (20 at 1s, 5 at 90c, 1 at 50s)
-      local U = BavvbScanFavCore.unitsUnder
-      o.under = { U("20:2000,5:450,1:5000", 95), U("20:2000,5:450,1:5000", 100), U("20:2000,5:450,1:5000", 80), tostring(U(nil, 95)) }
-      -- the queue needs 1 Robe: its Cloth doesn't count as stock; the Robe it makes counts toward the target
-      BavvbScanShop().recipes = { { id = 12, count = 1 } }
-      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      o.queueCloth = (function() for _, l in ipairs(BAVVB_TEXT()) do if l:find("^Cloth") then return l end end end)()
-      BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
-      o.queued = BAVVB_TEXT()
-      made = {}
-      BavvbScanFavPanel.bar.b1.onClick()
-      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
-      o.terms = made[1]
-      -- the bar's Stock switch off: the list has only the queue's reagents; on again (saved as nil)
-      o.switchOn = BAVVB_PLAIN(BavvbScanFavPanel.bar.stock:GetText())
-      BavvbScanFavPanel.bar.stock.onClick()
-      o.switchOff = BAVVB_PLAIN(BavvbScanFavPanel.bar.stock:GetText())
-      made = {}
-      BavvbScanFavPanel.bar.b1.onClick()
-      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
-      o.termsNoStock = made[1]
-      BavvbScanFavPanel.bar.stock.onClick()
-      o.switchSaved = tostring(BavvbScanDB.listStock)
-      BAVVB_ROW("Crafted stock").spec.btn.onClick()
-      o.recipes = BavvbScanShop().recipes
-      -- a target: Cloth to 12, then blank = from the covers; 0 removes
-      row("st:3").spec.cellClick[1]()
-      o.which, o.text = asked.which, asked.text
-      asked.data.set("12")
-      o.cloth = BavvbScanDB.stockTargets[3].n
-      row("st:3").spec.cellClick[1](); asked.data.set("")
-      o.clothAuto = BavvbScanDB.stockTargets[3].auto == true
-      row("st:3").spec.cellClick[1](); asked.data.set("0")
-      o.clothGone = row("st:3") == nil
-      -- a crafted target keeps its cover
-      row("sc:" .. robe).spec.cellClick[1](); asked.data.set("4")
-      o.robe = BavvbScanDB.stockTargets[robe].n .. "/" .. BavvbScanDB.stockTargets[robe].cover
-      -- right-click a recipe in Crafts: its product joins Crafted stock at 5, cover 0
-      BavvbScanDB.stockTargets[bag] = nil
-      BavvbScanDB.craftTab = "crafts"; BavvbScanFavRefresh()
-      o.tipBefore = BAVVB_ROW("Bag").spec.tip()
-      BAVVB_ROW("Bag").spec.rightClick()
-      o.bag = BavvbScanDB.stockTargets[bag]
-      -- Add material: a shift-clicked link or a typed name, then the target
-      asked = nil
-      BavvbScanStockPick("|cffffffff|Hitem:3::::::::|h[Cloth]|h|r")
-      o.pickLink = asked and asked.text
-      asked.data.set("7")
-      o.clothBack = BavvbScanDB.stockTargets[3].n .. BavvbScanDB.stockTargets[3].k
-      asked = nil
-      BavvbScanStockPick("no such thing")
-      o.pickNone = asked == nil
-      return o`)
-    const line = (rows: string[], name: string) => rows.find((l) => l.startsWith(name))
-    expect(out.tabs).toEqual(['Crafts', 'Shopping', 'Queue', 'Stock'])
-    expect(line(out.shopEmpty, 'The queue is empty')).toBeTruthy()
-    expect(out.empty[0]).toMatch(/^Stock {2}\|/)
-    // crafted: Robe 3 / held 1 / 2 to craft / cover 2; Bag 2 / 0 / 2 / cover 1
-    expect(line(out.empty, 'Robe')).toBe('Robe | 3 | 1 | 2 | 2')
-    // materials: Cloth its own 50, 20 held, 30 to buy, 95c, held 20 x 95c = 19s, fill 30 x 95c = 28s 50c
-    expect(line(out.empty, 'Cloth')).toBe('Cloth | 50 | 20 | 30 | 95c | 19s 00c | 28s 50c')
-    // Herb from the covers: Robe 2 crafts + Bag 1 craft of their Herb, 2 held
-    expect(out.herbPer).toBeGreaterThan(0)
-    const herb = line(out.empty, 'Herb')!.split(' | ')
-    expect(herb.slice(0, 3)).toEqual(['Herb', String(out.herbPer), '2'])
-    expect(out.herbTip.some((l: unknown) => Array.isArray(l) && /Robe {2}x2/.test(l[0] as string))).toBe(true)
-    expect(line(out.empty, 'Total')).toMatch(/^Total \| \d/)
-    expect(out.coverUp).toBe(3)
-    expect(Number(out.herbAfterUp)).toBeGreaterThan(out.herbPer)
-    expect(out.coverBack).toBe(2)
-    // Make list asks only for what is listed under the cap: 30 short, but only 5 Cloth at 95c or less
-    expect(out.under).toEqual([5, 25, 0, 'nil'])
-    expect(out.emptyTerms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"').map((t: string[]) => [t[9], t[13]])).toEqual([['0.0095', '5']])
-    expect(out.emptyNote).toMatch(/1 cut to what's listed under the max price/)
-    // with the Robe queued: the queue's Cloth use is not stock; the Robe it makes counts (1 held + 1 queued)
-    const clothNeed = Number(out.queueCloth.split(' | ')[1])
-    expect(line(out.queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
-    expect(line(out.queued, 'Robe')).toBe('Robe | 3 | 1 | 1 | 2')
-    // the queue's Cloth line comes first; Stock's gets what is left of the 5 under 95c (never more in total)
-    expect([out.switchOn, out.switchOff, out.switchSaved]).toEqual(['Stock: on', 'Stock: off', 'nil'])
-    expect(out.termsNoStock.length).toBeLessThan(out.terms.length)
-    for (const t of out.termsNoStock) expect(out.terms).toContain(t) // the queue's lines, unchanged; Stock's lines gone
-    const clothUnits = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095').map((t: string[]) => Number(t[13]))
-    expect(clothUnits.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(5)
-    expect(out.recipes).toEqual([{ id: 12, count: 2 }, { id: 10, count: 2 }])
-    expect(out.which).toBe('BAVVBSCAN_TARGET')
-    expect(out.text).toMatch(/Stock target for Cloth.*blank = from the covers/s)
-    expect(out.cloth).toBe(12)
-    expect(out.clothAuto).toBe(true)
-    expect(out.clothGone).toBe(true)
-    expect(out.robe).toBe('4/2')
-    expect(out.tipBefore[out.tipBefore.length - 1]).toMatch(/Right-click: add to Stock/)
-    expect(out.bag).toMatchObject({ n: 5, k: 'c', cover: 0 })
-    expect(out.pickLink).toMatch(/Stock target for Cloth/)
-    expect(out.clothBack).toBe('7m')
-    expect(out.pickNone).toBe(true)
-  })
+  const load = [WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW]
+  // BSF's Queue tab: Craft next's label, the times under it, on/off; a click on it
+  const QUEUE = `
+    function BAVVB_QUEUE()
+      BavvbScanDB.bsfTab = "queue"; BavvbScanBSFRefresh()
+      local v = BavvbScanBSF.window().views.queue
+      return { BAVVB_PLAIN(v.craft.label.text), BAVVB_PLAIN(v.craftTimes.text), v.craft.disabled and "off" or "on" }
+    end
+    function BAVVB_CRAFT() local v = BavvbScanBSF.window().views.queue; v.craft.onClick(v.craft) end`
+  const T = (a: string, b: string) => `${a}     ·     ${b}` // BSF's two time lines on one line
 
   it('Craft next: one press = one order of the first craftable queued recipe; waits for it; moves on', () => {
-    const out = runLua(load, `
+    const out = runLua([...load, QUEUE], `
       local timers = {}
       C_Timer.After = function(d, fn) if d < 1 then fn() else timers[#timers + 1] = fn end end
       local CAN = { [10] = 0, [12] = 1 }
@@ -999,29 +503,24 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       BavvbScanShop().recipes = { { id = 10, count = 4 }, { id = 12, count = 2 } }
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local P = BavvbScanFavPanel
-      local function info() return BAVVB_PLAIN(P.craftInfo.text) .. (P.craftInfo2.shown and (string.char(10) .. BAVVB_PLAIN(P.craftInfo2.text)) or "") end
-      local function state() return { BAVVB_PLAIN(P.craft.text), info(), P.craft.disabled and "off" or "on" } end
       local s = {}
-      s.first = state()                                   -- Bag can't be made: Robe, 1 of 2
-      P.craft.onClick()
-      s.busy = state()
-      P.craft.onClick()                                    -- pressed again while crafting: nothing
+      s.window = BavvbScanBSF.window():IsShown()          -- the profession opened BSF
+      s.first = BAVVB_QUEUE()                              -- Bag can't be made: Robe, 1 of 2
+      BAVVB_CRAFT()
+      s.busy = BAVVB_QUEUE()
+      BAVVB_CRAFT()                                        -- pressed again while crafting: nothing
       BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
       CAN[12] = 0
-      BavvbScanFavRefresh()
-      s.none = state()
+      s.none = BAVVB_QUEUE()
       CAN[10] = 9
-      BavvbScanFavRefresh()
-      s.bag = state()
-      P.craft.onClick()
+      s.bag = BAVVB_QUEUE()
+      BAVVB_CRAFT()
       BAVVB_EVENT("UNIT_SPELLCAST_FAILED", "player", "c", 10) -- moved: the order stopped
-      s.failed = state()
-      P.craft.onClick()
+      s.failed = BAVVB_QUEUE()
+      BAVVB_CRAFT()
       BAVVB_T = BAVVB_T + 30
       for _, fn in ipairs(timers) do fn() end             -- no word from the game for 30 s: free again
-      s.stale = state()
+      s.stale = BAVVB_QUEUE()
       -- bags short, the rest in the mail: Robe x2 needs 8 Bolt + 2 Herb; bags 3 Bolt + 2 Herb, mail 10 Bolt
       BavvbScanFavCore.canMake = realCanMake
       BavvbScanDB.shop.recipes = { { id = 12, count = 2 } }
@@ -1029,19 +528,19 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_INBOX = { { {2, 10} } }
       BAVVB_EVENT("MAIL_SHOW"); BAVVB_EVENT("MAIL_INBOX_UPDATE"); BAVVB_EVENT("MAIL_CLOSED")
       BAVVB_BAGS = { [2] = 0, [8] = 2 }
-      BavvbScanFavRefresh()
-      s.mail = state()
+      s.mail = BAVVB_QUEUE()
       BAVVB_PROF = "Alchemy"; BAVVB_EVENT("TRADE_SKILL_SHOW")
-      s.other = state()
+      s.other = BAVVB_QUEUE()
       s.crafts = BAVVB_CRAFTS
       s.recipes = BavvbScanDB.shop.recipes
       return s`)
     // cast times: Bag (10) 5 s, Robe (12) 3 s; queue Bag x4 + Robe x2 = 26 s
-    expect(out.first).toEqual(['Craft next: Robe x1 of 2', 'Next batch: 0:03\nWhole queue: 0:26 · 2 recipes', 'on'])
-    expect(out.busy).toEqual(['Crafting Robe... 1 left', 'This batch: 0:03 left\nWhole queue: 0:26 · 2 recipes', 'off'])
+    expect(out.window).toBe(true)
+    expect(out.first).toEqual(['Craft next:  Robe  x1 of 2', T('Next batch: 0:03', 'Whole queue: 0:26 · 2 recipes'), 'on'])
+    expect(out.busy).toEqual(['Crafting Robe...  1 left', T('This batch: 0:03 left', 'Whole queue: 0:26 · 2 recipes'), 'off'])
     expect(out.none).toEqual(['Not enough reagents in your bags: see the reagents', 'Whole queue: 0:23 · 2 recipes', 'off'])
     expect(out.mail).toEqual(['Reagents in your mailbox: Bolt x8', 'Whole queue: 0:06 · 1 recipe', 'off'])
-    expect(out.bag).toEqual(['Craft next: Bag x4', 'Next batch: 0:20\nWhole queue: 0:23 · 2 recipes', 'on'])
+    expect(out.bag).toEqual(['Craft next:  Bag  x4', T('Next batch: 0:20', 'Whole queue: 0:23 · 2 recipes'), 'on'])
     expect(out.failed[2]).toBe('on')
     expect(out.stale[2]).toBe('on')
     expect(out.other).toEqual(['Nothing queued for Alchemy', 'Whole queue: 0:06 · 1 recipe', 'off'])
@@ -1049,8 +548,8 @@ describe('CraftPanel.lua runs', () => {
     expect(out.recipes).toEqual([{ id: 12, count: 2 }])
   })
 
-  it('Craft next makes a crafted reagent first (not counted off the queue); Shopping counts held ones; Buy them switch', () => {
-    const out = runLua(load, `
+  it('Craft next makes a crafted reagent first (not counted off the queue); the queue counts held ones; Buy them switch', () => {
+    const out = runLua([...load, QUEUE], `
       local timers = {}
       C_Timer.After = function(d, fn) if d < 1 then fn() else timers[#timers + 1] = fn end end
       BAVVB_PROF = "Tailoring"
@@ -1060,35 +559,33 @@ describe('CraftPanel.lua runs', () => {
       -- Bag x2 needs 4 Bolt (crafted: 3 Cloth each) + 2 Thread; bags: 9 Cloth (enough for 3 Bolt), 2 Thread
       BavvbScanShop().recipes = { { id = 10, count = 2 } }
       BAVVB_BAGS = { [3] = 9, [4] = 2 }
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local P = BavvbScanFavPanel
       local s = { button = {} }
-      local function btn() s.button[#s.button + 1] = BAVVB_PLAIN(P.craft.text) end
+      local function btn() s.button[#s.button + 1] = BAVVB_QUEUE()[1] end
+      local function line(item)
+        BavvbScanModel.resetStock()
+        for _, l in ipairs(BavvbScanModel.queueTotals(BavvbScanFavorites).need.buy) do if l.item == item then return { l.need, l.held, l.buy } end end
+        return "none"
+      end
       btn()                                                  -- Bolt x3 of 4, for Bag
-      s.queue = BAVVB_TEXT()
-      P.craft.onClick()
+      BAVVB_CRAFT()
       for _ = 1, 3 do BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11) end
       s.afterSub = BavvbScanDB.shop.recipes[1].count       -- still 2
       BAVVB_BAGS = { [2] = 3, [3] = 0, [4] = 2 }
-      BavvbScanFavRefresh(); btn()                           -- Bag x1 of 2 (3 Bolt = one Bag)
-      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      s.shop = BAVVB_TEXT()                                  -- Bolt 3 held, Cloth for the last Bolt
-      BAVVB_ROW("Crafted reagents").spec.btn.onClick()       -- Buy them
-      s.shopBuy = BAVVB_TEXT()
-      BavvbScanDB.craftTab = "queue"
+      btn()                                                  -- Bag x1 of 2 (3 Bolt = one Bag)
+      s.bolt, s.cloth = line(2), line(3)                     -- Bolt 3 held, Cloth for the last Bolt
+      BavvbScanShop().buyMade = true                         -- Settings: crafted reagents bought
+      s.boltBuy, s.clothBuy = line(2), line(3)
       BAVVB_BAGS = { [3] = 9, [4] = 2 }
-      BavvbScanFavRefresh(); btn()                           -- nothing to make: Bolt is bought now
+      btn()                                                  -- nothing to make: Bolt is bought now
       s.crafts = BAVVB_CRAFTS
       return s`)
-    expect(out.button[0]).toBe('Craft next: Bolt x3 of 4  for Bag')
-    expect(out.queue.find((l: string) => l.startsWith('Bag'))).toMatch(/^Bag {2}\S* {2}· make 4 Bolt first/)
+    expect(out.button[0]).toBe('Craft next:  Bolt  x3 of 4  (for Bag)')
     expect(out.afterSub).toBe(2)
-    expect(out.button[1]).toBe('Craft next: Bag x1 of 2')
-    expect(out.shop.find((l: string) => l.startsWith('Bolt')).split(' | ').slice(1, 5)).toEqual(['3', '3', '0', '0'])
-    expect(out.shop.find((l: string) => l.startsWith('Cloth')).split(' | ').slice(1, 5)).toEqual(['3', '0', '0', '3'])
-    expect(out.shopBuy[0]).toContain('crafted reagents bought')
-    expect(out.shopBuy.find((l: string) => l.startsWith('Bolt')).split(' | ').slice(1, 5)).toEqual(['4', '3', '0', '1'])
-    expect(out.shopBuy.some((l: string) => l.startsWith('Cloth'))).toBe(false)
+    expect(out.button[1]).toBe('Craft next:  Bag  x1 of 2')
+    expect(out.bolt).toEqual([3, 3, 0]) // need, from stock, buy
+    expect(out.cloth).toEqual([3, 0, 3])
+    expect(out.boltBuy).toEqual([4, 3, 1])
+    expect(out.clothBuy).toBe('none')
     expect(out.button[2]).toBe('Not enough reagents in your bags: see the reagents')
     expect(out.crafts).toEqual([[11, 3]])
   })
@@ -1102,11 +599,10 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       BavvbScanShop().recipes = { { id = 10, count = 2 } }
       BAVVB_BAGS = { [3] = 12, [4] = 2 }
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local P, N = BavvbScanFavPanel
+      local N
       local function state() N = BavvbScanCraftNotice return { N.shown, BAVVB_PLAIN(N.title.text), BAVVB_PLAIN(N.sub.text), BAVVB_PLAIN(N.go.text), N.go.disabled and "off" or "on", BAVVB_PLAIN(N.line.text) } end
       local s = {}
-      P.craft.onClick()                                     -- Bolt x4 for Bag
+      BavvbScanCraftNextNow()                               -- Bolt x4 for Bag
       for _ = 1, 4 do BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 11) end
       s.done = state()                                      -- bags not updated yet: nothing to craft
       BAVVB_BAGS = { [2] = 4, [4] = 2 }
@@ -1117,12 +613,15 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 10)
       BAVVB_EVENT("UNIT_SPELLCAST_INTERRUPTED", "player", "c", 10)
       s.stopped = state()
+      BAVVB_EVENT("TRADE_SKILL_CLOSE")                      -- the profession closes: the notice goes too
+      s.afterClose = N.shown
       s.crafts = BAVVB_CRAFTS
       return s`)
     expect(out.done.slice(0, 3)).toEqual([true, 'BATCH DONE', '4 x Bolt made for Bag'])
     expect(out.bags).toEqual([true, 'BATCH DONE', '4 x Bolt made for Bag', 'Craft next: Bag x2', 'on', 'Queue: 1 recipe, 2 crafts left'])
     expect(out.hidden).toBe(false)
     expect(out.stopped.slice(0, 3)).toEqual([true, 'BATCH STOPPED', '1 x Bag made of 2'])
+    expect(out.afterClose).toBe(false)
     expect(out.crafts).toEqual([[11, 4], [10, 2]])
   })
 
@@ -1159,21 +658,231 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       BavvbScanShop().recipes = { { id = 12, count = 5 } }
-      BavvbScanDB.craftTab = "queue"; BavvbScanFavRefresh()
-      local P = BavvbScanFavPanel
       local s = {}
-      local function info() return BAVVB_PLAIN(P.craftInfo.text) .. (P.craftInfo2.shown and (string.char(10) .. BAVVB_PLAIN(P.craftInfo2.text)) or "") end
+      local function info() BavvbScanCraftStatus(); local a, b = BavvbScanCraftTimes(); return (a and (a .. string.char(10)) or "") .. b end
       s.before = info()             -- 5 x 3 s cast time
-      P.craft.onClick()
+      BavvbScanCraftNextNow()
       BAVVB_T = BAVVB_T + 3; BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
       BAVVB_T = BAVVB_T + 4; BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12) -- 4 s apart: measured
       BAVVB_CAST = BAVVB_T + 2.5                            -- the third craft: 2.5 s to go
-      P.scripts.OnUpdate(P, 1)                              -- the countdown tick
       s.running = info()
       return s`)
     expect(out.before).toBe('Next batch: 0:15\nWhole queue: 0:15 · 1 recipe')
     // 3 left: 2.5 s on this cast + 2 x 4 s measured = 10.5 s
     expect(out.running).toBe('This batch: 0:11 left\nWhole queue: 0:11 · 1 recipe')
+  })
+
+  it('the queue: added, counted down by finished crafts (only the player\'s), bags + mail, Make list; a finished recipe leaves', () => {
+    const out = runLua(load, `
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = { caller = caller, name = name, terms = terms } end } } }
+      local printed = {}
+      print = function(s) printed[#printed + 1] = s end
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- the 3 s / 5 s "again" resets must not fire at once
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local M = BavvbScanModel
+      local o = {}
+      o.msgs = { M.queueAdd(10, 4, "Bag"), M.queueAdd(12, 2, "Robe"), M.queueAdd(10, 1, "Bag") }
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 10)
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "target", "cast-2", 10) -- someone else: ignored
+      o.bags = BavvbScanShop().recipes[1].count
+      -- 7 Cloth in the bags, a mail with 5 Cloth + 1 Herb
+      BAVVB_BAGS = { [3] = 7 }
+      BAVVB_INBOX = { { {3, 5}, {8, 1} } }
+      BAVVB_EVENT("MAIL_SHOW"); BAVVB_EVENT("MAIL_INBOX_UPDATE"); BAVVB_EVENT("MAIL_CLOSED")
+      BAVVB_INBOX = {}
+      BAVVB_EVENT("MAIL_INBOX_UPDATE") -- after closing: not read (the client may report an empty inbox)
+      BavvbScanShop().recipes[1].count = 3
+      M.resetStock()
+      local q = M.queueTotals(BavvbScanFavorites)
+      local function line(item) for _, l in ipairs(q.need.buy) do if l.item == item then return { l.need, l.where.bags, l.where.here, l.buy, l.get } end end end
+      o.cloth, o.herb = line(3), line(8)
+      local note, asked = M.makeList()
+      if asked then note = M.makeList(true) end              -- held back when a recipe is under its margin
+      o.note = BAVVB_PLAIN(note)
+      -- two crafts of the Robe finish: it leaves the queue
+      BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12); BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "c", 12)
+      o.made, o.printed, o.recipes, o.mail = made, printed, BavvbScanDB.shop.recipes, BavvbScanDB.mailStock["Player-1-ABC"]
+      return o`)
+    expect(out.msgs).toEqual(['Queued 4 x Bag.', 'Queued 2 x Robe.', 'Queued 1 more Bag (now 5).'])
+    expect(out.bags).toBe(4) // 5 - 1: the player's craft only
+    expect(out.mail).toMatchObject({ items: { 3: 5, 8: 1 } })
+    // Bag x3 + Robe x2 need Bolt 3x2 + 2x4 = 14 -> crafted from Cloth (14 x 3 = 42 Cloth), Thread 3, Herb 2
+    expect(out.cloth).toEqual([42, 7, 5, 30, 5]) // need, bags, mail, buy, get (from the mail)
+    expect(out.herb).toEqual([2, 0, 1, 1, 1])
+    expect(out.note).toMatch(/^Made "/)
+    expect(out.made).toHaveLength(1)
+    const terms = out.made[0].terms.map((t: string) => t.split(';'))
+    expect(terms.map((t: string[]) => [t[0], t[13]])).toEqual([['"Cloth"', '30'], ['"Herb"', '1']])
+    expect(out.recipes).toEqual([{ id: 10, count: 3 }])
+    expect(out.printed.some((s: string) => s.includes('Robe: queue done'))).toBe(true)
+  })
+
+  it('a vendor item bought on the AH instead (Rune Thread, 2.28): on the reagent lines with its fixed max price, on the list, not a vendor line', () => {
+    const out = runLua(load, `
+      BavvbScanAHInstead[4] = 50 -- the test's Thread, at most 50c
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
+      BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
+      local M = BavvbScanModel
+      local q = M.queueTotals(BavvbScanFavorites)
+      local o = { onBuy = 0, onVendor = 0, cap = q.check.caps[4] }
+      for _, l in ipairs(q.need.buy) do if l.item == 4 then o.onBuy = o.onBuy + 1 end end
+      for _, l in ipairs(q.need.vendor) do if l.item == 4 then o.onVendor = o.onVendor + 1 end end
+      o.vendorLines = #q.need.vendor
+      local note, asked = M.makeList()
+      if asked then note = M.makeList(true) end
+      o.note, o.terms = BAVVB_PLAIN(note), made[1]
+      return o`)
+    expect(out.onBuy).toBe(1) // once, on the reagent lines
+    expect(out.onVendor).toBe(0)
+    expect(out.vendorLines).toBe(0) // it was the only vendor item
+    expect(out.cap).toBe(50)
+    expect(out.note).toMatch(/^Made "/)
+    const t = out.terms.map((x: string) => x.split(';')).find((x: string[]) => x[0] === '"Thread"')
+    expect(t[9]).toBe('0.005') // 50c in gold
+  })
+
+  it('Stock (2.19/2.20): covers set material targets; held across both accounts; Make list at the cap; Queue shortfall; the target dialog, Add to Stock, Add material', () => {
+    const out = runLua(load, `
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
+      local asked
+      StaticPopupDialogs = {}
+      StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, data = data } end
+      print = function() end
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- Make list's 5 s "again" reset must not fire at once
+      BavvbScanApi.Alliance.week = { [3] = 95, [8] = 300 } -- 7-day prices of Cloth and Herb
+      local F = BavvbScanFavorites
+      local robe, bag = F.recipes[12].product, F.recipes[10].product
+      local function per(rid, item) for _, g in ipairs(F.recipes[rid].reagents) do if g[1] == item then return g[2] end end return 0 end
+      -- the pool: own counts plus the other account's (CraftSync.lua's BavvbScanHeld)
+      BavvbScanHeld = function(id) return ({ [3] = 20, [8] = 2, [robe] = 1 })[id] or 0 end
+      BavvbScanDB = BavvbScanDB or {}
+      BavvbScanDB.stockSeedVersion = 2
+      -- Robe: keep 3, cover 2 crafts; Bag: keep 2, cover 1; Herb from the covers; Cloth its own 50; one removed
+      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 0, k = "m", t = 5, auto = true },
+        [robe] = { n = 3, k = "c", t = 5, cover = 2 }, [bag] = { n = 2, k = "c", t = 5, cover = 1 }, [999999] = { n = 0, k = "m", t = 6 } }
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local M = BavvbScanModel
+      local function lines() M.resetStock(); return M.stockLines(F, M.queueTotals(F).need) end
+      local function find(ls, id) for _, l in ipairs(ls) do if l.id == id then return l end end end
+      local function four(l) return l and { l.target, l.held, l.short, l.cover or -1 } or "none" end
+      local o = { herbPer = per(12, 8) * 2 + per(10, 8) * 1 }
+      local L = lines()
+      o.robe, o.bag, o.cloth = four(find(L.c, robe)), four(find(L.c, bag)), four(find(L.m, 3))
+      local herb = find(L.m, 8)
+      o.herb = { herb.target, herb.held }
+      o.herbParts = {}
+      for _, p in ipairs(herb.parts or {}) do o.herbParts[#o.herbParts + 1] = p.name .. " x" .. p.cover end
+      o.gone = find(L.m, 999999) == nil
+      -- + on the Robe's cover: one craft more; - back
+      M.stepCover(robe, 1)
+      o.coverUp = BavvbScanDB.stockTargets[robe].cover
+      o.herbAfterUp = find(lines().m, 8).target
+      M.stepCover(robe, -1)
+      o.coverBack = BavvbScanDB.stockTargets[robe].cover
+      local note = M.makeList() -- an empty queue: Stock's lines alone
+      o.emptyTerms, o.emptyNote = made[1], BAVVB_PLAIN(note)
+      -- the units listed under a cap: Cloth is "20:2000,5:450,1:5000" (20 at 1s, 5 at 90c, 1 at 50s)
+      local U = BavvbScanFavCore.unitsUnder
+      o.under = { U("20:2000,5:450,1:5000", 95), U("20:2000,5:450,1:5000", 100), U("20:2000,5:450,1:5000", 80), tostring(U(nil, 95)) }
+      -- the queue needs 1 Robe: its Cloth doesn't count as stock; the Robe it makes counts toward the target
+      BavvbScanShop().recipes = { { id = 12, count = 1 } }
+      for _, l in ipairs(M.queueTotals(F).need.buy) do if l.item == 3 then o.clothNeed = l.need end end
+      L = lines()
+      o.qCloth, o.qRobe = four(find(L.m, 3)), four(find(L.c, robe))
+      made = {}
+      local _, asked2 = M.makeList()
+      if asked2 then M.makeList(true) end
+      o.terms = made[1]
+      -- Stock off (Settings): the list has only the queue's reagents
+      BavvbScanDB.listStock = false
+      made = {}
+      local _, asked3 = M.makeList()
+      if asked3 then M.makeList(true) end
+      o.termsNoStock = made[1]
+      BavvbScanDB.listStock = nil
+      o.queueMsg = BAVVB_PLAIN(M.queueStock())                 -- Queue shortfall
+      o.recipes = BavvbScanShop().recipes
+      -- a target: Cloth to 12, then blank = from the covers; 0 removes
+      BavvbScanAskTarget(3, "m", "Cloth")
+      o.which, o.text = asked.which, asked.text
+      asked.data.set("12")
+      o.clothT = BavvbScanDB.stockTargets[3].n
+      BavvbScanAskTarget(3, "m", "Cloth"); asked.data.set("")
+      o.clothAuto = BavvbScanDB.stockTargets[3].auto == true
+      BavvbScanAskTarget(3, "m", "Cloth"); asked.data.set("0")
+      o.clothGone = find(lines().m, 3) == nil
+      -- a crafted target keeps its cover
+      BavvbScanAskTarget(robe, "c", "Robe"); asked.data.set("4")
+      o.robeT = BavvbScanDB.stockTargets[robe].n .. "/" .. BavvbScanDB.stockTargets[robe].cover
+      -- Add to Stock (Crafts right-click / the panel's button): in at 5, cover 0; already in: its target asked
+      BavvbScanDB.stockTargets[bag] = nil
+      asked = nil
+      BavvbScanAddToStock(bag, "c", "Bag")
+      o.bagT = BavvbScanDB.stockTargets[bag]
+      o.bagAsked = asked ~= nil
+      BavvbScanAddToStock(bag, "c", "Bag")
+      o.bagAgain = asked and asked.text
+      -- Add material: a shift-clicked link or a typed name, then the target
+      asked = nil
+      BavvbScanStockPick("|cffffffff|Hitem:3::::::::|h[Cloth]|h|r")
+      o.pickLink = asked and asked.text
+      asked.data.set("7")
+      o.clothBack = BavvbScanDB.stockTargets[3].n .. BavvbScanDB.stockTargets[3].k
+      asked = nil
+      BavvbScanStockPick("no such thing")
+      o.pickNone = asked == nil
+      return o`)
+    // crafted: Robe 3 / held 1 / 2 to craft / cover 2; Bag 2 / 0 / 2 / cover 1
+    expect(out.robe).toEqual([3, 1, 2, 2])
+    expect(out.bag).toEqual([2, 0, 2, 1])
+    // materials: Cloth its own 50, 20 held, 30 to buy; Herb from the covers (Robe 2 crafts + Bag 1), 2 held
+    expect(out.cloth).toEqual([50, 20, 30, -1])
+    expect(out.herbPer).toBeGreaterThan(0)
+    expect(out.herb).toEqual([out.herbPer, 2])
+    expect(out.herbParts).toContain('Robe x2')
+    expect(out.gone).toBe(true)
+    expect(out.coverUp).toBe(3)
+    expect(out.herbAfterUp).toBeGreaterThan(out.herbPer)
+    expect(out.coverBack).toBe(2)
+    // Make list asks only for what is listed under the cap: 30 short, but only 5 Cloth at 95c or less
+    expect(out.under).toEqual([5, 25, 0, 'nil'])
+    expect(out.emptyTerms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"').map((t: string[]) => [t[9], t[13]])).toEqual([['0.0095', '5']])
+    expect(out.emptyNote).toMatch(/1 cut to what's listed under the max price/)
+    // with the Robe queued: the queue's Cloth use is not stock; the Robe it makes counts (1 held + 1 queued)
+    expect(out.qCloth).toEqual([50, 20, 30 + out.clothNeed, -1])
+    expect(out.qRobe).toEqual([3, 1, 1, 2])
+    // the queue's Cloth line comes first; Stock's gets what is left of the 5 under 95c (never more in total)
+    expect(out.termsNoStock.length).toBeLessThan(out.terms.length)
+    for (const t of out.termsNoStock) expect(out.terms).toContain(t) // the queue's lines, unchanged; Stock's lines gone
+    const clothUnits = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095').map((t: string[]) => Number(t[13]))
+    expect(clothUnits.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(5)
+    expect(out.recipes).toEqual([{ id: 12, count: 2 }, { id: 10, count: 2 }])
+    expect(out.which).toBe('BAVVBSCAN_TARGET')
+    expect(out.text).toMatch(/Stock target for Cloth.*blank = from the covers/s)
+    expect(out.clothT).toBe(12)
+    expect(out.clothAuto).toBe(true)
+    expect(out.clothGone).toBe(true)
+    expect(out.robeT).toBe('4/2')
+    expect(out.bagT).toMatchObject({ n: 5, k: 'c', cover: 0 })
+    expect(out.bagAsked).toBe(false)
+    expect(out.bagAgain).toMatch(/Stock target for Bag/)
+    expect(out.pickLink).toMatch(/Stock target for Cloth/)
+    expect(out.clothBack).toBe('7m')
+    expect(out.pickNone).toBe(true)
   })
 })
 
@@ -1229,11 +938,11 @@ describe('VendorBuy.lua: Buy for queue at a merchant', () => {
     expect(out.printed[1]).toBe('BavvbScan: bought 45 Cloth, 15 Vial, 2 Rare Ink (all there was; needed 3) for 7s 10c.')
   })
 
-  it('the queue vendor lines from CraftPanel.lua: need less bags', () => {
+  it('the queue vendor lines (Model.lua): need less bags', () => {
     const edits: Edits = { ...emptyEdits(), deTable: [band] }
     const result = compute(game, config, edits, null)
     const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL], `
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING], `
       BavvbScanDB = BavvbScanDB or {}
       local empty = BavvbScanVendorNeeds()
       BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
@@ -1447,52 +1156,55 @@ function favLua0() {
   return exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 0)
 }
 
-describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
+describe.skipIf(!haveReal)('BSF on Josh\'s real files', () => {
   if (!haveReal) return
-  it('every profession opens, sorts and builds a shopping list without errors', () => {
+  it('every profession opens in BSF, sorts, queues and builds the queue and stock without errors', () => {
     const realGame: GameData = JSON.parse(readFileSync(resolve(ROOT, 'app/public/game-data.json'), 'utf8'))
     const edits = normalizeEdits(JSON.parse(readFileSync(realFiles.save, 'utf8'))).edits
     const favLua = exportLua(buildExport(realGame, compute(realGame, config, edits), edits, edits.deTable ?? config.deTable), 1795480000)
     const scanText = readFileSync(realFiles.scan).toString('latin1')
     const api = readFileSync(realFiles.api, 'utf8')
     const profs = [...new Set(realGame.recipes.map((r) => r.profession))]
-    const out = runLua([WOW_STUBS, CORE, favLua, scanText, api, MAIL, MODEL, PANEL], `
+    const out = runLua([WOW_STUBS, CORE, favLua, scanText, api, MAIL, MODEL, CRAFTING, WINDOW], `
       local res = {}
-      BavvbScanDB.bsfNew = nil -- this test drives the old window (the real save may have the new one switched on)
+      BavvbScanDB.bsfHideBlizz = nil -- BSF takes the profession (the real save may have Blizzard's window chosen)
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       for _, prof in ipairs({ ${profs.map((p) => `"${p}"`).join(', ')} }) do
         BAVVB_PROF = prof
         BAVVB_LEARNED = {}
         for id, r in pairs(BavvbScanFavorites.recipes) do if r.profession == prof then BAVVB_LEARNED[id] = true end end
-        BavvbScanDB.craftTab = "crafts" -- the real save may have been left on another tab
+        BavvbScanDB.bsfTab = "crafts" -- the real save may have been left on another tab
         local t0 = os.clock()
         BAVVB_EVENT("TRADE_SKILL_SHOW")
-        local first = BAVVB_TEXT()
+        local w = BavvbScanBSF.window()
+        local t = w.views.crafts.table
         local secs = os.clock() - t0
-        t0 = os.clock()
-        BavvbScanFavPanel.header.spec.cellClick[2]() -- sort by AH price: rows come from the cache
-        local resort = os.clock() - t0
-        -- queue the top three and look at the shopping list
+        local top = {}
+        for i = 1, 3 do top[i] = t.items[i] and t.items[i].name or "" end
+        -- queue the top three, then the Queue and Stock tabs
         BavvbScanDB.shop = nil
-        local n = 0
-        for _, f in ipairs(BAVVB_FRAMES) do
-          if n < 3 and f.spec and f.shown and f.spec.btn and f.spec.btn.text == "Add" then f.spec.box.set(20); f.spec.btn.onClick(f); n = n + 1 end
-        end
-        BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-        local shop = BAVVB_TEXT()
-        BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
-        local stock = BAVVB_TEXT()
-        BavvbScanDB.craftTab = "crafts"
+        for i = 1, 3 do local x = t.items[i]; if x then BavvbScanModel.queueAdd(x.rid, 20, x.name) end end
+        BavvbScanDB.bsfTab = "queue"; BavvbScanBSFRefresh()
+        local q = BavvbScanModel.queueTotals(BavvbScanFavorites)
+        BavvbScanDB.bsfTab = "stock"; BavvbScanBSFRefresh()
+        local L = BavvbScanModel.stockLines(BavvbScanFavorites, q.need)
+        local names = {}
+        for _, part in ipairs({ L.c, L.m }) do for _, l in ipairs(part) do names[#names + 1] = l.name end end
+        BavvbScanDB.bsfTab = "crafts"
         BAVVB_EVENT("TRADE_SKILL_CLOSE")
-        res[#res + 1] = { prof = prof, secs = secs, resort = resort, title = first[1], top = { first[3], first[4], first[5] }, shopLines = #shop, stock = stock }
+        res[#res + 1] = { prof = prof, secs = secs, shown = w:IsShown(), rows = #t.items, top = top,
+          reagents = #q.need.buy + #q.need.vendor, crafted = #L.c, materials = #L.m, stock = names }
       end
       return res`)
-    for (const r of out) expect(r.shopLines, r.prof).toBeGreaterThan(3)
+    for (const r of out) {
+      expect(r.rows, r.prof).toBeGreaterThan(0)
+      expect(r.reagents, r.prof).toBeGreaterThan(0)
+      expect(r.shown, r.prof).toBe(false) // closed with the profession
+    }
     // Stock (2.19): the starting list shows with real names (none left as "item <id>")
     const lw = out.find((r: { prof: string }) => r.prof === 'Leatherworking')
-    expect(lw.stock.some((l: string) => l.startsWith('Crafted stock'))).toBe(true)
+    expect(lw.materials).toBeGreaterThan(0)
     expect(lw.stock.filter((l: string) => /^item \d+/.test(l))).toEqual([])
-    if (process.env.BAVVB_PRINT) console.log(lw.stock.join('\n'))
     const alchemy = out.find((r: { prof: string }) => r.prof === 'Alchemy')
     for (const l of alchemy.top) expect(l).not.toMatch(/^Transmute/) // transmutes left out of the list
     if (process.env.BAVVB_PRINT) console.log(JSON.stringify(out, null, 1))
@@ -1642,7 +1354,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.slice(3)).toEqual([70, 100, 450, 'nil', 65]) // nothing held = today's cost; a craft with no cost counts at today's (80 + 50) / 2
   })
   it("mergeCrafts: own crafts plus the shared file, own copy wins but the PC's paid cost replaces its own, oldest first; BSCost uses the other account's crafts", () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       local M = BavvbScanBookCore.mergeCrafts
       local own = {
         { kind = "craft", guid = "A1", id = "b-A-100-1", t = 100, product = 7, faction = "Alliance", made = 2, cost = 100 }, -- before 2.11: cost = market
@@ -1709,7 +1421,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out).toEqual(['12:1:9', '15:2:15', '20:2:25', '21:1:nil'])
   })
   it("a craft records its paid cost and today's cost as /bsf shows it, and BavvbScanPrice(id, 'cost') averages over TSM's stock", () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       local E = BAVVB_EVENT
       BAVVB_HELD = 0
       TSM_API = { GetPlayerTotals = function(s) return BAVVB_HELD, 0, 0, 0 end }
@@ -1736,7 +1448,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.heard).toBe('cost')
   })
   it("paid cost in a batch: each craft takes the next oldest lots, even when TSM hasn't counted the last craft yet", () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       local E = BAVVB_EVENT
       local r = BavvbScanFavorites.recipes[13]
       local lots, held, perUnit1, perUnit2 = {}, {}, 0, 0
@@ -1757,69 +1469,59 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.first).toBe(out.want1)
     expect(out.second).toBe(out.want2)
   })
-  it('Crafts profit at the cheaper of stock or buying (2.26): per unit, the hover marks stock; Shopping: the whole queue with your stock at what you paid (2.23)', () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
-      local function copper(t) -- "1g 02s 03c" -> 10203, "-5s" -> -500
-        t = BAVVB_PLAIN(t or ""); local n = 0
-        for v, u in t:gmatch("(%d+)([gsc])") do n = n + tonumber(v) * ({ g = 10000, s = 100, c = 1 })[u] end
-        return t:find("^%-") and -n or n
-      end
-      local function lines(tip)
-        local o = {}
-        for _, l in ipairs(tip) do if type(l) == "table" then o[BAVVB_PLAIN(l[1])] = BAVVB_PLAIN(l[2]) end end
-        return o
-      end
-      local function profitLine(t) for k, v in pairs(t) do if k:find("^Profit  %\(") then return copper(v) end end end
-      local function herbLine(t) for k, v in pairs(t) do if k:find("Herb") then return k end end end
+  it('Crafts profit at the cheaper of stock or buying (2.26): per unit, stock marked per reagent; the queue: your stock at what you paid (2.23)', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       TSM_API = { GetPlayerTotals = function(s) return s == "i:8" and 2 or 0, 0, 0, 0 end } -- 2 Herb held (one craft's worth)
       BAVVB_PROF = "Alchemy"
       BAVVB_LEARNED = { [13] = true }
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local M = BavvbScanModel
+      local function r(x) return x and math.floor(x + 0.5) end
+      local function potion()
+        M.resetStock()
+        for _, x in ipairs(M.craftRows(BavvbScanFavorites, "Alchemy", { unknown = true })) do
+          if x.rid == 13 then
+            local stock = 0
+            for _ in pairs(x.choice and x.choice.per or {}) do stock = stock + 1 end
+            return { cost = r(x.cost), today = r(x.row.cheapest), profit = r(x.profit), profitToday = r(x.used.profit), stock = stock }
+          end
+        end
+      end
       local o = {}
-      local t = lines(BAVVB_ROW("Potion").spec.tip())
-      o.before = { cost = copper(t["Cost"]), today = t["Cost, today's prices"], profit = profitLine(t), cell = copper(BAVVB_ROW("Potion").spec.cells[3]) }
+      o.before = potion()
       o.herbNow = BavvbScanReagentNow(8)
       -- bought dearer than today: buying wins, nothing changes
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:99999" } } }
-      BavvbScanFavRefresh()
-      t = lines(BAVVB_ROW("Potion").spec.tip())
-      o.dear = { cost = copper(t["Cost"]), today = t["Cost, today's prices"], cell = copper(BAVVB_ROW("Potion").spec.cells[3]) }
+      o.dear = potion()
       -- the 2 held were bought at 1s each: they are used
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100" } } }
-      BavvbScanFavRefresh()
-      t = lines(BAVVB_ROW("Potion").spec.tip())
-      o.cheap = { cost = copper(t["Cost  (stock where cheaper)"]), today = copper(t["Cost, today's prices"]), profit = profitLine(t),
-        profitToday = copper(t["Profit, today's prices"]), cell = copper(BAVVB_ROW("Potion").spec.cells[3]), herb = herbLine(t) }
+      o.cheap = potion()
       -- one bought at 1s, one dearer: one from stock, the other at today's price
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "1:100,1:99999" } } }
-      BavvbScanFavRefresh()
-      t = lines(BAVVB_ROW("Potion").spec.tip())
-      o.mixed = copper(t["Cost  (stock where cheaper)"])
+      o.mixed = potion()
       -- the queue: 2 Potions need 4 Herb: 2 held at 1s, 2 at the queue's price
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100" } } }
       BavvbScanShop().recipes = { { id = 13, count = 2 } }
-      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
-      local function cell(name) for _, f in ipairs(BAVVB_FRAMES) do if f.shown and f.spec and f.spec.left and BAVVB_PLAIN(f.spec.left):find(name, 1, true) == 1 then return copper(f.spec.cells[6]) end end end
-      o.total, o.withStock = cell("Total expected cost"), cell("With your stock at what you paid")
+      M.resetStock()
+      local q = M.queueTotals(BavvbScanFavorites)
+      o.market, o.saved, o.cost = q.market, q.saved, q.cost
       return o`)
     const now2 = Math.round(2 * out.herbNow)
-    // no purchase record: today's price, one Cost line
+    // no purchase record: today's price, nothing from stock
     expect(out.before.cost).toBe(now2)
-    expect(out.before.today).toBeUndefined()
-    expect(out.before.cell).toBe(out.before.profit)
-    expect(out.dear.cost).toBe(now2)
-    expect(out.dear.today).toBeUndefined()
-    expect(out.dear.cell).toBe(out.before.cell)
-    // from stock at 1s each: cost 2s, profit up by the difference, in the column too
+    expect(out.before.stock).toBe(0)
+    expect(out.before.profit).toBe(out.before.profitToday)
+    expect(out.dear).toEqual(out.before)
+    // from stock at 1s each: cost 2s, profit up by the difference
     expect(out.cheap.cost).toBe(200)
     expect(out.cheap.today).toBe(now2)
+    expect(out.cheap.stock).toBe(1)
     expect(out.cheap.profitToday).toBe(out.before.profit)
     expect(out.cheap.profit).toBe(out.before.profit + now2 - 200)
-    expect(out.cheap.cell).toBe(out.cheap.profit)
-    expect(out.cheap.herb).toMatch(/Herb {2}stock {2}1s 00c each/)
-    expect(out.mixed).toBe(Math.round(100 + out.herbNow))
-    expect(out.withStock).toBe(out.total - now2 + 200)
+    expect(out.mixed.cost).toBe(Math.round(100 + out.herbNow))
+    expect(Math.abs(out.saved - (2 * out.herbNow - 200))).toBeLessThan(0.5)
+    expect(Math.abs(out.cost - (out.market - out.saved))).toBeLessThan(0.5)
   })
   it('unitsAtOrBelow (2.27): the held units (the cheapest used ones gone) paid at most the price; no record counts as at the price', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, BOOK], `
@@ -1834,8 +1536,8 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       6, 5,
     ])
   })
-  it('Shopping from your stock (2.27): Get and Buy: stock anywhere is used unless it was paid more than today; Get = what the bags lack; Session counts what stock saves', () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
+  it('the queue from your stock (2.27): Get and Buy: stock anywhere is used unless it was paid more than today; Get = what the bags lack', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       -- Herb: 1 in the bags, 1 more on this character (bank), 3 on another character, 1 on the other account
       BAVVB_BAGS[8] = 1
       TSM_API = { GetPlayerTotals = function(s) if s == "i:8" then return 2, 3, 0, 0 end return 0, 0, 0, 0 end }
@@ -1845,31 +1547,26 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       BavvbScanShop().recipes = { { id = 13, count = 2 } } -- 4 Herb
-      BavvbScanDB.craftTab = "shop"
-      local function herb() for _, l in ipairs(BAVVB_TEXT()) do if l:find("^Herb") then return l end end end
+      local M = BavvbScanModel
+      local function herb()
+        M.resetStock()
+        for _, l in ipairs(M.queueTotals(BavvbScanFavorites).need.buy) do if l.item == 8 then return l end end
+      end
       local o = {}
       -- 4 paid 1s, 2 paid far more: the 4 cheap ones cover the queue
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "4:100,2:99999" } } }
-      BavvbScanFavRefresh()
-      o.cheap = herb()
+      local l = herb()
+      o.cheap = { l.need, l.where.bags, l.get, l.buy }
       -- only 2 paid 1s: the 2 dearer are bought instead
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100,4:99999" } } }
-      BavvbScanFavRefresh()
-      o.dear = herb()
-      for _, f in ipairs(BAVVB_FRAMES) do
-        if f.shown and f.spec and f.spec.left and BAVVB_PLAIN(f.spec.left):find("^Herb") then
-          local w = {}
-          for _, x in ipairs(f.spec.cellTip[3]) do w[#w + 1] = type(x) == "table" and (BAVVB_PLAIN(x[1]) .. "=" .. BAVVB_PLAIN(x[2])) or BAVVB_PLAIN(x) end
-          o.where = w
-        end
-      end
+      l = herb()
+      o.dear = { l.need, l.where.bags, l.get, l.buy }
+      o.where = { held = l.held, bags = l.where.bags, here = l.where.here, alts = l.where.alts, partner = l.where.partner, dearer = l.dearer }
       return o`)
     // need, bags, get, buy
-    expect(out.cheap.split(' | ').slice(1, 5)).toEqual(['4', '1', '3', '0'])
-    expect(out.dear.split(' | ').slice(1, 5)).toEqual(['4', '1', '1', '2'])
-    expect(out.where).toEqual(expect.arrayContaining(['Use from stock=2', 'In your bags=1', "This character's bank and mailbox=1",
-      'Other characters (this account)=3', 'Other account=1']))
-    expect(out.where.some((l: string) => /^2 held but paid more/.test(l))).toBe(true)
+    expect(out.cheap).toEqual([4, 1, 3, 0])
+    expect(out.dear).toEqual([4, 1, 1, 2])
+    expect(out.where).toEqual({ held: 2, bags: 1, here: 1, alts: 3, partner: 1, dearer: 2 })
   })
 })
 
@@ -1877,26 +1574,25 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
   it('money: whole gold from 100g, gold + silver, silver + copper; sign; a dash for none', () => {
-    const out = runLua([WOW_STUBS, CORE, favLua, MAIL, MODEL, PANEL, WINDOW], `
+    const out = runLua([WOW_STUBS, CORE, favLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local m, p = BavvbScanBSF.money, BavvbScanBSF.profit
       return { BAVVB_PLAIN(m(12345678)), BAVVB_PLAIN(m(414500)), BAVVB_PLAIN(m(3412)), BAVVB_PLAIN(m(12)), BAVVB_PLAIN(m(nil)),
         BAVVB_PLAIN(p(69927)), BAVVB_PLAIN(p(-4521)), BAVVB_PLAIN(m(12345678901)) }`)
     expect(out).toEqual(['1,235g', '41g 45s', '34s 12c', '12c', '—', '+6g 99s', '-45s 21c', '1,234,568g']) // Arial Narrow: a plain minus
   })
-  it('/bsf new opens it on Crafts; a profession opening shows it (not the old window); rows = the model; sort, star, filter; /bsf old', () => {
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
+  it('/bsf opens it on Crafts; a profession opening shows it; rows = the model; sort, star, filter; a second /bsf closes it', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local o = {}
       BAVVB_PROF = "Tailoring"
       BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
-      BavvbScanBSFToggle("new")
+      SlashCmdList = SlashCmdList or {}
+      BavvbScanBSFToggle()
       local w = BavvbScanBSF.window()
       o.shown = w:IsShown()
-      o.newFlag = BavvbScanDB.bsfNew
-      -- a profession opens: the new window, not the old one
+      -- a profession opens: BSF shows
       w:Hide()
       BAVVB_EVENT("TRADE_SKILL_SHOW")
-      o.oldShown = BavvbScanFavPanel ~= nil and BavvbScanFavPanel:IsShown() or false
       o.newShown = w:IsShown()
       -- it closes with the profession; and its × closes the profession
       BAVVB_EVENT("TRADE_SKILL_CLOSE")
@@ -2046,12 +1742,10 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       -- the font picker: switching applies to every font string at once
       BavvbScanDB.bsfFont = "friz"
       o.fontOk = pcall(function() BavvbScanBSFRefresh() end)
-      BavvbScanBSFToggle("old")
-      o.after = { flag = tostring(BavvbScanDB.bsfNew), shown = w:IsShown() }
+      BavvbScanBSFToggle()
+      o.afterToggle = w:IsShown()
       return o`)
     expect(out.shown).toBe(true)
-    expect(out.newFlag).toBe(true)
-    expect(out.oldShown).toBe(false)
     expect(out.newShown).toBe(true)
     expect(out.closedWith).toBe(true)
     expect(out.xClosesProf).toBe(true)
@@ -2087,7 +1781,7 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.starredFirst).toBe(out.byName[out.byName.length - 1])
     expect(out.tab).toBe(true)
     expect(out.queueHidden).toBe(true)
-    expect(out.after).toEqual({ flag: 'nil', shown: false })
+    expect(out.afterToggle).toBe(false)
     expect(out.swap).toEqual({ mode: 'false', bsf: false })
     expect(out.swapReopen).toEqual({ bsf: false, button: true })
     expect(out.swapBack).toEqual({ mode: 'nil', bsf: true })
@@ -2117,7 +1811,7 @@ describe('Window.lua: the new Queue tab (UI overhaul step 4)', () => {
     expect(out).toEqual(['5:110', '3:90', '1:30', '0:0']) // 4 held: the 10s used, the no-record one held but not counted
   })
   it('figures = the model; a row per recipe and reagent; stepper, remove; Make list; Craft next; Clear twice', () => {
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local o = {}
       C_Timer.After = function(d, fn) if d < 1 then fn() end end -- the 3 s / 5 s "again" resets must not fire at once
       local made = {}
@@ -2195,7 +1889,7 @@ describe('Window.lua: the new Stock tab (UI overhaul step 5)', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
   it('crafted goods and materials as rows; cover − / +; Queue shortfall; a total', () => {
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, WINDOW], `
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local o = {}
       BAVVB_PROF = "Tailoring"
       BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
@@ -2229,24 +1923,6 @@ describe('Window.lua: the new Stock tab (UI overhaul step 5)', () => {
     expect(out.queued).toBe(1)
     expect(out.note).toMatch(/^Stock: queued 1 recipe/)
     expect(out.total).toBe(true)
-  })
-})
-
-describe('CraftPanel.lua: a long name with its stock count', () => {
-  it('keeps the count whole and shortens the name with "..." only when it does not fit', () => {
-    const edits: Edits = { ...emptyEdits(), deTable: [band] }
-    const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
-    const out = runLua([WOW_STUBS, CORE, favLua, MODEL, PANEL], `
-      local F = BavvbScanFitName
-      local function w(t) return #(t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end -- 1 pixel a character
-      return { F("Flask of Natural Precision", " (31)", w, 40), F("Flask of Natural Precision", " (31)", w, 20),
-        F("|cff808080Flask of Natural Precision", " (31)|r", w, 20), F("Elixir", " (2)", w, 3) }`)
-    expect(out).toEqual([
-      'Flask of Natural Precision (31)',  // fits: unchanged
-      'Flask of Nat... (31)',             // 20 characters
-      '|cff808080Flask of Nat... (31)|r',  // colour codes kept, not counted
-      '... (2)',                          // nothing of the name fits
-    ])
   })
 })
 
@@ -2314,7 +1990,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.norm).toBe(true)
   })
   it('says hello at login, stops after "no player named", catches up and sends new crafts once the partner says hello, counts received crafts in BSCost', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       BAVVB_HELD = 0
       TSM_API = { GetPlayerTotals = function(s) return BAVVB_HELD, 0, 0, 0 end }
@@ -2378,7 +2054,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.afterBye).toEqual([])
   })
   it('purchases: encoded and decoded; the newer records include AH buys and vendor purchases; one received counts in the paid lots', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local C = BavvbScanSyncCore
       local p = { g = "Player-1-B", i = "John-500-9", t = 500, id = 13463, n = 20, price = 9000, f = "Alliance", k = "b" }
       local back = C.decodePurchase(C.encodePurchase(p))
@@ -2406,7 +2082,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b'])
   })
   it('won mails still in the mailbox (2.24): priced at what was paid, oldest first; in the paid lots; to and from the partner', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC, "GetMoney = GetMoney or function() return 0 end; DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME or { AddMessage = function() end }", SALES], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC, "GetMoney = GetMoney or function() return 0 end; DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME or { AddMessage = function() end }", SALES], `
       local S, C = BavvbScanSalesCore, BavvbScanSyncCore
       local o = {}
       -- units still attached, at the mail's price per unit, soonest expiry first; emptied mails and unknown items left out
@@ -2463,7 +2139,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.sentAfter.some((m: string) => /MF~\d+~Alliance~$/.test(m))).toBe(true) // the partner's copy is cleared
   })
   it('stock targets (2.19): starting list on first use; an edit goes to the partner at once; edited ones at hello; the newer wins; removals travel', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local C = BavvbScanSyncCore
       local o = {}
@@ -2525,7 +2201,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.again).toEqual(['T~1529~0~m', 'T~15416~700~m', 'T~777777~3~m'])
   })
   it('stock: a full list on hello, changes a few seconds after the bags change, only a bye at logout; the pool adds the other account (kept while it is offline)', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local item = BavvbScanFavorites.recipes[13].reagents[1][1]
       local product = BavvbScanFavorites.recipes[13].product
@@ -2579,7 +2255,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.logout).toEqual(['John-Johnson B']) // no counts at logout: TSM has let go of the mailbox by then
   })
   it('a craft while the full count runs still reaches the partner (checked again when the count ends)', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local item = BavvbScanFavorites.recipes[13].reagents[1][1]
       BAVVB_OWN = { [item] = 7 }
@@ -2604,7 +2280,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.last).toBe(8)
   })
   it('when TSM does not answer, nothing is sent (no bags-only guess that would empty the mail items)', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local item = BavvbScanFavorites.recipes[13].reagents[1][1]
       BAVVB_SLOTS = { { item, 2 } }
@@ -2620,7 +2296,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.after).toEqual([])
   })
   it('says bye when Logout is pressed (still connected), hello again if the logout is cancelled, no second bye at the end', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       TSM_API = { GetPlayerTotals = function() return 0, 0, 0, 0 end }
       E("PLAYER_LOGIN")
@@ -2641,7 +2317,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.atEnd).toEqual([])
   })
   it("the character's own mail counts from the last look at its mailbox until the mailbox is opened (TSM counts it only then)", () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       BavvbScanDB = { mailStock = { ["Player-1-ABC"] = { at = 1, items = { [8] = 22 } } } }
       BAVVB_TSM_MAIL = 0 -- TSM: 3 in bags, its mail scanner still empty
@@ -2654,7 +2330,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.after).toBe(25) // TSM counts the mail itself now; the saved look isn't added twice
   })
   it("BSPaid: the average paid over the units held (the cheapest were used first: the dearer are held), no-record units at today's reagent price, none when nothing is held", () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local id = BavvbScanFavorites.recipes[13].reagents[1][1]
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [id] = "2:,3:100" } } }

@@ -1,14 +1,13 @@
--- BSF, the new crafting window (UI overhaul, Josh 2026-12-12: "the visibility and usability are a complete mess";
+-- BSF, the crafting window (/bsf; UI overhaul, Josh 2026-12-12: "the visibility and usability are a complete mess";
 -- the core flow stays). Design agreed on the mock-up (data/private/ui-mock): one window of its own, movable and
 -- resizable, that takes over from Blizzard's profession window (kept open off screen: crafting goes through Blizzard's
 -- own calls, which need the profession open; "Blizzard window" brings it back); tabs Crafts · Queue · Stock; every
 -- setting behind the gear; one clean, flat style with the bundled Inter font.
--- Step 2 (2.30): the frame, the building blocks (buttons, toggles, boxes, a sortable scrolling table, money format,
--- tooltips), the settings panel, and the Crafts list (no detail panel yet). Queue and Stock come in steps 4 and 5.
--- /bsf new opens it and makes it the window for professions (the old one stops docking); /bsf old goes back.
--- Calculations come from Model.lua (BavvbScanModel), shared with the old window. Saved: BavvbScanDB.bsfNew,
--- bsfWin = { x, y, w, h }, bsfTab, bsfProf, bsfHideBlizz (false = keep Blizzard's window on screen); the Crafts sort,
--- filters and stars are the old window's (craftSort, craftFilter, stars).
+-- Built in 2.30 (steps 2-5: frame and building blocks, Crafts with its detail panel, Queue, Stock); 2.31 (step 6) made
+-- it the only crafting window: /bsf opens and closes it, the old window (CraftPanel.lua) is gone. Craft next's running
+-- order, the BATCH DONE notice and the small dialogs are in Crafting.lua; calculations in Model.lua (BavvbScanModel).
+-- Saved: bsfWin = { x, y, w, h }, bsfTab, bsfProf, bsfHideBlizz (false = keep Blizzard's window on screen), bsfCols,
+-- bsfColOrder; the Crafts sort, filters and stars keep the old window's keys (craftSort, craftFilter, stars).
 
 local M = BavvbScanModel
 local Core = BavvbScanFavCore
@@ -1385,7 +1384,7 @@ end
 -- Shopping. Top: Revenue / Your cost / Profit for the whole queue (inventory where cheaper, as the hover's two
 -- versions), market and worst case under them. Then the recipes (crafts − n +, cost, revenue, profit, Keep %, move,
 -- remove) and the reagents (a dot: in bags / get from your inventory / buy; Need, In bags, Get, Buy, Each, Max price;
--- vendor items marked). Footer: Make Auctionator list, Craft next (the old window's running order, shared), Clear.
+-- vendor items marked). Footer: Make Auctionator list, Craft next (the running order is Crafting.lua's), Clear.
 -- Figures from Model.lua (queueTotals = shopping + checkList + session + what inventory saves).
 
 local function vendorPrice(fav, id) return ((fav.items or {})[id] or {}).vendor end
@@ -1468,7 +1467,7 @@ local function makeQueue(parent)
     v.cards[i] = b
   end
   v.under = text(c, 12, "regular", C.muted)
-  -- Craft next, big, under the reagents (Josh, 2026-12-13): the same order as the old window and the BATCH DONE
+  -- Craft next, big, under the reagents (Josh, 2026-12-13): the same order as the BATCH DONE
   -- notice's button (one click = one batch of the next recipe your bags allow); greyed with the reason when nothing can
   -- be made, "Crafting ... n left" while a batch runs. Under it: this batch's and the whole queue's time.
   v.craft = button(c, "Craft next", "primary", function() if BavvbScanCraftNextNow then BavvbScanCraftNextNow() end; refresh() end)
@@ -1937,9 +1936,9 @@ local function makeQueue(parent)
 end
 
 -- ---------- the Stock tab (step 5) ----------
--- The old Stock tab's content in the new style: crafted goods (target, held, to craft, cover − n +; Queue shortfall)
+-- The Stock tab (2.19's targets): crafted goods (target, held, to craft, cover − n +; Queue shortfall)
 -- and materials (target, grey when it comes from the covers; held; to buy; max price = the 7-day price; held value; to
--- fill; a total). Targets: click to change (the old window's dialog: blank = from the covers, 0 removes it); Add
+-- fill; a total). Targets: click to change (Crafting.lua's dialog: blank = from the covers, 0 removes it); Add
 -- material: shift-click an item or type its name. Counts across both accounts (the common pool); the lines come from
 -- Model.lua's stockLines (the queue's own needs don't count as stock).
 local function makeStock(parent)
@@ -2265,7 +2264,7 @@ end
 local function makeWindow()
   if win then return win end
   local f = CreateFrame("Frame", "BavvbScanBSFWindow", UIParent)
-  f:Hide() -- a new frame starts shown in the game: hidden until asked for (2.30 fix: /bsf new hid it again at once)
+  f:Hide() -- a new frame starts shown in the game: hidden until asked for (2.30 fix: /bsf hid it again at once)
   local d = db()
   f:SetSize(d.w or W, d.h or H)
   if d.x and d.y then f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", d.x, d.y) else f:SetPoint("CENTER") end
@@ -2436,23 +2435,17 @@ refresh = function()
 end
 BavvbScanBSFRefresh = function() refresh() end
 
--- everything that redraws the old window redraws this one too
+-- everything that changes the queue or stock (Crafting.lua, MailStock.lua, the sync, a scan) redraws BSF
 if BavvbScanFavRefresh then
   local old = BavvbScanFavRefresh
   BavvbScanFavRefresh = function(...) old(...); refresh() end
 end
 
--- /bsf new: opens BSF and makes it the window for professions; /bsf old: back to the old window
-function BavvbScanBSFToggle(arg)
-  if arg == "old" then
-    BavvbScanDB.bsfNew = nil
-    if win then win:Hide() end
-    print("|cffffd100BavvbScan|r: back to the old crafting window (/bsf). /bsf new for the new one.")
-    return
-  end
-  BavvbScanDB.bsfNew = true
+-- /bsf opens BSF, a second /bsf closes it (2.31: BSF is the only crafting window; the old one is gone)
+function BavvbScanBSFToggle()
   local f = makeWindow()
-  f:Show() -- /bsf new always opens it (× or Escape closes it)
+  if f:IsShown() then f:Hide() return end
+  f:Show()
   if hostOpen() and hideBlizz() then blizzAway() end
   refresh()
 end
@@ -2476,13 +2469,12 @@ local function blizzButton()
     b.tip = { "BSF", "Open professions in BSF (remembered). BSF's Blizzard window button switches back." }
     h.bsfButton = b
   end
-  if BavvbScanDB.bsfNew then h.bsfButton:Show() else h.bsfButton:Hide() end
+  h.bsfButton:Show()
 end
 
 -- a profession opened: BSF takes Blizzard's window's place, unless Blizzard's window was the last one chosen
 local function professionShown()
   blizzButton()
-  if not BavvbScanDB.bsfNew then return end
   M.readKnown()
   state.prof = M.professionName() -- the profession that opened is the one shown
   if not hideBlizz() then refresh() return end -- Blizzard's window, as chosen last
@@ -2502,7 +2494,7 @@ local function hookHost()
   if not h or h.bsfHooked then return end
   h.bsfHooked = true
   h:HookScript("OnShow", function()
-    if BavvbScanDB and BavvbScanDB.bsfNew and hideBlizz() then pcall(professionShown) end
+    if BavvbScanDB and hideBlizz() then pcall(professionShown) end
   end)
 end
 hookHost()

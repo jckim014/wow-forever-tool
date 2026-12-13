@@ -138,7 +138,7 @@ end
 local function held(id)
   return ownHeld(id) + (BavvbScanPartnerStock and BavvbScanPartnerStock(id) or 0)
 end
--- for Book.lua (a craft's reagents held when it starts), CraftPanel.lua ("(n)") and CraftSync.lua (this account's stock)
+-- for Book.lua (a craft's reagents held when it starts), BSF ("held" counts) and CraftSync.lua (this account's stock)
 BavvbScanHeld = held
 BavvbScanOwnHeld = freshHeld -- CraftSync.lua asks only about items that changed, or a few at a time
 

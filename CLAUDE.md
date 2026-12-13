@@ -31,7 +31,7 @@ tools/export_parity.py          calculated workbook -> data/private/parity-v2.5.
 tools/auctionator_to_imports.py reference implementation of the Auctionator reader, to port to TypeScript
 tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until the app reaches parity
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
-                                mailbox ledger (Sales.lua); /bsf crafting window (CraftPanel.lua, MailStock.lua, FavCore.lua; calculations in Model.lua);
+                                mailbox ledger (Sales.lua); /bsf crafting window BSF (Window.lua; Craft next + notice in Crafting.lua; calculations in Model.lua; MailStock.lua, FavCore.lua);
                                 merchant Buy for queue (VendorBuy.lua); skip chosen NPC dialogue (Gossip.lua);
                                 prices for TSM incl. BSCost = what you paid for the reagents, BSCostNow = market, BSPaid = your purchase cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
                                 both accounts' crafts and paid lots via SharedCrafts.lua + PaidCosts.lua, written by collector/paidCosts.mjs,
@@ -317,17 +317,17 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   deliberately do not write back to Allow crafting (that switch only permits crafting; it can't force it, so a
   two-way link would disagree with the model). An item on several ticked lines is listed once with the total. Stored in `edits.shopping` (recipes + counts,
   ticks that differ from the default, list name); no effect on any calculation.
-- **In-game crafting window** (BavvbScan 2.x, Josh, 2026-12-03; `addon/BavvbScan/CraftPanel.lua`, `MailStock.lua`,
+- **In-game crafting window** (BavvbScan 2.x, Josh, 2026-12-03; was `CraftPanel.lua`, BSF since 2.31: `Window.lua`, `Crafting.lua`, `Model.lua`, `MailStock.lua`,
   `VendorBuy.lua`, pure logic in `FavCore.lua`): `/bsf` or docked beside the profession window. Tabs Crafts / Queue /
   Shopping, Craft next (makes a missing crafted reagent first, 2026-12-05), Buy for queue at merchants, Auctionator
   list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). A big BATCH DONE /
   STOPPED notice with its own Craft next button when an order ends. Stock "(n)" after product names, `/bsf tips`
   (item tooltip, default off) and a Compact mode (2026-12-06). Reagent costs leave out cheap outliers (under half the
   price at the cheapest 5% of units) and the Queue/Shopping price the amounts to buy at depth (2.15, 2026-12-12). The margin
-  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19), material targets from per-epic covers in crafts, and Make list asks only for units listed under each max price (2.20); crafted names show "(held/target)" (2.21); a Stock on/off switch for Make list (2.22); cost with held units at what you paid beside today's (Crafts hover, Shopping total; 2.23); won mails still in the mailbox count at what was paid (2.24); paid cost cheapest first (2.25); Crafts profit at the cheaper of stock or buying, hover marks stock (2.26); Shopping uses your stock where it isn't dearer than buying, Get column for what to fetch (2.27); Rune Thread bought on the AH at most 50s, not from a vendor (2.28). **UI overhaul under way** (2.29 = step 1, Model.lua; 2.30 = step 2, the new window Window.lua via /bsf new; plan and mock-up in docs/bavvbscan.md). Priced from the character's own
+  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19), material targets from per-epic covers in crafts, and Make list asks only for units listed under each max price (2.20); crafted names show "(held/target)" (2.21); a Stock on/off switch for Make list (2.22); cost with held units at what you paid beside today's (Crafts hover, Shopping total; 2.23); won mails still in the mailbox count at what was paid (2.24); paid cost cheapest first (2.25); Crafts profit at the cheaper of stock or buying, hover marks stock (2.26); Shopping uses your stock where it isn't dearer than buying, Get column for what to fetch (2.27); Rune Thread bought on the AH at most 50s, not from a vendor (2.28). **UI overhaul done** (2.29 Model.lua; 2.30 the new window BSF, Window.lua: Crafts + detail panel, Queue, Stock, restyled notices; 2.31 /bsf opens BSF, the old window removed, Craft next/notice/dialogs in Crafting.lua; details in docs/bavvbscan.md). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
-  Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.
+  Tests: `app/src/ingame/parity.test.ts` runs FavCore/Model/Crafting/Window in fengari against the app's model.
   **Full details: `docs/bavvbscan.md`** (read it before changing the addon).
 - **Favorites** (Josh, 2026-11-12; `app/src/favorites/`, classes `fav-*`): a ☆ at the left of every List row stars a
   recipe into the group "Unsorted" (made at the top if missing); a second click unstars it. The recipe card has a

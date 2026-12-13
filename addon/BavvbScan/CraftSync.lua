@@ -552,7 +552,7 @@ local function catchUp(partner, since)
   sendFull(partner, online[partner])
 end
 
--- CraftPanel.lua: a stock target set in game (n = 0 removes it; kept as 0 so the removal reaches the other account);
+-- Crafting.lua / BSF: a stock target set in game (n = 0 removes it; kept as 0 so the removal reaches the other account);
 -- cover = crafts' worth on a crafted good, auto = true on a material taking its target from the covers
 function BavvbScanTargetSet(id, n, k, cover, auto)
   local r = { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = time(), cover = cover, auto = auto or nil }
