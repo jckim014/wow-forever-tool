@@ -244,7 +244,18 @@ end
 
 -- Every lot of `id` on `faction`, oldest first: PaidCosts.lua's (the PC's ledger replay, matched to TSM's counts) plus
 -- this account's own purchases and crafts since (Core.ownLots). For Core.paidCost.
+-- Kept per item until a record, the sync, the PC's file or the mailbox's won mails change (2.26: /bsf asks for every
+-- reagent of a profession's recipes at once; each call read every record). Callers must not change the list.
+local lotsMemo, lotsKey = {}, nil
 function BavvbScanLots(id, faction)
+  local key = tostring(BavvbScanBookVersion) .. "|" .. tostring(BavvbScanSyncVersion) .. "|" .. tostring(BavvbScanPaidCosts)
+    .. "|" .. tostring(BavvbScanDB and BavvbScanDB.wonPending)
+  if key ~= lotsKey then lotsMemo, lotsKey = {}, key end
+  local mk = tostring(id) .. "|" .. tostring(faction)
+  if lotsMemo[mk] == nil then lotsMemo[mk] = BavvbScanLotsFresh(id, faction) end
+  return lotsMemo[mk]
+end
+function BavvbScanLotsFresh(id, faction)
   local file = BavvbScanPaidCosts
   local lots = {}
   -- items counted at today's price whatever was paid (PaidCosts.lua `market`; Josh, 2026-12-12: Death Lotus): no lots

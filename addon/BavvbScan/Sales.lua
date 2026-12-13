@@ -583,6 +583,7 @@ local function save(v, now)
     r.guid, r.full = who.guid, who.full
     s.records[#s.records + 1] = r
   end
+  BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1 -- new purchases: Book.lua's lots read them
   if BavvbScanPurchasesRecorded then pcall(BavvbScanPurchasesRecorded, records) end -- AH buys to the common pool (CraftSync.lua)
   Core.prune(s, now)
   -- Chat: once when the mailbox closed (the preview); again only if the final result differs from it.

@@ -1263,15 +1263,49 @@ local function historyLines(t, r)
   t[#t + 1] = { "7-day low" .. color(GREY, "  (1 hour in 10 was cheaper)"), money(h.low) }
 end
 
+-- One craft at the cheaper of your stock or buying (Josh, 2026-12-12: "the profit should compare the cheaper of buying
+-- new or using my existing stock"): per reagent, the units you hold (both accounts) at what you paid where that is
+-- below today's price, cheapest first (Core.paidCost), the rest at today's price. Returns { cost, saved, per = { [line]
+-- = cost } } (per = the reagents that use stock), or nil when the recipe is unpriced. Only reagents with a paid lot below
+-- today's price ask for a count (TSM, about 1.3 ms an item).
+local function stockChoice(r)
+  if not (r.cheapest and BavvbScanLots and BavvbScanBookCore) then return nil end
+  local faction = UnitFactionGroup and UnitFactionGroup("player")
+  local saved, per = 0, {}
+  for _, l in ipairs(r.lines) do
+    if l.item and l.unit and l.total and (l.qty or 0) > 0 then
+      local lots = BavvbScanLots(l.item, faction)
+      local capped, cheaper = {}, false
+      for i, x in ipairs(lots) do
+        if x.unit and x.unit < l.unit then cheaper = true end
+        capped[i] = { units = x.units, unit = x.unit and math.min(x.unit, l.unit) or nil } -- a dearer unit: buy instead
+      end
+      if cheaper then
+        local c = BavvbScanBookCore.paidCost(capped, stockCount(l.item), l.qty, l.unit)
+        if c and c < l.total - 0.5 then saved = saved + (l.total - c); per[l] = c end
+      end
+    end
+  end
+  return { cost = r.cheapest - saved, saved = saved, per = per }
+end
+
 -- The hover on a recipe: each reagent (each and total), the cost, every exit (the one used marked), sold/day.
-local function recipeTip(r, used, book, knownNow)
+-- choice (stockChoice; the Crafts tab): reagents from stock marked, cost and profit at the cheaper of stock or buying.
+local function recipeTip(r, used, book, knownNow, choice)
+  if choice and choice.saved < 0.5 then choice = nil end
   local t = { r.name .. (r.made ~= 1 and color(GREY, "  (makes " .. qtyText(r.made) .. ")") or "") }
   local anyApi = false
   for _, l in ipairs(r.lines) do
     if l.source == "api" then anyApi = true end
     local src = SOURCE[l.source or ""] or ""
-    t[#t + 1] = { qtyText(l.qty) .. " " .. (l.name or "?") .. color(GREY, (src ~= "" and ("  " .. src) or "") .. (l.unit and ("  " .. money(l.unit) .. " each") or "")),
-      l.unit and priced(l.total, l.source) or color(RED, "unpriced") }
+    local fromStock = choice and choice.per[l]
+    if fromStock then
+      t[#t + 1] = { qtyText(l.qty) .. " " .. (l.name or "?") .. color(GREEN, "  stock") .. color(GREY, "  " .. money(math.floor(fromStock / l.qty + 0.5)) .. " each"),
+        money(math.floor(fromStock + 0.5)) }
+    else
+      t[#t + 1] = { qtyText(l.qty) .. " " .. (l.name or "?") .. color(GREY, (src ~= "" and ("  " .. src) or "") .. (l.unit and ("  " .. money(l.unit) .. " each") or "")),
+        l.unit and priced(l.total, l.source) or color(RED, "unpriced") }
+    end
     if l.craft and l.craft.used then
       for _, s in ipairs(l.craft.lines) do
         if s.source == "api" then anyApi = true end
@@ -1279,29 +1313,28 @@ local function recipeTip(r, used, book, knownNow)
       end
     end
   end
-  t[#t + 1] = { color(GOLD, "Cost"), money(r.cheapest) }
-  -- one craft with the units you hold (both accounts) at what you paid, the rest at today's price (Josh, 2026-12-12:
-  -- "show both"); only when it differs from today's cost
-  local paid
-  if r.cheapest and BavvbScanLots and BavvbScanBookCore then
-    local h = {}
-    for _, l in ipairs(r.lines) do if l.item then h[l.item] = stockCount(l.item) end end
-    paid = BavvbScanPaidCraftCost(r.id, h)
-    if paid then paid = math.floor(paid + 0.5) end
-    if paid and math.abs(paid - r.cheapest) < 1 then paid = nil end
+  if choice then
+    t[#t + 1] = { color(GOLD, "Cost") .. color(GREY, "  (stock where cheaper)"), money(math.floor(choice.cost + 0.5)) }
+    t[#t + 1] = { "Cost, today's prices", money(r.cheapest) }
+  else
+    t[#t + 1] = { color(GOLD, "Cost"), money(r.cheapest) }
   end
-  if paid then t[#t + 1] = { color(GOLD, "Cost, your stock first"), money(paid) } end
   historyLines(t, r)
   -- only the exit in use (Josh, 2026-12-06), labelled Profit to line up with Cost; the others are on the Exit cell
   if used then
     local at = exitShort(used.name)
     if used.name == "AH" and r.ahPrice then at = at .. ", sells " .. money(r.ahPrice) .. " each" end
-    t[#t + 1] = { color(GOLD, "Profit") .. color(GREY, "  (" .. at .. ")"), profitText(used.profit) }
-    if paid and used.profit then t[#t + 1] = { color(GOLD, "Profit, your stock first"), profitText(used.profit + r.cheapest - paid) } end
+    if choice and used.profit then
+      t[#t + 1] = { color(GOLD, "Profit") .. color(GREY, "  (" .. at .. ")"), profitText(used.profit + choice.saved) }
+      t[#t + 1] = { "Profit, today's prices", profitText(used.profit) }
+    else
+      t[#t + 1] = { color(GOLD, "Profit") .. color(GREY, "  (" .. at .. ")"), profitText(used.profit) }
+    end
   else
     t[#t + 1] = { color(GOLD, "Profit"), color(GREY, "no exit") }
   end
   if #r.unpriced > 0 then t[#t + 1] = color(GREY, table.concat(r.unpriced, ", ") .. " unpriced") end
+  if choice then t[#t + 1] = color(GREY, "Stock: units you hold (both accounts) at what you paid, used where cheaper than buying today, cheapest first.") end
   local ours, tsm = Core.sold(BavvbScanApi, book.faction, r.product)
   t[#t + 1] = color(GREY, "Sold / day: " .. perDay(ours) .. " here (our estimate, 7 days), " .. perDay(tsm) .. " TSM region")
   if anyApi then t[#t + 1] = color(GREY, apiTip(book)) end
@@ -1669,7 +1702,7 @@ local SORTS = {
   exit = function(x) return x.used and x.used.name end,
   cost = function(x) return x.r.cheapest end,
   ah = function(x) return x.r.ahPrice end,
-  profit = function(x) return x.used and x.used.profit end,
+  profit = function(x) return x.profit end,
   ours = function(x) return x.ours end,
   tsm = function(x) return x.tsm end,
 }
@@ -1748,10 +1781,14 @@ local function buildCrafts(fav, res)
       if nameOk and (star or not useKnown or isKnown) then
         local row = res.row(rid)
         local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
-        if star or not filter.profitable or (used and used.profit and used.profit > 0) then
+        -- profit at the cheaper of your stock or buying, reagent by reagent (2.26)
+        local choice = used and used.profit and stockChoice(row)
+        local profit = used and used.profit and (used.profit + (choice and choice.saved or 0))
+        if star or not filter.profitable or (profit and profit > 0) then
           local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
           local spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product))
-          items[#items + 1] = { r = row, used = used, names = names, ours = ours, tsm = tsm, star = star, known = isKnown, spike = spike }
+          items[#items + 1] = { r = row, used = used, names = names, ours = ours, tsm = tsm, star = star, known = isKnown, spike = spike,
+            choice = choice, profit = profit }
         end
       end
     end
@@ -1762,14 +1799,14 @@ local function buildCrafts(fav, res)
     cells = { headerCell("exit", "Exit"), headerCell("ah", "AH"), headerCell("profit", "Profit"), headerCell("ours", "/day"), headerCell("tsm", "TSM"), "" },
     onClick = sortBy("name"),
     cellClick = { sortBy("exit"), sortBy("ah"), sortBy("profit"), sortBy("ours"), sortBy("tsm") },
-    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, nil, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
+    cellTip = { nil, { "AH", "The product's auction house price per unit, before the cut: the price the AH profit is worked out from. Only as fresh as your last /bscan or the hourly data." }, { "Profit", "Per craft at the exit used, with each reagent at the cheaper of your stock (what you paid, both accounts) or buying it today. Hover a row to see which reagents come from stock." }, { "/day", "Units of the product sold per day on this faction: our estimate from the hourly snapshots over 7 days (counts some relisting, so cheap items look high)." }, { "TSM", "TSM's sold per day across all Forever realms (TSM users only)." } } }
   specs = {}
   local function add(x)
     local rid, r, used = x.r.id, x.r, x.used
     local q = countOf(rid)
     local exitTip = { "Exit: " .. (used and used.name or "none") }
     for _, e in ipairs(r.exits) do
-      if e.isBest and e ~= used then exitTip[#exitTip + 1] = "Best: " .. e.name .. ", profit " .. profitText(e.profit) end
+      if e.isBest and e ~= used then exitTip[#exitTip + 1] = "Best: " .. e.name .. ", profit " .. profitText(e.profit and (e.profit + (x.choice and x.choice.saved or 0))) end
     end
     if #x.names > 1 then exitTip[#exitTip + 1] = color(GREY, "Click to switch (" .. table.concat(x.names, ", ") .. "). The queue uses the same exit.") end
     local name = r.name .. ""
@@ -1780,11 +1817,11 @@ local function buildCrafts(fav, res)
       starClick = function() stars[rid] = not stars[rid] or nil; BavvbScanFavRefresh() end,
       cells = { color(GREY, used and exitShort(used.name) or "-"),
         r.ahPrice and (x.spike and color(AMBER, money(r.ahPrice) .. " !") or priced(r.ahPrice, r.ahSource)) or color(GREY, "-"),
-        profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
+        profitText(x.profit), perDay(x.ours), perDay(x.tsm), "" },
       cellClick = { #x.names > 1 and function() cycleExit(rid, x.names, used and used.name) end or nil },
       cellTip = { exitTip, ahTip(r, res.book, x.spike) },
       tip = function()
-        local t = recipeTip(r, used, res.book, x.known or not known)
+        local t = recipeTip(r, used, res.book, x.known or not known, x.choice)
         if r.product then t[#t + 1] = color(GREY, stockTipLine(r.product)) end
         return t
       end,
