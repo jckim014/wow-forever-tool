@@ -398,6 +398,7 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
 
 // ---------- the crafting window (CraftPanel.lua + MailStock.lua) with stand-ins for WoW's frame API ----------
 const PANEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/CraftPanel.lua'), 'utf8')
+const MODEL = readFileSync(resolve(ROOT, 'addon/BavvbScan/Model.lua'), 'utf8') // loads before CraftPanel.lua (the .toc)
 const MAIL = readFileSync(resolve(ROOT, 'addon/BavvbScan/MailStock.lua'), 'utf8')
 const VENDOR = readFileSync(resolve(ROOT, 'addon/BavvbScan/VendorBuy.lua'), 'utf8')
 const PRICESRC = readFileSync(resolve(ROOT, 'addon/BavvbScan/PriceSource.lua'), 'utf8')
@@ -486,7 +487,7 @@ describe('CraftPanel.lua runs', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const result = compute(game, config, edits, null)
   const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
-  const load = [WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL]
+  const load = [WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL]
 
   it('Crafts: known recipes of the window\'s profession, stars on top, sort, filters, hover, click opens the recipe', () => {
     const out = runLua(load, `
@@ -1227,7 +1228,7 @@ describe('VendorBuy.lua: Buy for queue at a merchant', () => {
     const edits: Edits = { ...emptyEdits(), deTable: [band] }
     const result = compute(game, config, edits, null)
     const favLua = exportLua(buildExport(game, result, edits, [band]), 1795480000)
-    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL], `
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL], `
       BavvbScanDB = BavvbScanDB or {}
       local empty = BavvbScanVendorNeeds()
       BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
@@ -1450,7 +1451,7 @@ describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
     const scanText = readFileSync(realFiles.scan).toString('latin1')
     const api = readFileSync(realFiles.api, 'utf8')
     const profs = [...new Set(realGame.recipes.map((r) => r.profession))]
-    const out = runLua([WOW_STUBS, CORE, favLua, scanText, api, MAIL, PANEL], `
+    const out = runLua([WOW_STUBS, CORE, favLua, scanText, api, MAIL, MODEL, PANEL], `
       local res = {}
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       for _, prof in ipairs({ ${profs.map((p) => `"${p}"`).join(', ')} }) do
@@ -1635,7 +1636,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.slice(3)).toEqual([70, 100, 450, 'nil', 65]) // nothing held = today's cost; a craft with no cost counts at today's (80 + 50) / 2
   })
   it("mergeCrafts: own crafts plus the shared file, own copy wins but the PC's paid cost replaces its own, oldest first; BSCost uses the other account's crafts", () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
       local M = BavvbScanBookCore.mergeCrafts
       local own = {
         { kind = "craft", guid = "A1", id = "b-A-100-1", t = 100, product = 7, faction = "Alliance", made = 2, cost = 100 }, -- before 2.11: cost = market
@@ -1702,7 +1703,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out).toEqual(['12:1:9', '15:2:15', '20:2:25', '21:1:nil'])
   })
   it("a craft records its paid cost and today's cost as /bsf shows it, and BavvbScanPrice(id, 'cost') averages over TSM's stock", () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
       local E = BAVVB_EVENT
       BAVVB_HELD = 0
       TSM_API = { GetPlayerTotals = function(s) return BAVVB_HELD, 0, 0, 0 end }
@@ -1729,7 +1730,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.heard).toBe('cost')
   })
   it("paid cost in a batch: each craft takes the next oldest lots, even when TSM hasn't counted the last craft yet", () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
       local E = BAVVB_EVENT
       local r = BavvbScanFavorites.recipes[13]
       local lots, held, perUnit1, perUnit2 = {}, {}, 0, 0
@@ -1751,7 +1752,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.second).toBe(out.want2)
   })
   it('Crafts profit at the cheaper of stock or buying (2.26): per unit, the hover marks stock; Shopping: the whole queue with your stock at what you paid (2.23)', () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
       local function copper(t) -- "1g 02s 03c" -> 10203, "-5s" -> -500
         t = BAVVB_PLAIN(t or ""); local n = 0
         for v, u in t:gmatch("(%d+)([gsc])") do n = n + tonumber(v) * ({ g = 10000, s = 100, c = 1 })[u] end
@@ -1828,7 +1829,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     ])
   })
   it('Shopping from your stock (2.27): Get and Buy: stock anywhere is used unless it was paid more than today; Get = what the bags lack; Session counts what stock saves', () => {
-    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK], `
       -- Herb: 1 in the bags, 1 more on this character (bank), 3 on another character, 1 on the other account
       BAVVB_BAGS[8] = 1
       TSM_API = { GetPlayerTotals = function(s) if s == "i:8" then return 2, 3, 0, 0 end return 0, 0, 0, 0 end }
@@ -1870,7 +1871,7 @@ describe('CraftPanel.lua: a long name with its stock count', () => {
   it('keeps the count whole and shortens the name with "..." only when it does not fit', () => {
     const edits: Edits = { ...emptyEdits(), deTable: [band] }
     const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
-    const out = runLua([WOW_STUBS, CORE, favLua, PANEL], `
+    const out = runLua([WOW_STUBS, CORE, favLua, MODEL, PANEL], `
       local F = BavvbScanFitName
       local function w(t) return #(t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end -- 1 pixel a character
       return { F("Flask of Natural Precision", " (31)", w, 40), F("Flask of Natural Precision", " (31)", w, 20),
@@ -1948,7 +1949,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.norm).toBe(true)
   })
   it('says hello at login, stops after "no player named", catches up and sends new crafts once the partner says hello, counts received crafts in BSCost', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       BAVVB_HELD = 0
       TSM_API = { GetPlayerTotals = function(s) return BAVVB_HELD, 0, 0, 0 end }
@@ -2012,7 +2013,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.afterBye).toEqual([])
   })
   it('purchases: encoded and decoded; the newer records include AH buys and vendor purchases; one received counts in the paid lots', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local C = BavvbScanSyncCore
       local p = { g = "Player-1-B", i = "John-500-9", t = 500, id = 13463, n = 20, price = 9000, f = "Alliance", k = "b" }
       local back = C.decodePurchase(C.encodePurchase(p))
@@ -2040,7 +2041,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b'])
   })
   it('won mails still in the mailbox (2.24): priced at what was paid, oldest first; in the paid lots; to and from the partner', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC, "GetMoney = GetMoney or function() return 0 end; DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME or { AddMessage = function() end }", SALES], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC, "GetMoney = GetMoney or function() return 0 end; DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME or { AddMessage = function() end }", SALES], `
       local S, C = BavvbScanSalesCore, BavvbScanSyncCore
       local o = {}
       -- units still attached, at the mail's price per unit, soonest expiry first; emptied mails and unknown items left out
@@ -2097,7 +2098,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.sentAfter.some((m: string) => /MF~\d+~Alliance~$/.test(m))).toBe(true) // the partner's copy is cleared
   })
   it('stock targets (2.19): starting list on first use; an edit goes to the partner at once; edited ones at hello; the newer wins; removals travel', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local C = BavvbScanSyncCore
       local o = {}
@@ -2159,7 +2160,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.again).toEqual(['T~1529~0~m', 'T~15416~700~m', 'T~777777~3~m'])
   })
   it('stock: a full list on hello, changes a few seconds after the bags change, only a bye at logout; the pool adds the other account (kept while it is offline)', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local item = BavvbScanFavorites.recipes[13].reagents[1][1]
       local product = BavvbScanFavorites.recipes[13].product
@@ -2213,7 +2214,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.logout).toEqual(['John-Johnson B']) // no counts at logout: TSM has let go of the mailbox by then
   })
   it('a craft while the full count runs still reaches the partner (checked again when the count ends)', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local item = BavvbScanFavorites.recipes[13].reagents[1][1]
       BAVVB_OWN = { [item] = 7 }
@@ -2238,7 +2239,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.last).toBe(8)
   })
   it('when TSM does not answer, nothing is sent (no bags-only guess that would empty the mail items)', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local item = BavvbScanFavorites.recipes[13].reagents[1][1]
       BAVVB_SLOTS = { { item, 2 } }
@@ -2254,7 +2255,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.after).toEqual([])
   })
   it('says bye when Logout is pressed (still connected), hello again if the logout is cancelled, no second bye at the end', () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       TSM_API = { GetPlayerTotals = function() return 0, 0, 0, 0 end }
       E("PLAYER_LOGIN")
@@ -2275,7 +2276,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.atEnd).toEqual([])
   })
   it("the character's own mail counts from the last look at its mailbox until the mailbox is opened (TSM counts it only then)", () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       BavvbScanDB = { mailStock = { ["Player-1-ABC"] = { at = 1, items = { [8] = 22 } } } }
       BAVVB_TSM_MAIL = 0 -- TSM: 3 in bags, its mail scanner still empty
@@ -2288,7 +2289,7 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.after).toBe(25) // TSM counts the mail itself now; the saved look isn't added twice
   })
   it("BSPaid: the average paid over the units held (the cheapest were used first: the dearer are held), no-record units at today's reagent price, none when nothing is held", () => {
-    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, PANEL, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
       local id = BavvbScanFavorites.recipes[13].reagents[1][1]
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [id] = "2:,3:100" } } }
