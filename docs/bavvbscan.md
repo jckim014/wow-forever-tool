@@ -308,7 +308,8 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   resizing the window sizes the columns.
   Columns can be reordered by dragging a header (a gold line shows where it lands; the star stays first; saved in
   BavvbScanDB.bsfColOrder[table]; a click still sorts). Stock has the Queue's footer: Back to Crafts, Make Auctionator
-  list (queue + Stock shortfall), the message, Queue shortfall, Add material. The spike "!" shows only on the AH exit
+  list (queue + Stock shortfall), the message, Queue shortfall, Add material. The spike marker (the game's amber warning
+  triangle, UI-Dialog-Icon-AlertNew, after the price; also in the detail panel's Sells for) shows only on the AH exit
   (on Josh's data 12-13: Alchemy 13 spiking recipes, Leatherworking 6 of 34 on the AH exit, Tailoring 8 of 28).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,

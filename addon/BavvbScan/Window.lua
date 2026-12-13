@@ -865,6 +865,9 @@ local CRAFT_COLS = {
   { key = "ours", label = "Sold/day", w = 72, align = "CENTER", tip = { "Sold/day", "Units of the product sold per day on this faction (our estimate from the hourly data, 7 days)." } },
 }
 
+-- the spike marker: the game's amber warning triangle after the price (Josh, 2026-12-13: the "!" was easy to miss)
+local SPIKE_ICON = " |TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16:16:0:0|t"
+
 -- cost now vs its 7-day average, worked out for rows on screen only (FavCore.costHistory is slow for whole lists)
 local function weekTag(x)
   local fav = BavvbScanFavorites
@@ -882,7 +885,7 @@ local function craftCell(x, key)
   elseif key == "exit" then return paint(x.used and (x.used.name == "Disenchant" and "DE" or x.used.name) or "—", C.muted)
   elseif key == "cost" then return money(x.cost)
   elseif key == "week" then return weekTag(x)
-  elseif key == "revenue" then return money(x.revenue) .. ((x.spike and x.used and x.used.name == "AH") and paint(" !", C.amber) or "")
+  elseif key == "revenue" then return money(x.revenue) .. ((x.spike and x.used and x.used.name == "AH") and SPIKE_ICON or "")
   elseif key == "profit" then return profit(x.profit)
   elseif key == "ret" then return x.ret and paint(pct(x.ret), x.ret >= 0 and C.pos or C.neg) or paint("—", C.faint)
   elseif key == "ours" then return paint(perDay(x.ours), C.muted) end
@@ -928,7 +931,7 @@ local function craftTip(x)
   if x.spike and x.used and x.used.name == "AH" then
     -- the AH price looks like a spike (someone bought out the cheap listings): what it'd be at the 7-day price
     t[#t + 1] = { gap = true }
-    t[#t + 1] = { paint("Likely a spike", C.amber), paint(string.format("%.1fx", x.spike.ratio) .. " the 7-day price", C.amber) }
+    t[#t + 1] = { paint("Likely a spike", C.amber) .. SPIKE_ICON, paint(string.format("%.1fx", x.spike.ratio) .. " the 7-day price", C.amber) }
     t[#t + 1] = { "7-day price", money(x.spike.week), dim = true }
     if x.spike.profit then t[#t + 1] = { "Profit at the 7-day price", profit(x.spike.profit), dim = true } end
   end
@@ -1132,7 +1135,7 @@ local function makeDetail(parent)
     self.stats[1].k:SetText(stocked and "Your cost (inventory)" or "Your cost (market)")
     self.stats[1].v:SetText(money(x.cost))
     self.stats[2].k:SetText("Sells for" .. (x.used and ("  (" .. (x.used.name == "Disenchant" and "DE" or x.used.name) .. ")") or ""))
-    self.stats[2].v:SetText(money(x.revenue))
+    self.stats[2].v:SetText(money(x.revenue) .. ((x.spike and x.used and x.used.name == "AH") and SPIKE_ICON or ""))
     self.stats[3].k:SetText(stocked and "Profit (inventory)" or "Profit (market)")
     self.stats[3].v:SetText(profit(x.profit))
     setEdges(self.stats[3], x.profit and (x.profit >= 0 and { 0.22, 0.42, 0.27 } or { 0.45, 0.22, 0.22 }) or C.line)
