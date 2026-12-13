@@ -17,7 +17,7 @@
 -- place: UnitFullName gives "John", "Johnson"). Replies go to the name the game reports for the sender.
 -- Messages: H~since (hello), W~since (reply), B (bye), C~guid~id~t~product~made~paid~market~faction (a craft),
 -- P~guid~id~t~item~count~price~faction~kind (a purchase: b = AH, v = vendor), SF~t~id:n,... (full stock, first part),
--- S~t~id:n,... (more stock, or changes; n = 0 = none).
+-- S~t~id:n,... (more stock, or changes; n = 0 = none), T~id~n~k~t (a stock target, 2.19: n = 0 = removed; k = m / c).
 -- /bsf sync prints the state.
 
 local PREFIX = "BavvbSync"
@@ -168,6 +168,20 @@ function Core.diff(old, new)
   return out
 end
 
+-- one stock target <-> one message: { id, n (units, 0 = removed), k = "m" material / "c" crafted, t = when set }
+function Core.encodeTarget(r)
+  return table.concat({ "T", f(r.id), f(r.n), f(r.k), f(r.t) }, "~")
+end
+
+function Core.decodeTarget(msg)
+  local parts = split(msg)
+  if parts[1] ~= "T" or #parts < 5 then return nil end
+  local n = tonumber
+  local r = { id = n(parts[2]), n = n(parts[3]), k = parts[4], t = n(parts[5]) }
+  if not r.id or not r.n or r.n < 0 or not r.t or (r.k ~= "m" and r.k ~= "c") then return nil end
+  return r
+end
+
 function Core.prune(state, now)
   local cut = now - KEEP_DAYS * 86400
   for k, r in pairs(state.crafts or {}) do if (r.t or 0) < cut then state.crafts[k] = nil end end
@@ -210,6 +224,15 @@ local function lists()
 end
 function BavvbScanSyncCrafts() return lists().crafts end
 function BavvbScanSyncRecords() local c = lists() return c.book, c.sales end
+
+-- Stock targets (FavCore's stockLines; this account's copy, the starting list on first use). Set one with
+-- BavvbScanTargetSet: the change goes to the other account at once, or at the next hello.
+BavvbScanTargetsVersion = 0
+function BavvbScanStockTargets()
+  BavvbScanDB = BavvbScanDB or {}
+  if type(BavvbScanDB.stockTargets) ~= "table" then BavvbScanDB.stockTargets = BavvbScanFavCore.stockSeed() end
+  return BavvbScanDB.stockTargets
+end
 
 -- the other account's units of an item (last known while it is offline)
 function BavvbScanPartnerStock(id)
@@ -284,8 +307,12 @@ end
 
 local told = nil -- the stock the partners were last told (this account's: id -> units, none = 0)
 local itemSet, itemSetOf = nil, nil -- the recipe file's items (~2,400), worked out once per recipe file
+local itemSetTargets = nil
 local function items()
-  if itemSetOf ~= BavvbScanFavorites then itemSet, itemSetOf = Core.recipeItems(BavvbScanFavorites), BavvbScanFavorites end
+  if itemSetOf ~= BavvbScanFavorites or itemSetTargets ~= BavvbScanTargetsVersion then
+    itemSet, itemSetOf, itemSetTargets = Core.recipeItems(BavvbScanFavorites), BavvbScanFavorites, BavvbScanTargetsVersion
+    for id in pairs(BavvbScanStockTargets()) do itemSet[id] = true end -- a stock item outside the recipe file is pooled too
+  end
   return itemSet
 end
 
@@ -451,7 +478,22 @@ local function catchUp(partner, since)
   local book = BavvbScanDB and BavvbScanDB.book and BavvbScanDB.book.records
   local sales = BavvbScanDB and BavvbScanDB.sales and BavvbScanDB.sales.records
   for _, msg in ipairs(Core.newer(book, sales, since)) do enqueue(partner, online[partner], msg) end
+  -- every stock target edited in game (the starting list is the same on both): the newer one wins on the other side
+  for id, e in pairs(BavvbScanStockTargets()) do
+    if (e.t or 0) > 1 then enqueue(partner, online[partner], Core.encodeTarget({ id = id, n = e.n, k = e.k, t = e.t })) end
+  end
   sendFull(partner, online[partner])
+end
+
+-- CraftPanel.lua: a stock target set in game (n = 0 removes it; kept as 0 so the removal reaches the other account)
+function BavvbScanTargetSet(id, n, k)
+  local r = { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = time() }
+  local targets = BavvbScanStockTargets()
+  local cur = targets[id]
+  if cur and (cur.t or 0) >= r.t then r.t = cur.t + 1 end -- two edits in one second: the later still wins
+  if not BavvbScanFavCore.mergeTarget(targets, r) then return end
+  BavvbScanTargetsVersion = BavvbScanTargetsVersion + 1
+  toOnline(Core.encodeTarget(r))
 end
 
 -- Book.lua: a craft's units made have settled
@@ -487,6 +529,12 @@ local function onMessage(msg, sender)
     if r.t > (s.newest[p] or 0) then s.newest[p] = r.t end
     received = received + 1
     changed()
+  elseif kind == "T" then
+    local r = Core.decodeTarget(msg)
+    if r and BavvbScanFavCore.mergeTarget(BavvbScanStockTargets(), r) then
+      BavvbScanTargetsVersion = BavvbScanTargetsVersion + 1
+      if BavvbScanFavRefresh then BavvbScanFavRefresh() end
+    end
   elseif kind == "SF" or kind == "S" then
     -- stock doesn't mark the sender online: its final counts follow its bye at logout
     local t, body = string.match(rest, "^(%d*)~?(.*)$")

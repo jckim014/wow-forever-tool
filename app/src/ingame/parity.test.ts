@@ -804,6 +804,99 @@ describe('CraftPanel.lua runs', () => {
     expect(out.cleared).toBe(true)
   })
 
+  it('Stock (2.19): targets vs the pool, the queue\'s use left out; Make list adds short materials at the 7-day price; Queue them; right-click a Crafts row; Add material', () => {
+    const out = runLua(load, `
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
+      local asked
+      StaticPopupDialogs = {}
+      StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, data = data } end
+      local printed = {}
+      print = function(s) printed[#printed + 1] = s end
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end -- Make list's 5 s "again" reset must not fire at once
+      BavvbScanApi.Alliance.week = { [3] = 95 } -- Cloth's 7-day price; Herb has none
+      local robe = BavvbScanFavorites.recipes[12].product
+      BavvbScanDB = BavvbScanDB or {}
+      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 4, k = "m", t = 5 }, [robe] = { n = 3, k = "c", t = 5 },
+        [1] = { n = 0, k = "m", t = 6 } } -- a removed one: not shown
+      BAVVB_BAGS = { [3] = 20, [robe] = 1 }
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local o = {}
+      -- empty queue: Stock still shows; Make list works without a queue
+      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+      o.empty = BAVVB_TEXT()
+      BavvbScanFavPanel.bar.b1.onClick()
+      o.emptyTerms = made[1]
+      -- the queue needs 1 Robe: its Cloth doesn't count as stock; the Robe it makes counts toward the target
+      BavvbScanShop().recipes = { { id = 12, count = 1 } }
+      BavvbScanFavRefresh()
+      local top = BAVVB_TEXT()
+      BavvbScanCraftScroll(100) -- Stock sits below the queue's lines
+      o.queued = BAVVB_TEXT()
+      o.queueCloth = (function() for _, l in ipairs(top) do if l:find("^Cloth") then return l end end end)()
+      made = {}
+      BavvbScanFavPanel.bar.b1.onClick()
+      if #made == 0 then BavvbScanFavPanel.bar.b1.onClick() end
+      o.terms = made[1]
+      -- Queue them: Robe 3 - 1 held - 1 queued = 1 more craft
+      BAVVB_ROW("Crafted stock").spec.btn.onClick()
+      o.recipes = BavvbScanShop().recipes
+      -- click a target: the dialog sets it; 0 removes the line (the Stock line, not the queue's Herb line)
+      local function stockRow(key) for _, f in ipairs(BAVVB_FRAMES) do if f.shown and f.spec and f.spec.key == key then return f end end end
+      stockRow("st:8").spec.cellClick[3]()
+      o.which, o.text = asked.which, asked.text
+      asked.data.set("12")
+      o.herb = BavvbScanDB.stockTargets[8].n
+      stockRow("st:8").spec.cellClick[3](); asked.data.set("0")
+      o.herbGone = stockRow("st:8") == nil
+      -- right-click a recipe in Crafts: its product joins Crafted stock at 5
+      BavvbScanDB.craftTab = "crafts"; BavvbScanFavRefresh()
+      local bag = BavvbScanFavorites.recipes[10].product
+      o.tipBefore = BAVVB_ROW("Bag").spec.tip()
+      BAVVB_ROW("Bag").spec.rightClick()
+      o.bag = BavvbScanDB.stockTargets[bag]
+      -- Add material: a shift-clicked link or a typed name, then the target
+      asked = nil
+      BavvbScanStockPick("|cffffffff|Hitem:8::::::::|h[Herb]|h|r")
+      o.pickLink = asked and asked.text
+      asked.data.set("7")
+      o.herbBack = BavvbScanDB.stockTargets[8].n .. BavvbScanDB.stockTargets[8].k
+      asked = nil
+      BavvbScanStockPick("no such thing")
+      o.pickNone = asked == nil
+      return o`)
+    const line = (rows: string[], name: string) => rows.find((l) => l.startsWith(name))
+    // empty queue: Cloth 50 target, 20 held, 30 short, max 95c; Herb 4, none held, no 7-day price; Robe 3, held 1
+    expect(line(out.empty, 'The queue is empty')).toBeTruthy()
+    const empty = out.empty.slice(out.empty.findIndex((l: string) => l.startsWith('Stock')))
+    expect(line(empty, 'Cloth')!.split(' | ')).toEqual(['Cloth', '50', '20', '30', '95c'])
+    expect(line(empty, 'Herb')!.split(' | ')).toEqual(['Herb', '4', '0', '4', 'none'])
+    expect(empty.some((l: string) => /^Robe \| 3 \| 1 \| 2$/.test(l))).toBe(true)
+    expect(out.emptyTerms.map((t: string) => t.split(';')).map((t: string[]) => [t[0], t[9], t[13]])).toEqual([['"Cloth"', '0.0095', '30']])
+    // with the Robe queued: the queue's Cloth use is not stock, so Stock's Cloth shortfall grows; Robe 1 held + 1 queued
+    const queued = out.queued.slice(out.queued.findIndex((l: string) => l.startsWith('Stock')))
+    if (process.env.BAVVB_PRINT) console.log([...out.empty, '---', ...out.queued].join('\n'))
+    const clothNeed = Number(out.queueCloth.split(' | ')[1])
+    expect(line(queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
+    expect(queued.some((l: string) => /^Robe \| 3 \| 1 \| 1$/.test(l))).toBe(true)
+    // the list: the queue's Cloth line (its own max price) and Stock's, capped at 95c
+    const stockTerm = out.terms.map((t: string) => t.split(';')).filter((t: string[]) => t[0] === '"Cloth"' && t[9] === '0.0095')
+    expect(stockTerm.map((t: string[]) => t[13])).toEqual([String(30 + clothNeed)])
+    expect(out.recipes).toEqual([{ id: 12, count: 2 }])
+    expect(out.which).toBe('BAVVBSCAN_TARGET')
+    expect(out.text).toMatch(/Stock target for Herb/)
+    expect(out.herb).toBe(12)
+    expect(out.herbGone).toBe(true)
+    expect(out.tipBefore[out.tipBefore.length - 1]).toMatch(/Right-click: add to Stock/)
+    expect(out.bag).toMatchObject({ n: 5, k: 'c' })
+    expect(out.pickLink).toMatch(/Stock target for Herb/)
+    expect(out.herbBack).toBe('7m')
+    expect(out.pickNone).toBe(true)
+  })
+
   it('Craft next: one press = one order of the first craftable queued recipe; waits for it; moves on', () => {
     const out = runLua(load, `
       local timers = {}
@@ -1297,12 +1390,20 @@ describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
         end
         BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
         local shop = BAVVB_TEXT()
+        BavvbScanCraftScroll(1000) -- the Stock section at the bottom
+        local stock = BAVVB_TEXT()
+        BavvbScanCraftScroll(-1000)
         BavvbScanDB.craftTab = "crafts"
         BAVVB_EVENT("TRADE_SKILL_CLOSE")
-        res[#res + 1] = { prof = prof, secs = secs, resort = resort, title = first[1], top = { first[3], first[4], first[5] }, shopLines = #shop }
+        res[#res + 1] = { prof = prof, secs = secs, resort = resort, title = first[1], top = { first[3], first[4], first[5] }, shopLines = #shop, stock = stock }
       end
       return res`)
     for (const r of out) expect(r.shopLines, r.prof).toBeGreaterThan(3)
+    // Stock (2.19): the starting list shows with real names (none left as "item <id>")
+    const lw = out.find((r: { prof: string }) => r.prof === 'Leatherworking')
+    expect(lw.stock.some((l: string) => l.startsWith('Crafted stock'))).toBe(true)
+    expect(lw.stock.filter((l: string) => /^item \d+/.test(l))).toEqual([])
+    if (process.env.BAVVB_PRINT) console.log(lw.stock.join('\n'))
     const alchemy = out.find((r: { prof: string }) => r.prof === 'Alchemy')
     for (const l of alchemy.top) expect(l).not.toMatch(/^Transmute/) // transmutes left out of the list
     if (process.env.BAVVB_PRINT) console.log(JSON.stringify(out, null, 1))
@@ -1740,6 +1841,59 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.newer).toEqual(['P~OWN~s1~30~3~2~80~Alliance~b', 'P~OWN~v1~40~2~5~50~Alliance~v'])
     expect(out.lot).toBe('20:450')
     expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b'])
+  })
+  it('stock targets (2.19): starting list on first use; an edit goes to the partner at once; edited ones at hello; the newer wins; removals travel', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local C = BavvbScanSyncCore
+      local o = {}
+      o.round = C.encodeTarget(C.decodeTarget("T~15416~538~m~1796000000"))
+      o.junk = tostring(C.decodeTarget("T~15416~538~x~5")) .. tostring(C.decodeTarget("T~~1~m~5")) .. tostring(C.decodeTarget("T~1~-2~m~5"))
+      BavvbScanDB = {}
+      local t = BavvbScanStockTargets()
+      local n = 0
+      for _ in pairs(t) do n = n + 1 end
+      o.seeded, o.seedHelm = n, t[252485].n .. t[252485].k .. t[252485].t
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      -- John says hello: nothing edited yet, so no targets go (the starting list is the same on both)
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local hello = BAVVB_TAKE()
+      o.helloTargets = 0
+      for _, m in ipairs(hello) do if m:find(" T~") then o.helloTargets = o.helloTargets + 1 end end
+      -- an edit here goes to him at once
+      BavvbScanTargetSet(15416, 600, "m")
+      o.sent = BAVVB_TAKE()
+      -- his newer edit wins; an older one is ignored; his removal travels
+      E("CHAT_MSG_ADDON", "BavvbSync", "T~15416~700~m~" .. (time() + 10), "WHISPER", "John-Johnson")
+      o.newer = BavvbScanStockTargets()[15416].n
+      E("CHAT_MSG_ADDON", "BavvbSync", "T~15416~1~m~5", "WHISPER", "John-Johnson")
+      o.older = BavvbScanStockTargets()[15416].n
+      E("CHAT_MSG_ADDON", "BavvbSync", "T~1529~0~m~" .. (time() + 20), "WHISPER", "John-Johnson")
+      o.removed = BavvbScanStockTargets()[1529].n
+      -- a stock item outside the recipe file is pooled too: his count of it adds to hers
+      E("CHAT_MSG_ADDON", "BavvbSync", "T~777777~3~m~" .. (time() + 30), "WHISPER", "John-Johnson")
+      E("CHAT_MSG_ADDON", "BavvbSync", "S~1~777777:9", "WHISPER", "John-Johnson")
+      o.pooled = BavvbScanHeld(777777)
+      -- the next hello carries every edited target
+      BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local again = BAVVB_TAKE()
+      o.again = {}
+      for _, m in ipairs(again) do if m:find(" T~") then o.again[#o.again + 1] = m:match(" (T~%d+~%d+~%a)") end end
+      table.sort(o.again)
+      return o`)
+    expect(out.round).toBe('T~15416~538~m~1796000000')
+    expect(out.junk).toBe('nilnilnil')
+    expect(out.seeded).toBe(17)
+    expect(out.seedHelm).toBe('5c1')
+    expect(out.helloTargets).toBe(0)
+    expect(out.sent).toHaveLength(1)
+    expect(out.sent[0]).toMatch(/^John-Johnson T~15416~600~m~\d+$/)
+    expect(out.newer).toBe(700)
+    expect(out.older).toBe(700)
+    expect(out.removed).toBe(0)
+    expect(out.pooled).toBe(9)
+    expect(out.again).toEqual(['T~1529~0~m', 'T~15416~700~m', 'T~777777~3~m'])
   })
   it('stock: a full list on hello, changes a few seconds after the bags change, only a bye at logout; the pool adds the other account (kept while it is offline)', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK, SYNC], `

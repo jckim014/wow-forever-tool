@@ -777,3 +777,51 @@ function C.session(check, entries)
   end
   return { expected = expected, floor = floor, unpriced = unpriced }
 end
+
+-- ---------- stock targets (2.19, Josh 2026-12-12) ----------
+-- Josh keeps a small stock of the materials that get gouged (2 days of his epic sales) and 5 of each crafted epic, in
+-- the common pool of both accounts. A target = { n = units (0 = removed), k = "m" material (bought) / "c" crafted
+-- (made), t = when it was set }. Both accounts keep their own copy; CraftSync.lua sends each change, and the newer
+-- one wins (C.mergeTarget). The starting list has t = 1, so any edit in game wins over it on both accounts.
+C.STOCK_SEED = {
+  m = { [15416] = 538, [249429] = 535, [248825] = 1069, [15420] = 1440, [15419] = 303, [12803] = 215, [12804] = 115,
+        [12809] = 58, [18512] = 48, [1529] = 48 }, -- Black Dragonscale, Pristine Scale, Fel Leather, Ironfeather,
+        -- Warbear Leather, Living Essence, Powerful Mojo, Guardian Stone, Larval Acid, Jade
+  c = { [252485] = 5, [252605] = 5, [252486] = 5, [18510] = 5, [252483] = 5, [252484] = 5, [252561] = 5 }, -- Warbear
+        -- Helm, Black Dragonscale Helm, Ironfeather Leggings, Hide of the Wild, Dawn Armor, Timbermaw Tunic, Living Crown
+}
+function C.stockSeed()
+  local out = {}
+  for k, list in pairs(C.STOCK_SEED) do
+    for id, n in pairs(list) do out[id] = { n = n, k = k, t = 1 } end
+  end
+  return out
+end
+
+-- Applies a target { id, n, k, t } when it is newer than the one held (a tie keeps the one held). True when applied.
+function C.mergeTarget(targets, r)
+  if not (r and r.id and r.n and r.t and (r.k == "m" or r.k == "c")) then return false end
+  local cur = targets[r.id]
+  if cur and (cur.t or 0) >= r.t then return false end
+  targets[r.id] = { n = r.n, k = r.k, t = r.t }
+  return true
+end
+
+-- The Stock lines, materials and crafted goods apart, each sorted by name: { id, name, target, held, free, short }.
+-- held(id) = units in the common pool; reserve(id) = units of a material the queue will use up (they don't count as
+-- stock); coming(id) = units of a crafted good already queued (they count). short = target - free, at least 0.
+function C.stockLines(targets, held, name, reserve, coming)
+  local out = { m = {}, c = {} }
+  for id, e in pairs(targets) do
+    if (e.n or 0) > 0 and out[e.k] then
+      local h = held(id) or 0
+      local free = h
+      if e.k == "m" and reserve then free = free - (reserve(id) or 0) end
+      if e.k == "c" and coming then free = free + (coming(id) or 0) end
+      local short = e.n - free
+      out[e.k][#out[e.k] + 1] = { id = id, name = name(id) or ("item " .. id), target = e.n, held = h, free = free, short = short > 0 and short or 0 }
+    end
+  end
+  for _, l in pairs(out) do table.sort(l, function(a, b) return a.name < b.name end) end
+  return out
+end

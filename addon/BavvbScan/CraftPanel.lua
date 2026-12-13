@@ -728,8 +728,10 @@ local function makeRow(i, parent)
     b.cells[c] = fs("RIGHT")
     local cb = CreateFrame("Button", nil, b)
     cb:SetAllPoints(b.cells[c])
-    cb:SetScript("OnClick", function(self)
+    if cb.RegisterForClicks then cb:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    cb:SetScript("OnClick", function(self, mouse)
       local s = self:GetParent().spec
+      if mouse == "RightButton" then if s and s.rightClick then s.rightClick() end return end
       if s and s.cellClick and s.cellClick[c] then s.cellClick[c]()
       elseif s and s.onClick then s.onClick() end -- a cell with only a hover tip clicks like the rest of the row
     end)
@@ -757,7 +759,12 @@ local function makeRow(i, parent)
     elseif s then setTip(self, s.tip) end
   end)
   b:SetScript("OnLeave", function(self) self.hl:Hide(); hideTips() end)
-  b:SetScript("OnClick", function(self) if self.spec and self.spec.onClick then self.spec.onClick() end end)
+  if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+  b:SetScript("OnClick", function(self, mouse)
+    local s = self.spec
+    if mouse == "RightButton" then if s and s.rightClick then s.rightClick() end return end -- Crafts: add to stock
+    if s and s.onClick then s.onClick() end
+  end)
   b:EnableMouseWheel(true)
   b:SetScript("OnMouseWheel", function(_, d) BavvbScanCraftScroll(-d * 3) end)
   if i then rows[i] = b end
@@ -1304,6 +1311,243 @@ function BavvbScanShopCheck()
   end
 end
 
+-- ---------- stock targets (2.19, Josh 2026-12-12) ----------
+-- Shopping's Stock section: a few days of the materials that get gouged and a few of each crafted good, counted in the
+-- common pool (both accounts). Targets are kept by CraftSync.lua (BavvbScanStockTargets / BavvbScanTargetSet), which
+-- sends every change to the other account. Materials short of their target go on the Auctionator list at their 7-day
+-- price at most (so a gouged material isn't bought); crafted goods short of theirs can be queued with one button.
+local STOCK_CRAFTED = 5 -- a crafted good added from Crafts starts here (Josh's 5 of each)
+
+-- the targets (CraftSync.lua's copy; without it, this account's own)
+local function stockTargets()
+  if BavvbScanStockTargets then return BavvbScanStockTargets() end
+  if type(BavvbScanDB.stockTargets) ~= "table" then BavvbScanDB.stockTargets = Core.stockSeed() end
+  return BavvbScanDB.stockTargets
+end
+-- sets one (CraftSync.lua sends it to the other account; without it, this account's own copy only)
+local function setTarget(id, n, k)
+  if BavvbScanTargetSet then return BavvbScanTargetSet(id, n, k) end
+  local cur = stockTargets()[id]
+  Core.mergeTarget(stockTargets(), { id = id, n = math.max(0, math.floor(n or 0)), k = k, t = math.max(time(), ((cur and cur.t) or 0) + 1) })
+end
+
+local function itemName(id)
+  local fav = BavvbScanFavorites
+  local it = fav and fav.items and fav.items[id]
+  if it and it.name then return it.name end
+  if GetItemInfo then local n = GetItemInfo(id); if n then return n end end
+  return nil
+end
+
+local function stockTipLine(id)
+  local e = stockTargets()[id]
+  if e and (e.n or 0) > 0 then return "In Stock (Shopping): target " .. e.n .. "." end
+  return "Right-click: add to Stock (Shopping), target " .. STOCK_CRAFTED .. "."
+end
+
+-- Asks for a stock target in a small Blizzard dialog (0 or blank removes the line).
+local function askTarget(id, k, name)
+  if not (StaticPopupDialogs and StaticPopup_Show) then return end
+  StaticPopupDialogs.BAVVBSCAN_TARGET = StaticPopupDialogs.BAVVBSCAN_TARGET or {
+    text = "%s", button1 = ACCEPT or "Accept", button2 = CANCEL or "Cancel", hasEditBox = true,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    OnShow = function(self, data)
+      local eb = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+      if eb then eb:SetText(data and data.cur or ""); eb:HighlightText() end
+    end,
+    OnAccept = function(self, data)
+      local eb = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+      if eb and data then data.set(eb:GetText()) end
+    end,
+    EditBoxOnEnterPressed = function(self, data)
+      local d = data or (self:GetParent() and self:GetParent().data)
+      if d then d.set(self:GetText()) end
+      self:GetParent():Hide()
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+  }
+  local e = stockTargets()[id]
+  StaticPopup_Show("BAVVBSCAN_TARGET", "Stock target for " .. name .. "\n(units across both accounts; 0 or blank removes it)", nil,
+    { cur = (e and (e.n or 0) > 0) and tostring(e.n) or "", set = function(text)
+      local n = tonumber(((text or ""):gsub("[%s,]", ""))) or 0
+      setTarget(id, n, k)
+      note = n > 0 and ("Stock: " .. name .. " target " .. math.floor(n) .. ".") or ("Stock: " .. name .. " removed.")
+      BavvbScanFavRefresh()
+    end })
+end
+
+-- From a Crafts row (right-click): a crafted good in at the starting target, or its target asked when already in.
+local function addToStock(id, k, name)
+  local e = stockTargets()[id]
+  if e and (e.n or 0) > 0 then askTarget(id, e.k or k, name) return end
+  setTarget(id, STOCK_CRAFTED, k)
+  note = "Stock: added " .. name .. ", target " .. STOCK_CRAFTED .. " (Shopping tab; click the number to change it)."
+  say(note)
+  BavvbScanFavRefresh()
+end
+
+-- The item named by a shift-clicked link or typed name (the recipe file's names), or nil.
+local function itemFromText(text)
+  text = text or ""
+  local id = tonumber(text:match("item:(%d+)"))
+  if id then return id end
+  local want = text:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+  if want == "" then return nil end
+  local fav = BavvbScanFavorites
+  for i, it in pairs((fav and fav.items) or {}) do if it.name and it.name:lower() == want then return i end end
+  return nil
+end
+
+-- Asks for a material to add: shift-click it (bags, a recipe, the AH, chat) or type its name; then its target.
+local addBox -- the dialog's edit box while it is open (shift-clicked links go into it)
+local function askMaterial()
+  if not (StaticPopupDialogs and StaticPopup_Show) then return end
+  StaticPopupDialogs.BAVVBSCAN_STOCKITEM = StaticPopupDialogs.BAVVBSCAN_STOCKITEM or {
+    text = "Add a material to Stock:\nshift-click it (bags, a recipe, the auction house) or type its name.",
+    button1 = ACCEPT or "Accept", button2 = CANCEL or "Cancel", hasEditBox = true, editBoxWidth = 260,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    OnShow = function(self)
+      addBox = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+      if addBox then addBox:SetText("") end
+    end,
+    OnHide = function() addBox = nil end,
+    OnAccept = function(self)
+      local eb = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+      BavvbScanStockPick(eb and eb:GetText())
+    end,
+    EditBoxOnEnterPressed = function(self)
+      local text = self:GetText()
+      self:GetParent():Hide()
+      BavvbScanStockPick(text)
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+  }
+  StaticPopup_Show("BAVVBSCAN_STOCKITEM")
+end
+function BavvbScanStockPick(text)
+  local id = itemFromText(text)
+  if not id then
+    note = color(RED, "Stock: no item found for \"" .. tostring(text or "") .. "\". Shift-click the item, or type its exact name.")
+    say(note)
+    BavvbScanFavRefresh()
+    return
+  end
+  local name = itemName(id) or ("item " .. id)
+  local e = stockTargets()[id]
+  askTarget(id, (e and (e.n or 0) > 0 and e.k) or "m", name)
+end
+-- a shift-click while the Add dialog is open puts the item's link into it (the game's usual way to name an item)
+if hooksecurefunc and ChatEdit_InsertLink then
+  hooksecurefunc("ChatEdit_InsertLink", function(link)
+    if addBox and addBox:IsVisible() and addBox:HasFocus() and type(link) == "string" then addBox:SetText(link) end
+  end)
+end
+
+-- A recipe in the recipe file that makes item `id` (one this character knows when there is one), or nil.
+local function makerOf(fav, id)
+  local best
+  for rid, r in pairs(fav.recipes) do
+    if r.product == id and (r.made or 0) > 0 then
+      local k = knownFor(r.profession)
+      if k and k.ids and k.ids[rid] then return rid, r end
+      if not best or rid < best then best = rid end
+    end
+  end
+  if best then return best, fav.recipes[best] end
+  return nil
+end
+
+-- The Stock lines (FavCore.stockLines): need = Core.toBuy's result (the queue's reagents, which stock doesn't count).
+local function stockLines(fav, need)
+  local reserve = {}
+  for _, part in ipairs({ need and need.buy or {}, need and need.vendor or {} }) do
+    for _, l in ipairs(part) do reserve[l.item] = (reserve[l.item] or 0) + (l.need or 0) end
+  end
+  local coming = {}
+  for _, e in ipairs(BavvbScanShop().recipes) do
+    local r = fav.recipes[e.id]
+    if r and r.product then coming[r.product] = (coming[r.product] or 0) + e.count * (r.made or 1) end
+  end
+  return Core.stockLines(stockTargets(), stockCount, itemName,
+    function(id) return reserve[id] end, function(id) return coming[id] end)
+end
+
+-- Queues the crafts that cover each crafted good's shortfall (what is already queued counts).
+local function queueStock()
+  local fav = BavvbScanFavorites
+  if not (fav and fav.recipes) then return end
+  local res = prices(fav)
+  local _, _, need = shopping(fav, res)
+  local lines = stockLines(fav, need)
+  local added, missing = 0, {}
+  for _, l in ipairs(lines.c) do
+    if l.short > 0 then
+      local rid, r = makerOf(fav, l.id)
+      if rid then
+        queueAdd(rid, math.ceil(l.short / (r.made or 1)), r.name)
+        added = added + 1
+      else missing[#missing + 1] = l.name end
+    end
+  end
+  if added == 0 and #missing == 0 then note = "Stock: every crafted good is at its target."
+  else
+    note = "Stock: queued " .. added .. (added == 1 and " recipe" or " recipes") .. " to cover the shortfall."
+      .. (#missing > 0 and color(RED, " No recipe in the recipe file for " .. table.concat(missing, ", ") .. ".") or "")
+  end
+  say(note)
+  BavvbScanFavRefresh()
+end
+
+-- Shopping's Stock lines (after the queue's)
+local function addStock(fav, res, need)
+  local lines = stockLines(fav, need)
+  local week = function(id) return Core.week(BavvbScanApi, res.faction, id) end
+  specs[#specs + 1] = { left = "" }
+  specs[#specs + 1] = { key = "stock", left = color(GOLD, "Stock") .. color(GREY, "  ·  both accounts; what's short goes on the list"),
+    btn = { text = "Add material", width = 100, onClick = function() askMaterial() end },
+    tip = { "Stock", "A few days of the materials that get gouged, counted across both accounts. Make list adds what is short, at the 7-day price at most, so a gouged material isn't bought: your stock covers it until the price is back.",
+      color(GREY, "Click a target to change it (0 removes the line). Add material: shift-click an item or type its name. Targets reach the other account through the sync.") } }
+  local colTip = { nil, nil, { "Target", "Units to keep across both accounts. Click to change." },
+    { "Held", "Units in the common pool: both accounts' bags, bank, mail and auctions." } }
+  specs[#specs + 1] = { left = "", indent = 8, cells = { "", "", color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To buy"), color(GREY, "Max price") },
+    cellTip = { nil, nil, colTip[3], colTip[4], { "To buy", "Target minus held. Units the queue will use up don't count as stock." }, { "Max price", "The 7-day price (middle of the hourly cheapest 15% over 7 days). Without one the material isn't listed." } } }
+  for _, l in ipairs(lines.m) do
+    local w = week(l.id)
+    local tip = { l.name, { "Target", tostring(l.target) }, { "Held (both accounts)", tostring(l.held) } }
+    if l.free ~= l.held then tip[#tip + 1] = { "Used by the queue", tostring(l.held - l.free) } end
+    tip[#tip + 1] = { "To buy", tostring(l.short) }
+    tip[#tip + 1] = { "7-day price", w and money(w) or color(GREY, "none") }
+    if l.short > 0 and not w then tip[#tip + 1] = color(RED, "No 7-day price: not put on the list.") end
+    tip[#tip + 1] = color(GREY, "Click the target to change it.")
+    specs[#specs + 1] = { key = "st:" .. l.id, left = l.name, indent = 8, item = l.id,
+      cells = { "", "", tostring(l.target), tostring(l.held), l.short > 0 and color(AMBER, tostring(l.short)) or color(GREY, "-"), w and money(w) or color(GREY, "none") },
+      cellClick = { nil, nil, function() askTarget(l.id, "m", l.name) end }, cellTip = { nil, nil, colTip[3] },
+      tip = tip }
+  end
+  if #lines.m == 0 then specs[#specs + 1] = { left = color(GREY, "No materials. Add material, above."), indent = 8 } end
+  specs[#specs + 1] = { left = "" }
+  local shortCrafted = 0
+  for _, l in ipairs(lines.c) do if l.short > 0 then shortCrafted = shortCrafted + 1 end end
+  specs[#specs + 1] = { key = "stockc", left = color(GOLD, "Crafted stock") .. color(GREY, "  ·  right-click a recipe in Crafts to add one"),
+    btn = { text = "Queue them", width = 100, onClick = function() queueStock() end },
+    tip = { "Crafted stock", "Crafted goods to keep across both accounts. Queue them adds the crafts that cover what is short (what is already queued counts).",
+      color(GREY, shortCrafted > 0 and (shortCrafted .. " short now.") or "None short now.") } }
+  specs[#specs + 1] = { left = "", indent = 8, cells = { "", "", color(GREY, "Target"), color(GREY, "Held"), color(GREY, "To craft"), "" },
+    cellTip = { nil, nil, colTip[3], colTip[4], { "To craft", "Target minus held minus what the queue already makes." } } }
+  for _, l in ipairs(lines.c) do
+    local queued = l.free - l.held
+    local tip = { l.name, { "Target", tostring(l.target) }, { "Held (both accounts)", tostring(l.held) } }
+    if queued > 0 then tip[#tip + 1] = { "Queued", tostring(queued) } end
+    tip[#tip + 1] = { "To craft", tostring(l.short) }
+    tip[#tip + 1] = color(GREY, "Click the target to change it.")
+    specs[#specs + 1] = { key = "sc:" .. l.id, left = l.name, indent = 8, item = l.id,
+      cells = { "", "", tostring(l.target), tostring(l.held), l.short > 0 and color(AMBER, tostring(l.short)) or color(GREY, "-"), "" },
+      cellClick = { nil, nil, function() askTarget(l.id, "c", l.name) end }, cellTip = { nil, nil, colTip[3] },
+      tip = tip }
+  end
+  if #lines.c == 0 then specs[#specs + 1] = { left = color(GREY, "No crafted goods. Right-click a recipe in Crafts."), indent = 8 } end
+end
+
 -- ---------- Crafts ----------
 
 -- The profession shown: the window's when docked, else the one picked at the top (or the first this character knows).
@@ -1441,7 +1685,12 @@ local function buildCrafts(fav, res)
         profitText(used and used.profit), perDay(x.ours), perDay(x.tsm), "" },
       cellClick = { #x.names > 1 and function() cycleExit(rid, x.names, used and used.name) end or nil },
       cellTip = { exitTip, ahTip(r, res.book, x.spike) },
-      tip = function() return recipeTip(r, used, res.book, x.known or not known) end,
+      tip = function()
+        local t = recipeTip(r, used, res.book, x.known or not known)
+        if r.product then t[#t + 1] = color(GREY, stockTipLine(r.product)) end
+        return t
+      end,
+      rightClick = r.product and function() addToStock(r.product, "c", r.name) end or nil,
       onClick = function() if x.known or not known then openRecipe(rid) end end,
       box = { get = function() return addQty[rid] or 1 end, set = function(n) addQty[rid] = clampCount(n) end },
       btn = { text = "Add", width = 40, onClick = function(line)
@@ -1541,7 +1790,8 @@ local function buildShop(fav, res)
   header = nil
   specs = {}
   if #shop.recipes == 0 then
-    specs[1] = { left = "The queue is empty: nothing to buy." }
+    specs[1] = { left = "The queue is empty: nothing to buy for it." }
+    addStock(fav, res, nil)
     return
   end
   local list, check, need, qprice, depth = shopping(fav, res)
@@ -1637,6 +1887,7 @@ local function buildShop(fav, res)
         cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), "" } }
     end
   end
+  addStock(fav, res, need)
   return buying
 end
 
@@ -1672,6 +1923,16 @@ local function makeList()
         if check.caps[l.item] then capped = capped + 1 end
       end
     end
+    -- Stock materials short of their target, at the 7-day price at most (none = not listed); a separate line from the
+    -- queue's for the same item, which keeps its own max price
+    local stocked = 0
+    for _, l in ipairs(stockLines(fav, need).m) do
+      local w = Core.week(BavvbScanApi, res.faction, l.id)
+      if l.short > 0 and w then
+        terms[#terms + 1] = Core.searchTermCapped(l.name, l.short, w)
+        capped, stocked = capped + 1, stocked + 1
+      end
+    end
     local under = underMargin(check)
     if #under > 0 and not makeArmed then
       makeArmed = true
@@ -1683,11 +1944,12 @@ local function makeList()
     end
     makeArmed = nil
     if #terms == 0 then
-      note = color(GREEN, "Nothing left to buy: you hold everything the queue needs.")
+      note = color(GREEN, "Nothing left to buy: you hold everything the queue and Stock need (or Stock's short items have no 7-day price).")
     else
       local ok, err = pcall(api.CreateShoppingList, "BavvbScan", shop.name, terms)
       if ok then
-        note = color(GREEN, 'Made "' .. shop.name .. '" in Auctionator: ' .. #terms .. (#terms == 1 and " item" or " items") .. ", " .. capped .. " with a max price.")
+        note = color(GREEN, 'Made "' .. shop.name .. '" in Auctionator: ' .. #terms .. (#terms == 1 and " item" or " items") .. ", " .. capped .. " with a max price"
+          .. (stocked > 0 and (", " .. stocked .. " for Stock") or "") .. ".")
       else
         note = color(RED, "Auctionator refused the list: " .. tostring(err))
       end
@@ -1727,14 +1989,14 @@ local function setBar()
     bar.text:SetText("List name")
     if not bar.name:HasFocus() then bar.name:SetText(shop.name) end
     bar.name:Show()
-    set(bar.b1, "Make list", makeList, n > 0)
+    set(bar.b1, "Make list", makeList) -- Stock can have something to buy with the queue empty
     set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0)
   else
     bar.name:ClearFocus()
     bar.name:Hide()
     bar.text:SetText(queueText)
     if t == "queue" then
-      set(bar.b1, "Shopping", function() BavvbScanDB.craftTab = "shop"; offset = 0; BavvbScanFavRefresh() end, n > 0)
+      set(bar.b1, "Shopping", function() BavvbScanDB.craftTab = "shop"; offset = 0; BavvbScanFavRefresh() end)
       set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0)
     else
       bar.b1:Hide()
