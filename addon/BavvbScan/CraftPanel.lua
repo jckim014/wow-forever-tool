@@ -1344,10 +1344,43 @@ end
 
 -- The queue's shopping list and profit check (FavCore: shopping, checkList), at the prices the queue's amounts cost
 -- (FavCore.queuePrices, Josh 2026-12-12). Returns list, check, need (toBuy), qprice, depth info.
+-- Where an item's units are (2.27): bags, the rest of this character (bank, mailbox), this account's other characters
+-- (TSM's totals), the other account (CraftSync, last known). Auctions are left out: they can't be used.
+local function whereHeld(id)
+  local bags = bagCount(id)
+  local here, alts = math.max(0, mailCount(id)), 0
+  if TSM_API and TSM_API.GetPlayerTotals then
+    local ok, a, b = pcall(TSM_API.GetPlayerTotals, "i:" .. id)
+    if ok then here, alts = math.max(0, (a or 0) - bags), b or 0 end
+  end
+  local partner = BavvbScanPartnerStock and BavvbScanPartnerStock(id) or 0
+  return { bags = bags, here = here, alts = alts, partner = partner, total = bags + here + alts + partner }
+end
+
+-- The queue's reagents from your stock (Josh, 2026-12-12: buy "because I am missing them or they are cheaper than my
+-- stock", and show what to grab): on each AH line, the units held anywhere (both accounts) are used unless they were
+-- paid more than today's price (then buying is cheaper); the rest is bought. Sets l.held (used from stock), l.buy,
+-- l.get (to fetch: used beyond what the bags hold), l.where, l.dearer (held but dearer than buying).
+local function fromStock(need, res)
+  for _, l in ipairs(need.buy) do
+    local w = whereHeld(l.item)
+    local ok = w.total
+    local p = res.book.price(l.item).reagent
+    if p and BavvbScanLots and BavvbScanBookCore then
+      ok = math.min(ok, math.floor(BavvbScanBookCore.unitsAtOrBelow(BavvbScanLots(l.item, res.faction), stockCount(l.item), p) + 1e-9))
+    end
+    local use = math.min(l.need, ok)
+    l.held, l.buy = use, l.need - use
+    l.get = math.max(0, use - w.bags)
+    l.where, l.dearer = w, math.max(0, math.min(l.need, w.total) - use)
+  end
+end
+
 local function shopping(fav, res)
   local shop = BavvbScanShop()
   local list = Core.shopping(fav, res.inter, shop.recipes, held)
   local need = Core.toBuy(list, held)
+  fromStock(need, res)
   local qprice, depth = Core.queuePrices(res.book, need)
   return list, Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice), need, qprice, depth
 end
@@ -1944,11 +1977,6 @@ local function buildShop(fav, res)
     tip = { "Crafted reagents", "Make them (default): where crafting a reagent (an oil, a bar) is cheaper than buying it, the list buys its ingredients and Craft next makes it first.",
       "Buy them: nothing is crafted; the list buys the reagents themselves, and every cost, profit and max price in this window uses their buy price.",
       color(GREY, "Same as switching Allow crafting off for every reagent in the shuffle app, here only.") } }
-  local sess = Core.session(check, shop.recipes)
-  specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected at what the queue's amounts cost" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
-    cells = { "", "", "", "", "", profitText(sess.expected) },
-    tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit.", "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
-  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", "", "", profitText(sess.floor) } }
   -- what the whole queue's reagents cost, whatever is already held (Josh, 2026-12-03; was Buy = what is still to buy):
   -- Need x today's price on the AH lines, Need x vendor price
   local ah, vendor, capped, unpriced = 0, 0, 0, 0
@@ -1964,27 +1992,46 @@ local function buildShop(fav, res)
   for _, l in ipairs(need.vendor) do
     if l.need > 0 then vendor = vendor + l.need * ((fav.items[l.item] or {}).vendor or 0) end
   end
-  -- the same reagents with the units you hold (both accounts) at what you paid, oldest first, the rest at the price
-  -- above (Josh, 2026-12-12: the actual cost of the whole queue; no breakdown)
-  local paidAh = 0
+  -- the same reagents as you'll actually pay for them (Josh, 2026-12-12: the actual cost of the whole queue; no
+  -- breakdown): the units used from your stock (both accounts) at what you paid, cheapest first, and the rest at what
+  -- buying them costs. A unit paid more than today's price isn't used (2.27: bought instead). saved = what stock saves
+  -- against today's prices; Session counts it.
+  local paidAh, saved = 0, 0
   for _, l in ipairs(need.buy) do
     if l.need > 0 then
-      local p = qprice(l.item).reagent
-      local c = p and BavvbScanLots and BavvbScanBookCore
-        and BavvbScanBookCore.paidCost(BavvbScanLots(l.item, res.faction), stockCount(l.item), l.need, p)
-      paidAh = paidAh + (c or (p and l.need * p) or 0)
+      local now = res.book.price(l.item).reagent
+      local qp = qprice(l.item).reagent
+      if now and qp then
+        local stockPart = l.held * now
+        if l.held > 0 and BavvbScanLots and BavvbScanBookCore then
+          local cappedLots = {}
+          for i, x in ipairs(BavvbScanLots(l.item, res.faction)) do cappedLots[i] = { units = x.units, unit = x.unit and math.min(x.unit, now) or nil } end
+          stockPart = BavvbScanBookCore.paidCost(cappedLots, stockCount(l.item), l.held, now) or stockPart
+        end
+        local d = depth[l.item]
+        paidAh = paidAh + stockPart + l.buy * (d and d.each or now)
+        saved = saved + (l.held * now - stockPart)
+      elseif qp then paidAh = paidAh + l.need * qp end
     end
   end
+  local sess = Core.session(check, shop.recipes)
+  local expected = sess.expected and (sess.expected + saved)
+  specs[#specs + 1] = { left = color(GOLD, "Session") .. color(GREY, "  ·  expected, your stock where cheaper" .. (sess.unpriced > 0 and (", " .. sess.unpriced .. " unpriced left out") or "")),
+    cells = { "", "", "", "", "", profitText(expected) },
+    tip = { "Session", "Profit per craft x crafts over the queue, each recipe on its exit, with the reagents used from your stock at what you paid and the rest at what buying them costs.",
+      { "At today's prices", profitText(sess.expected) },
+      "If you pay every max price: at least " .. profitText(sess.floor) .. "." } }
+  specs[#specs + 1] = { left = color(GREY, "At least, paying every max price"), indent = 8, cells = { "", "", "", "", "", profitText(sess.floor) } }
   specs[#specs + 1] = { left = color(GOLD, "Total expected cost") .. color(GREY, "  ·  all reagents for the queue, at what its amounts cost" .. (unpriced > 0 and (", " .. unpriced .. " unpriced left out") or "")),
     cells = { "", "", "", "", "", money(ah + vendor) },
     tip = { "Total expected cost", { "Auction house", money(ah) }, { "Vendor", money(vendor) },
-      { "With your stock at what you paid", money(paidAh + vendor) },
+      { "With your stock at what you paid", money(math.floor(paidAh + vendor + 0.5)) },
       { "At most, paying every max price", money(capped + vendor) },
       color(GREY, "Every reagent the queue needs, including what you already hold: held units at today's price, units to buy at the average of the cheapest listings that cover them (custom and vendor prices as they are)."),
       color(GREY, "Cheap outliers (under half the price at the cheapest 5% of units) and walls (over 5x) are left out.") } }
-  specs[#specs + 1] = { left = color(GREY, "With your stock at what you paid"), indent = 8, cells = { "", "", "", "", "", money(paidAh + vendor) },
-    tip = { "With your stock at what you paid", "The same reagents, with the units you hold on both accounts at what you paid for them (oldest first), and only the rest at the price above.",
-      color(GREY, "Units with no purchase record (crafted, looted, from before the records) count at today's price. Max prices and Keep still use today's prices.") } }
+  specs[#specs + 1] = { left = color(GREY, "With your stock at what you paid"), indent = 8, cells = { "", "", "", "", "", money(math.floor(paidAh + vendor + 0.5)) },
+    tip = { "With your stock at what you paid", "The same reagents as you'll pay for them: the units used from your stock (both accounts) at what you paid, cheapest first, and the rest at what buying them costs.",
+      color(GREY, "Stock bought for more than today's price isn't used: buying is cheaper. Units with no purchase record count at today's price. Max prices and Keep still use today's prices.") } }
   specs[#specs + 1] = { left = "" }
   -- each reagent green once the bags hold all the queue needs, red while any is missing from the bags (Josh,
   -- 2026-12-03: items left in the mailbox stalled his crafting twice); Mail = units waiting in the mailbox
@@ -1996,9 +2043,12 @@ local function buildShop(fav, res)
     return m > 0 and tostring(m) or color(GREY, "0")
   end
   local mailTip = { "Mail", "In this character's mailbox at your last visit: pick it up before crafting." }
-  specs[#specs + 1] = { left = color(GOLD, "To buy") .. color(GREY, "  ·  goes on the list"),
-    cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Mail"), color(GREY, "Buy"), color(GREY, "Each"), color(GREY, "Max price") },
-    cellTip = { nil, nil, mailTip, nil, { "Each", "What one unit costs on average when you buy the Buy amount: the cheapest listings that cover it, cheap outliers and walls left out. Amber: above today's price; red: not enough listed." },
+  -- Get = units to fetch from your stock (2.27); Buy = what stock doesn't cover, or covers only at more than buying
+  local getTip = { "Get", "Units to take from your stock before crafting: this character's bank or mailbox, your other characters, or the other account. Hover a row's Get for where they are." }
+  local buyTip = { "Buy", "What your stock doesn't cover, plus units you hold but paid more for than today's price (buying is cheaper). Goes on the list." }
+  specs[#specs + 1] = { left = color(GOLD, "Reagents") .. color(GREY, "  ·  Buy goes on the list"),
+    cells = { color(GREY, "Need"), color(GREY, "Bags"), color(GREY, "Get"), color(GREY, "Buy"), color(GREY, "Each"), color(GREY, "Max price") },
+    cellTip = { nil, nil, getTip, buyTip, { "Each", "What one unit costs on average when you buy the Buy amount: the cheapest listings that cover it, cheap outliers and walls left out. Amber: above today's price; red: not enough listed." },
       { "Max price", "The most per unit that keeps the recipe's return. Make list asks only for the units listed at or under it in the latest prices (Auctionator's max price alone doesn't stop a big buy from walking up the listings)." } } }
   local buying = 0
   for _, l in ipairs(need.buy) do
@@ -2023,8 +2073,18 @@ local function buildShop(fav, res)
       tip[#tip + 1] = color(GREY, "Each: today's price (no listings to walk for this price source).")
     end
     tip[#tip + 1] = color(GREY, "Green: the bags hold all the queue needs. Red: some is still missing from the bags.")
+    local w = l.where or {}
+    local where = { "Get " .. l.name, { "Use from stock", tostring(l.held) }, { "In your bags", tostring(w.bags or 0) },
+      { "This character's bank and mailbox", tostring(w.here or 0) }, { "Other characters (this account)", tostring(w.alts or 0) },
+      { "Other account", tostring(w.partner or 0) } }
+    if (l.dearer or 0) > 0 then where[#where + 1] = color(AMBER, l.dearer .. " held but paid more than today's price: bought instead.") end
+    where[#where + 1] = color(GREY, "Counts from TSM (bank and alts as of their last visit) and the other account's client. Units on the AH aren't counted.")
+    local buyWhy = { "Buy " .. l.name, { "Need", tostring(l.need) }, { "From stock", tostring(l.held) } }
+    if (l.dearer or 0) > 0 then buyWhy[#buyWhy + 1] = color(AMBER, l.dearer .. " of yours were paid more than today's price, so these are bought instead.") end
     specs[#specs + 1] = { left = reagentName(l), indent = 8, item = l.item,
-      cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), eachCell, cap and money(cap) or color(GREY, "none") },
+      cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), (l.get or 0) > 0 and color(AMBER, tostring(l.get)) or color(GREY, "0"),
+        l.buy > 0 and tostring(l.buy) or color(GREY, "0"), eachCell, cap and money(cap) or color(GREY, "none") },
+      cellTip = { nil, nil, where, buyWhy },
       tip = tip }
   end
   if #need.buy == 0 then specs[#specs + 1] = { left = color(GREY, "Nothing."), indent = 8 } end

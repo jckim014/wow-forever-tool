@@ -112,6 +112,30 @@ function Core.mergeCrafts(own, shared, remote)
   return out
 end
 
+-- How many of the `held` units were paid at most `price` each (2.27: Shopping uses those from stock and buys instead of
+-- using the dearer ones). Same picture as Core.paidCost: the cheapest `total - held` units are gone, the rest are held;
+-- held units beyond every lot and lots with no record count as at `price` (so they are used). Pure (tested).
+function Core.unitsAtOrBelow(lots, held, price)
+  held = math.max(0, held or 0)
+  local list, total = {}, 0
+  for i, l in ipairs(lots or {}) do
+    if (l.units or 0) > 0 then list[#list + 1] = { units = l.units, unit = l.unit, i = i }; total = total + l.units end
+  end
+  if held > total then list[#list + 1] = { units = held - total, i = #list + 1 }; total = held end
+  local function key(l) return l.unit or price end
+  table.sort(list, function(a, b)
+    if key(a) ~= key(b) then return key(a) < key(b) end
+    return a.i < b.i
+  end)
+  local skip, n = total - held, 0
+  for _, l in ipairs(list) do
+    local u = l.units
+    local s = math.min(skip, u); skip = skip - s; u = u - s
+    if u > 0 and key(l) <= price then n = n + u end
+  end
+  return n
+end
+
 -- PaidCosts.lua's lots of one item ("units:each,units:,..." oldest first; no each = no record) -> { { units, unit } }.
 function Core.parseLots(str)
   local out = {}

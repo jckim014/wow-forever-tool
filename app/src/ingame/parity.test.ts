@@ -1789,6 +1789,56 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.mixed).toBe(Math.round(100 + out.herbNow))
     expect(out.withStock).toBe(out.total - now2 + 200)
   })
+  it('unitsAtOrBelow (2.27): the held units (the cheapest used ones gone) paid at most the price; no record counts as at the price', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, BOOK], `
+      local U, L = BavvbScanBookCore.unitsAtOrBelow, BavvbScanBookCore.parseLots
+      local lots = L("2:10,1:,3:30")
+      return { U(lots, 6, 20), U(lots, 4, 20), U(lots, 1, 20), U(lots, 8, 20), U(lots, 6, 40), U({}, 5, 1) }`)
+    expect(out).toEqual([
+      3, // all held: 2 at 10 + the no-record one
+      1, // the 2 at 10 used before: the no-record one left (30s are dearer)
+      0, // one held, a 30
+      5, // 2 beyond every lot count as at the price
+      6, 5,
+    ])
+  })
+  it('Shopping from your stock (2.27): Get and Buy: stock anywhere is used unless it was paid more than today; Get = what the bags lack; Session counts what stock saves', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, PANEL, PRICESRC, BOOK], `
+      -- Herb: 1 in the bags, 1 more on this character (bank), 3 on another character, 1 on the other account
+      BAVVB_BAGS[8] = 1
+      TSM_API = { GetPlayerTotals = function(s) if s == "i:8" then return 2, 3, 0, 0 end return 0, 0, 0, 0 end }
+      BavvbScanPartnerStock = function(id) return id == 8 and 1 or 0 end
+      BAVVB_PROF = "Alchemy"
+      BAVVB_LEARNED = { [13] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      BavvbScanShop().recipes = { { id = 13, count = 2 } } -- 4 Herb
+      BavvbScanDB.craftTab = "shop"
+      local function herb() for _, l in ipairs(BAVVB_TEXT()) do if l:find("^Herb") then return l end end end
+      local o = {}
+      -- 4 paid 1s, 2 paid far more: the 4 cheap ones cover the queue
+      BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "4:100,2:99999" } } }
+      BavvbScanFavRefresh()
+      o.cheap = herb()
+      -- only 2 paid 1s: the 2 dearer are bought instead
+      BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100,4:99999" } } }
+      BavvbScanFavRefresh()
+      o.dear = herb()
+      for _, f in ipairs(BAVVB_FRAMES) do
+        if f.shown and f.spec and f.spec.left and BAVVB_PLAIN(f.spec.left):find("^Herb") then
+          local w = {}
+          for _, x in ipairs(f.spec.cellTip[3]) do w[#w + 1] = type(x) == "table" and (BAVVB_PLAIN(x[1]) .. "=" .. BAVVB_PLAIN(x[2])) or BAVVB_PLAIN(x) end
+          o.where = w
+        end
+      end
+      return o`)
+    // need, bags, get, buy
+    expect(out.cheap.split(' | ').slice(1, 5)).toEqual(['4', '1', '3', '0'])
+    expect(out.dear.split(' | ').slice(1, 5)).toEqual(['4', '1', '1', '2'])
+    expect(out.where).toEqual(expect.arrayContaining(['Use from stock=2', 'In your bags=1', "This character's bank and mailbox=1",
+      'Other characters (this account)=3', 'Other account=1']))
+    expect(out.where.some((l: string) => /^2 held but paid more/.test(l))).toBe(true)
+  })
 })
 
 describe('CraftPanel.lua: a long name with its stock count', () => {
