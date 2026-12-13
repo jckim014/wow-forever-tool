@@ -95,21 +95,110 @@ local function text(parent, size, weight, c, justify)
   f:SetTextColor(c[1], c[2], c[3])
   f:SetJustifyH(justify or "LEFT")
   if f.SetWordWrap then f:SetWordWrap(false) end
+  -- a soft shadow, as the game's own fonts have: light text on the dark window reads crisper (Josh, 2026-12-13: the
+  -- medium weight was too heavy)
+  if f.SetShadowOffset then f:SetShadowOffset(1, -1); f:SetShadowColor(0, 0, 0, 0.75) end
   return f
 end
 
--- tooltips: lines = { "title", "line", { "left", "right" }, ... } (the game's tooltip, so item tooltips look the same)
-local function showTip(owner, lines)
-  if not lines then return end
-  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-  for i, l in ipairs(lines) do
-    if i == 1 then GameTooltip:SetText(type(l) == "table" and l[1] or l, 1, 1, 1)
-    elseif type(l) == "table" then GameTooltip:AddDoubleLine(l[1], l[2], 0.8, 0.8, 0.8, 1, 1, 1)
-    else GameTooltip:AddLine(l, 0.75, 0.75, 0.75, true) end
-  end
-  GameTooltip:Show()
+-- BSF's own tooltip, a small card beside the mouse (Josh, 2026-12-13: the game's tooltip sat at the window's edge and
+-- read poorly). lines: the first is the title (a string, or { text, colour }); then
+--   "text"                          a note (grey, wraps)
+--   { left, right }                 a row: label left, figure right
+--   { left, right, total = true }   a total: a rule above it, bold
+--   { left, right, dim = true }     a secondary row (grey)
+--   { rule = true }                 a rule
+--   { gap = true }                  a little space
+local card
+local CARD_W = 290
+local function makeCard()
+  local c = CreateFrame("Frame", "BavvbScanBSFCard", UIParent)
+  c:Hide()
+  c:SetFrameStrata("TOOLTIP")
+  c:SetClampedToScreen(true)
+  c.bg = tex(c, "BACKGROUND", { 0.071, 0.082, 0.102 }, 0.97)
+  c.bg:SetAllPoints()
+  border(c, C.line2)
+  c.left, c.right, c.rules = {}, {}, {}
+  return c
 end
-local function hideTip() GameTooltip:Hide() end
+local function showTip(owner, lines)
+  if not lines or #lines == 0 then return end
+  card = card or makeCard()
+  local c = card
+  for _, f in ipairs(c.left) do f:Hide() end
+  for _, f in ipairs(c.right) do f:Hide() end
+  for _, r in ipairs(c.rules) do r:Hide() end
+  local nL, nR, nRule = 0, 0, 0
+  local function L(size, weight, col)
+    nL = nL + 1
+    local f = c.left[nL]
+    if not f then f = text(c, 12, "regular", C.text); c.left[nL] = f end
+    local ok = f:SetFont(FONT[weight or "regular"], size, "")
+    if ok == false then f:SetFont(STANDARD_TEXT_FONT, size, "") end
+    f:SetTextColor(col[1], col[2], col[3])
+    f:ClearAllPoints()
+    f:Show()
+    return f
+  end
+  local function R(size, weight, col)
+    nR = nR + 1
+    local f = c.right[nR]
+    if not f then f = text(c, 12, "regular", C.text, "RIGHT"); c.right[nR] = f end
+    local ok = f:SetFont(FONT[weight or "regular"], size, "")
+    if ok == false then f:SetFont(STANDARD_TEXT_FONT, size, "") end
+    f:SetTextColor(col[1], col[2], col[3])
+    f:ClearAllPoints()
+    f:Show()
+    return f
+  end
+  local function rule(y)
+    nRule = nRule + 1
+    local r = c.rules[nRule] or tex(c, "ARTWORK", C.line2)
+    c.rules[nRule] = r
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", 12, y); r:SetPoint("TOPRIGHT", -12, y); r:SetHeight(1)
+    r:Show()
+  end
+  local y = -12
+  for i, l in ipairs(lines) do
+    if i == 1 then
+      local t = type(l) == "table" and l or { l }
+      local f = L(14, "semi", t[2] or C.text)
+      f:SetPoint("TOPLEFT", 12, y); f:SetWidth(CARD_W - 24)
+      f:SetText(t[1])
+      y = y - 22
+    elseif type(l) == "string" then
+      local f = L(11, "regular", C.muted)
+      if f.SetWordWrap then f:SetWordWrap(true) end
+      f:SetPoint("TOPLEFT", 12, y - 2); f:SetWidth(CARD_W - 24)
+      f:SetText(l)
+      y = y - (f:GetStringHeight() or 14) - 6
+    elseif l.rule then rule(y - 3); y = y - 8
+    elseif l.gap then y = y - 6
+    else
+      if l.total then rule(y - 2); y = y - 7 end
+      local col = l.dim and C.muted or C.text
+      local f = L(l.total and 13 or 12, l.total and "semi" or "regular", col)
+      if f.SetWordWrap then f:SetWordWrap(false) end
+      f:SetPoint("TOPLEFT", 12, y); f:SetWidth(CARD_W - 120)
+      f:SetText(l[1] or "")
+      local g = R(l.total and 13 or 12, l.total and "semi" or "regular", col)
+      g:SetPoint("TOPRIGHT", -12, y); g:SetWidth(110)
+      g:SetText(l[2] or "")
+      y = y - (l.total and 20 or 18)
+    end
+  end
+  c:SetSize(CARD_W, -y + 8)
+  -- beside the mouse, kept on screen
+  local scale = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+  local x, cy = 0, 0
+  if GetCursorPosition then x, cy = GetCursorPosition(); x, cy = x / scale, cy / scale end
+  c:ClearAllPoints()
+  c:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (x or 0) + 18, (cy or 0) - 14)
+  c:Show()
+end
+local function hideTip() if card then card:Hide() end; GameTooltip:Hide() end
 local function tipOn(f, lines)
   f:SetScript("OnEnter", function(self) showTip(self, type(lines) == "function" and lines() or lines) end)
   f:SetScript("OnLeave", hideTip)
@@ -204,9 +293,10 @@ local function box(parent, w, get, set, numeric)
   local e = CreateFrame("EditBox", nil, parent)
   e:SetSize(w, 24)
   e:SetAutoFocus(false)
-  local ok = e:SetFont(FONT.medium, 13, "")
+  local ok = e:SetFont(FONT.regular, 13, "")
   if ok == false then e:SetFont(STANDARD_TEXT_FONT, 13, "") end
   e:SetTextColor(C.text[1], C.text[2], C.text[3])
+  if e.SetShadowOffset then e:SetShadowOffset(1, -1); e:SetShadowColor(0, 0, 0, 0.75) end
   e:SetTextInsets(8, 8, 0, 0)
   if numeric then e:SetJustifyH("RIGHT") end
   e.bg = tex(e, "BACKGROUND", C.panel)
@@ -294,7 +384,7 @@ local function makeTable(parent, cols, opts)
   -- a slim scrollbar
   t.bar = tex(t, "ARTWORK", C.line2)
   t.bar:SetWidth(4)
-  t.empty = text(t.body, 13, "medium", C.faint, "CENTER")
+  t.empty = text(t.body, 13, "regular", C.faint, "CENTER")
   t.empty:SetPoint("TOP", 0, -40)
 
   -- column x positions, left to right, each at its own width
@@ -330,10 +420,10 @@ local function makeTable(parent, cols, opts)
         s:SetScript("OnClick", function() if r.item and opts.onStar then opts.onStar(r.item) end end)
         r.cells[c] = s
       else
-        local f = text(r, 13, "medium", C.text, col.align or "LEFT")
+        local f = text(r, 13, "regular", C.text, col.align or "LEFT")
         r.cells[c] = f
         if col.sub and not r.sub then
-          r.sub = text(r, 11, "medium", C.muted, "LEFT")
+          r.sub = text(r, 11, "regular", C.muted, "LEFT")
           r.flex = c
         end
       end
@@ -343,7 +433,7 @@ local function makeTable(parent, cols, opts)
       self.bg:SetAlpha(1)
       local id = opts.item and opts.item(self.item)
       if id and BavvbScanDB.itemTips then
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT", 18, -14)
         pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id)
         GameTooltip:Show()
       elseif opts.tip then showTip(self, opts.tip(self.item)) end
@@ -416,6 +506,7 @@ local function makeTable(parent, cols, opts)
         r:Show()
         local sel = opts.selected and opts.selected(item)
         r.isSel = sel
+        r:SetAlpha(opts.dim and opts.dim(item) and 0.45 or 1) -- e.g. a recipe this character doesn't know
         r.bg:SetColorTexture((sel and C.sel or C.hover)[1], (sel and C.sel or C.hover)[2], (sel and C.sel or C.hover)[3])
         r.bg:SetAlpha(sel and 1 or 0)
         if sel then r.mark:Show() else r.mark:Hide() end
@@ -480,7 +571,7 @@ local function showMenu(anchor, items)
       b:SetHeight(28)
       b.hl = tex(b, "BACKGROUND", C.hover)
       b.hl:SetAllPoints(); b.hl:SetAlpha(0)
-      b.label = text(b, 13, "medium", C.text)
+      b.label = text(b, 13, "regular", C.text)
       b.label:SetPoint("LEFT", 12, 0)
       b:SetScript("OnEnter", function(self) self.hl:SetAlpha(1) end)
       b:SetScript("OnLeave", function(self) self.hl:SetAlpha(0) end)
@@ -641,7 +732,7 @@ local function craftCell(x, key)
   elseif key == "week" then return weekTag(x)
   elseif key == "revenue" then return money(x.revenue)
   elseif key == "profit" then return profit(x.profit)
-  elseif key == "ret" then return paint(pct(x.ret), C.muted)
+  elseif key == "ret" then return x.ret and paint(pct(x.ret), x.ret >= 0 and C.pos or C.neg) or paint("—", C.faint)
   elseif key == "ours" then return paint(perDay(x.ours), C.muted) end
   return ""
 end
@@ -655,13 +746,29 @@ local function craftSub(x)
   if not x.known and x.star then parts[#parts + 1] = "not known here" end
   return table.concat(parts, paint("  ·  ", C.faint))
 end
+-- The row's hover, read like a small statement (Josh, 2026-12-13): what it sells for, less your cost, the profit.
+-- "Your cost" uses your stock where it's cheaper than buying today; "Market cost" = buying it all today (only shown
+-- when it differs).
 local function craftTip(x)
-  local t = { x.name }
-  t[#t + 1] = { "Cost", money(x.cost) }
-  if x.choice and x.choice.saved > 0.5 then t[#t + 1] = { "Cost at today's prices", money(x.row.cheapest) } end
-  t[#t + 1] = { "Sells for" .. (x.used and ("  (" .. x.used.name .. ")") or ""), money(x.revenue) }
-  t[#t + 1] = { "Profit", profit(x.profit) }
-  t[#t + 1] = "Click: select (the detail panel comes in the next step). Right-click: open it in Blizzard's window."
+  local qc = x.product and qualityColor(x.product)
+  local t = { { x.name, qc } }
+  local exit = x.used and x.used.name or "no exit"
+  t[#t + 1] = { "Sells for" .. paint("  " .. (exit == "AH" and "AH, after the 5% cut" or exit), C.faint), money(x.revenue) }
+  t[#t + 1] = { "Your cost", x.cost and ("−" .. money(x.cost)) or money(nil) }
+  t[#t + 1] = { "Profit" .. (x.ret and paint("   " .. pct(x.ret), x.ret >= 0 and C.pos or C.neg) or ""), profit(x.profit), total = true }
+  if x.choice and x.choice.saved > 0.5 then
+    t[#t + 1] = { gap = true }
+    t[#t + 1] = { "Market cost", money(x.row.cheapest), dim = true }
+    t[#t + 1] = { "Profit at market cost", profit(x.used and x.used.profit), dim = true }
+    t[#t + 1] = "Your cost uses your stock (what you paid) where it's cheaper than buying today; market cost buys it all today."
+  end
+  local held = x.product and M.stockCount(x.product) or 0
+  local target = x.product and M.craftedTarget(x.product)
+  t[#t + 1] = { gap = true }
+  t[#t + 1] = { "Held" .. (target and "  ·  target" or ""), held .. (target and (" / " .. target) or ""), dim = true }
+  t[#t + 1] = { "Sold per day", perDay(x.ours), dim = true }
+  if not x.known then t[#t + 1] = "This character doesn't know this recipe." end
+  t[#t + 1] = "Click to select · right-click to open it in Blizzard's window"
   return t
 end
 
@@ -672,11 +779,24 @@ local function makeCrafts(parent)
   v.search = box(v, 220, function() return state.search end, function(s) state.search = (s or ""):lower(); refresh() end)
   v.search:SetPoint("TOPLEFT", 14, -10)
   v.search:SetScript("OnTextChanged", function(self, user) if user then state.search = (self:GetText() or ""):lower(); refresh() end end)
-  v.hint = text(v.search, 13, "medium", C.faint)
+  v.hint = text(v.search, 13, "regular", C.faint)
   v.hint:SetPoint("LEFT", 8, 0)
   v.hint:SetText("Search recipes")
   v.search:HookScript("OnEditFocusGained", function() v.hint:Hide() end)
   v.search:HookScript("OnEditFocusLost", function(self) if (self:GetText() or "") == "" then v.hint:Show() end end)
+  -- × clears the search (Josh, 2026-12-13)
+  v.clear = button(v.search, "×", "ghost", function()
+    state.search = ""
+    v.search:SetText("")
+    v.search:ClearFocus()
+    v.hint:Show()
+    refresh()
+  end, 22)
+  v.clear:SetHeight(20)
+  v.clear:SetPoint("RIGHT", -2, 0)
+  v.clear:Hide()
+  v.search:HookScript("OnTextChanged", function(self) if (self:GetText() or "") ~= "" then v.clear:Show() else v.clear:Hide() end end)
+  v.search:SetTextInsets(8, 24, 0, 0)
   local function chip(label, get, set, tip)
     local b = button(v, label, nil, function() set(not get()); refresh() end)
     b:SetHeight(24)
@@ -713,6 +833,7 @@ local function makeCrafts(parent)
       refresh()
     end,
     star = function(x) return x.star end,
+    dim = function(x) local k = M.knownFor(shownProfession(BavvbScanFavorites)) return k and k.matched > 0 and not x.known end,
     onStar = function(x) local _, _, stars = M.settings(); stars[x.rid] = not stars[x.rid] or nil; refresh() end,
     selected = function(x) return x.rid == state.sel end,
     onClick = function(x, mouse)
@@ -766,7 +887,7 @@ local function makeSettings(parent)
   local y = -48
   d.controls = {}
   local function row(label, control, desc)
-    local l = text(d, 13, "medium", C.text)
+    local l = text(d, 13, "regular", C.text)
     l:SetPoint("TOPLEFT", 16, y - 4)
     l:SetText(label)
     if control then control:SetPoint("TOPRIGHT", d, "TOPRIGHT", -16, y); d.controls[#d.controls + 1] = control end
@@ -867,7 +988,7 @@ local function makeWindow()
     showMenu(b, items)
   end)
   f.prof:SetPoint("LEFT", brand, "RIGHT", 12, 0)
-  f.fresh = text(bar, 12, "medium", C.muted)
+  f.fresh = text(bar, 12, "regular", C.muted)
   f.fresh:SetPoint("LEFT", f.prof, "RIGHT", 12, 0)
   f.close = button(bar, "×", "ghost", function() f:Hide() end, 30)
   f.close:SetPoint("RIGHT", -10, 0)

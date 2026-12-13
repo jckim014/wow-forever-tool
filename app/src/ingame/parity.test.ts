@@ -1906,6 +1906,13 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
         return r
       end
       o.rows = rowsText()
+      -- the hover: a small statement, drawn as BSF's own card
+      t.rows[1].scripts.OnEnter(t.rows[1])
+      o.card = BavvbScanBSFCard ~= nil and BavvbScanBSFCard:IsShown()
+      o.tip = {}
+      for _, l in ipairs(t.opts.tip(t.items[1])) do
+        if type(l) == "table" and l[1] and not l.rule and not l.gap then o.tip[#o.tip + 1] = BAVVB_PLAIN(l[1]) .. (l.total and " [total]" or "") end
+      end
       o.items = {}
       for _, x in ipairs(t.items) do o.items[#o.items + 1] = { name = x.name, profit = x.profit, cost = x.cost, revenue = x.revenue } end
       -- sort by name, then star the last one: starred first
@@ -1949,6 +1956,10 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.newShown).toBe(true)
     expect(out.rows.length).toBeGreaterThan(0)
     expect(out.rows.length).toBe(out.items.length)
+    expect(out.card).toBe(true)
+    expect(out.tip[1]).toMatch(/^Sells for/)
+    expect(out.tip[2]).toBe('Your cost')
+    expect(out.tip[3]).toMatch(/^Profit.* \[total\]$/)
     // each row's profit = Sells for - Cost (the model's figures)
     for (const x of out.items) if (x.profit != null && x.cost != null && x.revenue != null) expect(Math.abs(x.revenue - x.cost - x.profit)).toBeLessThan(1)
     expect([...out.byName]).toEqual([...out.byName].sort((a: string, b: string) => a.localeCompare(b))) // a first click on Recipe: A to Z

@@ -215,6 +215,12 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   GetSkillLineInfo, kept to those in the recipe file; else the ones it has opened; the one that opens is shown).
   Fix: on first open only one row showed (rows made before the window had a height): the table lays out again when
   its height changes, and once a frame after the window shows.
+  Second look (2026-12-13): body text back to Inter regular (medium was too heavy) with a soft shadow; Return green /
+  red; recipes this character doesn't know at 45% opacity; × in the search box; hovers are BSF's own card beside the
+  mouse (statement layout: Sells for, Your cost, rule, Profit + %; Market cost / Profit at market cost only when stock
+  changes it; held / target, sold per day). Settings stay inside the window (Josh asked; my view: rarely used, and a
+  panel outside would collide with the AH beside it). Open: known recipes need the profession opened once per
+  character (only readable while its window is open); Josh: "work on that at some point".
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
