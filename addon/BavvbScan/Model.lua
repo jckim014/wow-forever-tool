@@ -692,9 +692,11 @@ local function makeList(force)
       if cap then capped = capped + 1 end
       return true
     end
-    for _, l in ipairs(need.buy) do
-      if l.buy > 0 then add(l.name, l.item, l.buy, check.caps[l.item]) end
-    end
+    -- in the Queue tab's order (Josh, 2026-12-13: the list should read like the Queue's reagents): by name
+    local lines = {}
+    for _, l in ipairs(need.buy) do if l.buy > 0 then lines[#lines + 1] = l end end
+    table.sort(lines, function(a, b) return (a.name or "") < (b.name or "") end)
+    for _, l in ipairs(lines) do add(l.name, l.item, l.buy, check.caps[l.item]) end
     -- Stock materials short of their target, at the 7-day price at most (none = not listed); a separate line from the
     -- queue's for the same item, which keeps its own max price. Left out when the bar's Stock switch is off.
     local stocked = 0
