@@ -1602,9 +1602,8 @@ local function makeQueue(parent)
           t[#t + 1] = { "Your cost (market)", ck.cost and (MINUS() .. money(n * ck.cost)) or money(nil) }
           t[#t + 1] = { "Profit (market)" .. (ck.cost and ck.profit and ck.cost > 0 and paint("   " .. pct(ck.profit / ck.cost), ck.profit >= 0 and C.pos or C.neg) or ""), profit(ck.profit and n * ck.profit), total = true }
           if ck.flagged then t[#t + 1] = "Under its Keep %: it sets no max prices, and Make list asks before including it." end
-          if ck.atCaps then t[#t + 1] = { "Worst case at max prices", profit(n * ck.atCaps), dim = true } end
+          if ck.atCaps then t[#t + 1] = { "Worst case", profit(n * ck.atCaps), dim = true } end
         end
-        t[#t + 1] = "At what the queue's amounts cost (buying more walks up the listings)."
         r.tip = t
         r:Show()
         y = y - 32
