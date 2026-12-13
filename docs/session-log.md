@@ -542,3 +542,14 @@ are normal background Node processes; don't stop them).
   TSM-patch check case, 3 s freeze per bag change (measured with his /run, now ~1 ms), bye at Logout press, stock drop
   at logout/reload (TSM mail counted only after the mailbox opens: saved look used), hourly sync db handle. Talks:
   Marefoil/Death Lotus position from the ledger, Flask cost climb in a batch (FIFO), simultaneous logout.
+
+2026-12-12 to 12-13 (BavvbScan 2.21-2.31, /bsf UI overhaul; 8b4d439 .. f87065b, all pushed): 2.21-2.28 small Stock
+  and paid-cost features (held/target names, Stock switch for Make list, paid cost beside today's, won mails at paid,
+  cheapest-first paid cost incl. collector/paidCosts.mjs, Crafts profit at the cheaper of stock or buying, Get column,
+  Rune Thread AH-only at 50s). Then the overhaul Josh asked for ("visibility and usability are a complete mess"):
+  mock-ups in data/private/ui-mock, Model.lua (2.29), the BSF window Window.lua (2.30: Crafts + detail panel, Queue,
+  Stock, TSM-style takeover of Blizzard's profession window, many rounds of his in-game feedback on fonts, colours,
+  columns, hovers), switchover (2.31: /bsf = BSF, CraftPanel.lua removed, Crafting.lua keeps Craft next / BATCH DONE /
+  dialogs; tests moved to the model and BSF). After the switch: inventory basis in Queue rows, queued Crafts rows as
+  averages (his call over my marginal suggestion), Keep % and max prices with inventory, inline Add on Crafts rows,
+  Auctionator list in the Queue's order. 65 addon tests, 235 overall.

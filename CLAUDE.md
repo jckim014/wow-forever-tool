@@ -416,7 +416,24 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-11 to 12-12, last): **paid cost + live common pool between the two clients**
+**Where we left off** (2026-12-12 to 12-13, last): **/bsf UI overhaul done** (BavvbScan 2.21-2.31, 8b4d439 ..
+f87065b, all pushed; every change copied to the WoW folder, copy log in docs/bavvbscan.md). Before it, 2.21-2.28:
+"(held/target)" names, Stock on/off for Make list, paid cost beside today's, won mails at what was paid, paid cost
+cheapest first, Crafts profit at the cheaper of stock or buying, Get column, Rune Thread on the AH at most 50s.
+Overhaul (plan + mock-up data/private/ui-mock): 2.29 Model.lua (calculations); 2.30 BSF = Window.lua, one
+movable/resizable window that takes Blizzard's profession window's place (TSM-style; BSF button on Blizzard's window;
+opens/closes with the profession), tabs Crafts (search, chips, exit filter, resizable/reorderable columns, detail
+panel, spike icon, queue strip) · Queue (Queue + Shopping merged: Revenue / Your cost / Profit cards, recipe rows,
+reagents list + detail statement, big Craft next) · Stock; Arial Narrow; notices restyled; 2.31 /bsf opens BSF, old
+window (CraftPanel.lua) removed, Craft next / BATCH DONE / dialogs in Crafting.lua. Same day after the switch (Josh's
+decisions): "inventory" basis everywhere (stock at what you paid): Queue recipe rows (each reagent's saving split by
+units used, rows add up to the cards), queued Crafts rows show the **average over the queued crafts** (I suggested the
+next craft's cost; Josh: that would read as the current price and stop him crafting from his stock), and the Keep %
+and max prices judged with inventory (market test offered, declined); a count box + Add on every Crafts row (the old
+inline way); the Auctionator list in the Queue's reagent order (by name). Josh is testing Craft next / BATCH DONE, the
+recipe warning and Stock during play and will report; more UI edits likely later.
+
+Before that (2026-12-11 to 12-12): **paid cost + live common pool between the two clients**
 (BavvbScan 2.11-2.14; 35d8f11, 7ba17ff, 3136a1e, 616a4b8, 50b8740, e82045c, all pushed; copied to the WoW folder;
 TSM patch re-applied with BSCostNow and BSPaid). BSCost = what he paid (lots from the mail ledger, cheapest first since 2.25 (was FIFO),
 `collector/paidCosts.mjs` -> PaidCosts.lua + SharedCrafts.lua `pc`; no-record units at today's price; his crafted
@@ -500,8 +517,7 @@ overlapping.
 
 Before that (2026-12-06): /bsf made smaller for Josh's crowded screen (4515b5b, pushed): "(n)" stock
 after product names (TSM totals), one Profit line in the hover, `/bsf tips` item-tooltip switch (default off), Compact
-button (moves the profession window off screen; /bsf draggable). Josh checked compact and dragging; **Craft next from
-compact not yet confirmed: ask**. Analysis talks (Alliance): raid-goods prices accelerated 11-30 to 12-02 (basket
+button (moves the profession window off screen; /bsf draggable). Josh checked compact and dragging (compact mode removed with the old window in 2.31). Analysis talks (Alliance): raid-goods prices accelerated 11-30 to 12-02 (basket
 ~+10%/day) then stalled; Thanksgiving did not cut supply (fresh supply rose, demand rose faster; only Elemental Earth's
 supply dipped); biggest winners Blindweed, Elemental Earth, Small Flame Sac; held Dreamfoil 1,290 at avg 20s 31c
 (John's 2,335 at 37s 27c became ~610 Greater Arcane Elixirs sold). Crafts before the crafting book started (12-05
@@ -579,6 +595,10 @@ Open items to raise when relevant:
   price beating the flask-herb control (no recipe in game) by 15+ points, listed -20% with price +10%, Tears/Blindweed
   price ratio +15%. v1's sales/"new supply" signals were dropped (trading volume, not consumption). 12-04: no signal. Josh re-set his
   calls in prices that day (investment-calls.md Revisions) and is weighing Tears vs Dreamfoil before 12-09.
+- **BSF** (2026-12-13): Josh reports issues from play (Craft next / BATCH DONE, recipe warning, Stock). Known small
+  gaps: the batch time updates after each craft, not every second (old window ticked; offered); each character must
+  open a profession once before its known recipes are read (Josh: "at some point"); a greyed "next craft" hover line
+  only if queuing past cheap stock ever misleads him (talked through, not wanted now).
 - /bsf spike marker step 2, offered not built (2026-12-04): value products at the lower of today's and the 7-day price
   (a calculation change; the web app would need it too for parity). Only if the marker alone isn't enough.
 - **Sale estimate** (2026-12-04): an overcount claim (4-10x TSM for herbs) was tested on Josh's TSM records and not
