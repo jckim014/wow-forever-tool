@@ -450,8 +450,10 @@ local function makeTable(parent, cols, opts)
     r.bg:SetAllPoints(); r.bg:SetAlpha(0)
     r.mark = tex(r, "ARTWORK", C.gold)
     r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2); r.mark:Hide()
-    local ln = tex(r, "BORDER", C.rowline)
-    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    -- zebra stripes instead of lines between rows (Josh, 2026-12-13: rows were hard to follow)
+    r.stripe = tex(r, "BACKGROUND", { 1, 1, 1 }, 0.035)
+    r.stripe:SetDrawLayer("BACKGROUND", -1)
+    r.stripe:SetAllPoints(); r.stripe:Hide()
     r.cells = {}
     for c, col in ipairs(t.cols) do
       if col.key == "star" then
@@ -564,6 +566,7 @@ local function makeTable(parent, cols, opts)
         r:Show()
         local sel = opts.selected and opts.selected(item)
         r.isSel = sel
+        if (self.offset + i) % 2 == 0 then r.stripe:Show() else r.stripe:Hide() end
         r:SetAlpha(opts.dim and opts.dim(item) and 0.45 or 1) -- e.g. a recipe this character doesn't know
         r.bg:SetColorTexture((sel and C.sel or C.hover)[1], (sel and C.sel or C.hover)[2], (sel and C.sel or C.hover)[3])
         r.bg:SetAlpha(sel and 1 or 0)
@@ -1363,8 +1366,10 @@ local function makeQueue(parent)
     r = CreateFrame("Button", nil, c)
     r:SetHeight(32)
     r.bg = tex(r, "BACKGROUND", C.hover); r.bg:SetAllPoints(); r.bg:SetAlpha(0)
-    local ln = tex(r, "BORDER", C.rowline)
-    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    -- zebra stripes instead of lines between rows (Josh, 2026-12-13: rows were hard to follow)
+    r.stripe = tex(r, "BACKGROUND", { 1, 1, 1 }, 0.035)
+    r.stripe:SetDrawLayer("BACKGROUND", -1)
+    r.stripe:SetAllPoints(); r.stripe:Hide()
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", 8, 0)
     r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 0) + 6), 0)
@@ -1403,8 +1408,10 @@ local function makeQueue(parent)
     r.bg = tex(r, "BACKGROUND", C.hover); r.bg:SetAllPoints(); r.bg:SetAlpha(0)
     r.mark = tex(r, "ARTWORK", C.gold)
     r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2); r.mark:Hide()
-    local ln = tex(r, "BORDER", C.rowline)
-    ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
+    -- zebra stripes instead of lines between rows (Josh, 2026-12-13: rows were hard to follow)
+    r.stripe = tex(r, "BACKGROUND", { 1, 1, 1 }, 0.035)
+    r.stripe:SetDrawLayer("BACKGROUND", -1)
+    r.stripe:SetAllPoints(); r.stripe:Hide()
     r.dot = tex(r, "ARTWORK", C.pos)
     r.dot:SetSize(8, 8); r.dot:SetPoint("LEFT", 8, 0)
     r.icon = iconButton(r, 22)
@@ -1573,6 +1580,7 @@ local function makeQueue(parent)
         local qc = rec and rec.product and qualityColor(rec.product)
         r.name:SetText(qc and paint(name, qc) or name) -- rarity colour only; under its Keep % shows on the Keep cell
         r.count:SetText(tostring(e.count))
+        if i % 2 == 0 then r.stripe:Show() else r.stripe:Hide() end
         local rid, n = e.id, e.count
         r.minus.onClick = function() M.queueSet(rid, math.max(1, n - 1)); refresh() end
         r.plus.onClick = function() M.queueSet(rid, n + 1); refresh() end
@@ -1639,8 +1647,10 @@ local function makeQueue(parent)
           g:SetText(GROUPS[rk]); g:Show()
           y = y - 26
           lastRank = rk
+          state.stripeN = 0
         end
         n = n + 1
+        state.stripeN = (state.stripeN or 0) + 1
         local r = reagentRow(n)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -(DET_W + 22), 0)
@@ -1655,6 +1665,7 @@ local function makeQueue(parent)
         r.get:SetText(x.get > 0 and tostring(x.get) or "")
         r.buy:SetText(x.buy > 0 and tostring(x.buy) or "")
         r.item = l.item
+        if state.stripeN % 2 == 0 then r.stripe:Show() else r.stripe:Hide() end
         r.isSel = (sel == x)
         r.bg:SetColorTexture((r.isSel and C.sel or C.hover)[1], (r.isSel and C.sel or C.hover)[2], (r.isSel and C.sel or C.hover)[3])
         r.bg:SetAlpha(r.isSel and 1 or 0)

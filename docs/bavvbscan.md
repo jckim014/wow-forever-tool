@@ -284,6 +284,8 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
   2026-12-13, Josh preferred these). The detail's total on its own
   line: "× price" right-aligned under the amount, then Cost, bold, a size larger, on a lighter band. The list has a
   Cost column (amount to buy x price) at a fixed spot right after the names (names 150 px), blank when nothing is bought.
+  Zebra stripes (every second row a faint lighter shade, no lines between rows) in the Crafts list, the queue's
+  recipes and the reagent list (restarting per group).
   **Model.lua** (2.29, step 1): the calculations moved out of CraftPanel.lua unchanged (prices cache, profit at the
   cheaper of stock or buying, shopping/fromStock, stock targets/covers, nextCraft(fav, prof), crafting times, Make list,
   formatting); `BavvbScanModel` (M.*). Functions that set the window's message now return it (queueAdd, queueStock,
