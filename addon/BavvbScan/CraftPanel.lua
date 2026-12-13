@@ -618,10 +618,11 @@ local COLUMNS = {
   crafts = { { w = 44, j = "LEFT" }, { w = 74 }, { w = 74 }, { w = 40 }, { w = 40 } },
   queue = { { w = 64 }, { w = 48 }, { w = 74 }, { w = 80 } },
   shop = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 }, { w = 74 } },
+  stock = { { w = 44 }, { w = 44 }, { w = 44 }, { w = 44 }, { w = 74 }, { w = 74 } },
 }
 -- room on the right for a box + buttons (crafts: queue box + Add; queue: count box + up/down + x)
 local ARROWS = 48 -- two 22-wide arrow buttons and their gaps
-local CONTROLS = { crafts = 104, queue = 80 + ARROWS, shop = 0 } -- crafts: 12 px clear of the box's left border art (it clipped TSM)
+local CONTROLS = { crafts = 104, queue = 80 + ARROWS, shop = 0, stock = 0 } -- crafts: 12 px clear of the box's left border art (it clipped TSM)
 
 local function fillTip(tt, tip)
   for n, line in ipairs(tip) do
@@ -989,7 +990,8 @@ local function makePanel()
   -- tabs
   p.tabs = {}
   local prev
-  for _, t in ipairs({ { "crafts", "Crafts" }, { "queue", "Queue" }, { "shop", "Shopping" } }) do
+  -- Josh's order (2026-12-12): Crafts, Shopping, Queue, Stock
+  for _, t in ipairs({ { "crafts", "Crafts" }, { "shop", "Shopping" }, { "queue", "Queue" }, { "stock", "Stock" } }) do
     local b = button(p, 90, t[2], function() BavvbScanDB.craftTab = t[1]; offset = 0; note = nil; BavvbScanFavRefresh() end)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", PAD, -50) end
     b.key, b.label = t[1], t[2]
@@ -1312,7 +1314,7 @@ function BavvbScanShopCheck()
 end
 
 -- ---------- stock targets (2.19, Josh 2026-12-12) ----------
--- Shopping's Stock section: a few days of the materials that get gouged and a few of each crafted good, counted in the
+-- The Stock tab: a few days of the materials that get gouged and a few of each crafted good, counted in the
 -- common pool (both accounts). Targets are kept by CraftSync.lua (BavvbScanStockTargets / BavvbScanTargetSet), which
 -- sends every change to the other account. Materials short of their target go on the Auctionator list at their 7-day
 -- price at most (so a gouged material isn't bought); crafted goods short of theirs can be queued with one button.
@@ -1341,8 +1343,8 @@ end
 
 local function stockTipLine(id)
   local e = stockTargets()[id]
-  if e and (e.n or 0) > 0 then return "In Stock (Shopping): target " .. e.n .. "." end
-  return "Right-click: add to Stock (Shopping), target " .. STOCK_CRAFTED .. "."
+  if e and (e.n or 0) > 0 then return "In Stock: target " .. e.n .. "." end
+  return "Right-click: add to Stock, target " .. STOCK_CRAFTED .. "."
 end
 
 -- Asks for a stock target in a small Blizzard dialog (0 or blank removes the line).
@@ -1381,7 +1383,7 @@ local function addToStock(id, k, name)
   local e = stockTargets()[id]
   if e and (e.n or 0) > 0 then askTarget(id, e.k or k, name) return end
   setTarget(id, STOCK_CRAFTED, k)
-  note = "Stock: added " .. name .. ", target " .. STOCK_CRAFTED .. " (Shopping tab; click the number to change it)."
+  note = "Stock: added " .. name .. ", target " .. STOCK_CRAFTED .. " (Stock tab; click the number to change it)."
   say(note)
   BavvbScanFavRefresh()
 end
@@ -1498,11 +1500,17 @@ local function queueStock()
   BavvbScanFavRefresh()
 end
 
--- Shopping's Stock lines (after the queue's)
-local function addStock(fav, res, need)
+-- The Stock tab (Josh, 2026-12-12: its own tab after Queue)
+local function buildStock(fav, res)
+  header = nil
+  specs = {}
+  local need = nil
+  if #BavvbScanShop().recipes > 0 then
+    local _, _, n = shopping(fav, res)
+    need = n
+  end
   local lines = stockLines(fav, need)
   local week = function(id) return Core.week(BavvbScanApi, res.faction, id) end
-  specs[#specs + 1] = { left = "" }
   specs[#specs + 1] = { key = "stock", left = color(GOLD, "Stock") .. color(GREY, "  ·  both accounts; what's short goes on the list"),
     btn = { text = "Add material", width = 100, onClick = function() askMaterial() end },
     tip = { "Stock", "A few days of the materials that get gouged, counted across both accounts. Make list adds what is short, at the 7-day price at most, so a gouged material isn't bought: your stock covers it until the price is back.",
@@ -1790,8 +1798,8 @@ local function buildShop(fav, res)
   header = nil
   specs = {}
   if #shop.recipes == 0 then
-    specs[1] = { left = "The queue is empty: nothing to buy for it." }
-    addStock(fav, res, nil)
+    specs[1] = { left = "The queue is empty: nothing to buy." }
+    specs[2] = { left = color(GREY, "Make list still adds what Stock is short of (Stock tab).") }
     return
   end
   local list, check, need, qprice, depth = shopping(fav, res)
@@ -1887,7 +1895,6 @@ local function buildShop(fav, res)
         cells = { tostring(l.need), bags > 0 and tostring(bags) or color(GREY, "0"), mailCell(l), l.buy > 0 and tostring(l.buy) or color(GREY, "0"), "" } }
     end
   end
-  addStock(fav, res, need)
   return buying
 end
 
@@ -1985,12 +1992,12 @@ local function setBar()
     b:Show()
   end
   local queueText = "Queue: " .. (n == 0 and color(GREY, "empty") or (n .. (n == 1 and " recipe, " or " recipes, ") .. crafts .. " crafts"))
-  if t == "shop" then
+  if t == "shop" or t == "stock" then
     bar.text:SetText("List name")
     if not bar.name:HasFocus() then bar.name:SetText(shop.name) end
     bar.name:Show()
-    set(bar.b1, "Make list", makeList) -- Stock can have something to buy with the queue empty
-    set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0)
+    set(bar.b1, "Make list", makeList) -- one list: the queue's reagents and what Stock is short of
+    if t == "stock" then bar.b2:Hide() else set(bar.b2, clearArmed and "Sure?" or "Clear", clearQueue, n > 0) end
   else
     bar.name:ClearFocus()
     bar.name:Hide()
@@ -2050,6 +2057,7 @@ function BavvbScanFavRefresh()
   local prof, what
   if t == "crafts" then prof, what = buildCrafts(fav, res)
   elseif t == "queue" then buildQueue(fav, res)
+  elseif t == "stock" then buildStock(fav, res)
   else buildShop(fav, res) end
   if t == "crafts" and mode == "alone" and panel.profs and #panel.profs > 1 then
     panel.prof:SetText((prof or "?") .. "  >")
@@ -2063,7 +2071,7 @@ function BavvbScanFavRefresh()
     panel.prof:Show()
   else panel.prof:Hide() end
   layout()
-  panel.title:SetText(t == "crafts" and ("Crafting " .. color(GREY, "· " .. tostring(prof))) or t == "queue" and "Queue" or "Shopping list")
+  panel.title:SetText(t == "crafts" and ("Crafting " .. color(GREY, "· " .. tostring(prof))) or t == "queue" and "Queue" or t == "stock" and "Stock" or "Shopping list")
   -- the last message first (if any), then what the window shows and how fresh its prices and mail counts are
   local parts = {}
   if note then parts[1] = note end

@@ -324,7 +324,7 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   STOPPED notice with its own Craft next button when an order ends. Stock "(n)" after product names, `/bsf tips`
   (item tooltip, default off) and a Compact mode (2026-12-06). Reagent costs leave out cheap outliers (under half the
   price at the cheapest 5% of units) and the Queue/Shopping price the amounts to buy at depth (2.15, 2026-12-12). The margin
-  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). Shopping's Stock section keeps targets for gouge-prone materials and crafted epics across both accounts (2.19). Priced from the character's own
+  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/CraftPanel in fengari against the app's model.

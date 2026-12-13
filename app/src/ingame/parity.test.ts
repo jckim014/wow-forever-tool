@@ -825,16 +825,22 @@ describe('CraftPanel.lua runs', () => {
       BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       local o = {}
-      -- empty queue: Stock still shows; Make list works without a queue
+      -- the tabs in Josh's order; Stock is its own tab; Make list works without a queue
+      o.tabs = {}
+      for _, b in ipairs(BavvbScanFavPanel.tabs) do o.tabs[#o.tabs + 1] = b.label end
       BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
+      o.shopEmpty = BAVVB_TEXT()
+      BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
       o.empty = BAVVB_TEXT()
       BavvbScanFavPanel.bar.b1.onClick()
       o.emptyTerms = made[1]
       -- the queue needs 1 Robe: its Cloth doesn't count as stock; the Robe it makes counts toward the target
       BavvbScanShop().recipes = { { id = 12, count = 1 } }
-      BavvbScanFavRefresh()
+      BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
       local top = BAVVB_TEXT()
-      BavvbScanCraftScroll(100) -- Stock sits below the queue's lines
+      o.shopHasStock = false
+      for _, l in ipairs(top) do if l:find("^Crafted stock") then o.shopHasStock = true end end
+      BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
       o.queued = BAVVB_TEXT()
       o.queueCloth = (function() for _, l in ipairs(top) do if l:find("^Cloth") then return l end end end)()
       made = {}
@@ -870,14 +876,17 @@ describe('CraftPanel.lua runs', () => {
       return o`)
     const line = (rows: string[], name: string) => rows.find((l) => l.startsWith(name))
     // empty queue: Cloth 50 target, 20 held, 30 short, max 95c; Herb 4, none held, no 7-day price; Robe 3, held 1
-    expect(line(out.empty, 'The queue is empty')).toBeTruthy()
-    const empty = out.empty.slice(out.empty.findIndex((l: string) => l.startsWith('Stock')))
+    expect(out.tabs).toEqual(['Crafts', 'Shopping', 'Queue', 'Stock'])
+    expect(line(out.shopEmpty, 'The queue is empty')).toBeTruthy()
+    expect(out.empty[0]).toMatch(/^Stock {2}\|/)
+    const empty = out.empty.slice(1)
     expect(line(empty, 'Cloth')!.split(' | ')).toEqual(['Cloth', '50', '20', '30', '95c'])
     expect(line(empty, 'Herb')!.split(' | ')).toEqual(['Herb', '4', '0', '4', 'none'])
     expect(empty.some((l: string) => /^Robe \| 3 \| 1 \| 2$/.test(l))).toBe(true)
     expect(out.emptyTerms.map((t: string) => t.split(';')).map((t: string[]) => [t[0], t[9], t[13]])).toEqual([['"Cloth"', '0.0095', '30']])
     // with the Robe queued: the queue's Cloth use is not stock, so Stock's Cloth shortfall grows; Robe 1 held + 1 queued
-    const queued = out.queued.slice(out.queued.findIndex((l: string) => l.startsWith('Stock')))
+    expect(out.shopHasStock).toBe(false)
+    const queued = out.queued.slice(1)
     if (process.env.BAVVB_PRINT) console.log([...out.empty, '---', ...out.queued].join('\n'))
     const clothNeed = Number(out.queueCloth.split(' | ')[1])
     expect(line(queued, 'Cloth')!.split(' | ').slice(1, 4)).toEqual(['50', '20', String(30 + clothNeed)])
@@ -1390,9 +1399,8 @@ describe.skipIf(!haveReal)('CraftPanel.lua on Josh\'s real files', () => {
         end
         BavvbScanDB.craftTab = "shop"; BavvbScanFavRefresh()
         local shop = BAVVB_TEXT()
-        BavvbScanCraftScroll(1000) -- the Stock section at the bottom
+        BavvbScanDB.craftTab = "stock"; BavvbScanFavRefresh()
         local stock = BAVVB_TEXT()
-        BavvbScanCraftScroll(-1000)
         BavvbScanDB.craftTab = "crafts"
         BAVVB_EVENT("TRADE_SKILL_CLOSE")
         res[#res + 1] = { prof = prof, secs = secs, resort = resort, title = first[1], top = { first[3], first[4], first[5] }, shopLines = #shop, stock = stock }
