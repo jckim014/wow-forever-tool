@@ -417,7 +417,9 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-13 night, last): **Arcane Salvager removed** (Josh: "completely remove", he'll ask
+**Where we left off** (2026-12-13 late night, last): talk only, no code or data changes. Malleable Essence (5 per new raid BoE epic; ~20-30 listed): Josh decided not to speculate or hold stock ahead; he buys as needed and earns through crafting. His thesis (his value judgment, not re-argued): early high-value BoE crafts carry wide margins because capital requirements keep competition out, so the scarce input is gold, not essence. Sign the thesis is breaking: essence rising faster than the epic sale prices (= essence became the limited input; rethink crafting volume and expected margin, since a stockpile would have been only ~5 crafts anyway).
+
+Before that (2026-12-13 night): **Arcane Salvager removed** (Josh: "completely remove", he'll ask
 if needed): DE value no longer has a multiplier (his save file had it on, 1.1, so DE values drop ~9%); Settings group,
 card mention and Favorites.lua `deMult` gone; FavCore.lua copied. Josh confirmed Craft next / BATCH DONE, the recipe
 warning and the Stock tab work in play. Same evening, all pushed: Stock tab price chart, green held counts, Queue

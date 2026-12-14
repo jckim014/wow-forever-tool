@@ -575,3 +575,7 @@ are normal background Node processes; don't stop them).
   Favorites.lua deMult, FavCore.lua (copied to the WoW folder). His save file had it on (1.1), so DE values are ~9%
   lower than before. Workbook parity unaffected (the workbook had it off). 237 app tests pass.
 - Josh confirmed Craft next / BATCH DONE, the recipe warning and the Stock tab work in play.
+
+## 2026-12-13 late night
+
+- Talk only (sounding board). Malleable Essence: Josh skips a speculative buy and holding stock ahead (thin supply caps position size, not price; capital tied up while the epics aren't selling yet). His capital-barrier thesis means crafting gets the margin. Watch for: essence rising faster than epic prices.
