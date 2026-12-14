@@ -2001,7 +2001,7 @@ end
 -- ---------- price chart (Stock tab, Josh 2026-12-13) ----------
 -- The selected material's hourly cheapest 15% on this faction's house (FavCore.history), as Forever Market's Price
 -- history: one line in the faction's colour, breaking where an hour had no listings; a dashed line at the 7-day price
--- (= the row's Max price); ranges 3d / 7d / 14d / 30d (remembered); hover = time and price. Price only (Josh: no units).
+-- (= the row's 7-day avg); ranges 3d / 7d / 14d / 30d (remembered); hover = time and price. Price only (Josh: no units).
 local FACTION_COLOR = { Alliance = { 0.239, 0.541, 0.941 }, Horde = { 0.878, 0.325, 0.247 } } -- Market's #3d8af0 / #e0533f
 local CHART_RANGES = { 3, 7, 14, 30 }
 local dateText = date or (os and os.date)
@@ -2156,7 +2156,7 @@ end
 
 -- ---------- the Stock tab (step 5) ----------
 -- The Stock tab (2.19's targets): crafted goods (target, held, to craft, cover − n +; Queue shortfall)
--- and materials (target, grey when it comes from the covers; held; to buy; max price = the 7-day price; held value; to
+-- and materials (target, grey when it comes from the covers; held; to buy; 7-day avg = the most Make list pays; held value; to
 -- fill; a total). Targets: click to change (Crafting.lua's dialog: blank = from the covers, 0 removes it); Add
 -- material: shift-click an item or type its name. Counts across both accounts (the common pool); the lines come from
 -- Model.lua's stockLines (the queue's own needs don't count as stock).
@@ -2183,7 +2183,7 @@ local function makeStock(parent)
   end)
   v.make:SetHeight(30)
   v.make:SetPoint("LEFT", v.back, "RIGHT", 8, 0)
-  v.make.tip = function() return { "Make Auctionator list", "What the queue still has to buy, plus what Stock is short of (when that's on in Settings), each at most its max price." } end
+  v.make.tip = function() return { "Make Auctionator list", "What the queue still has to buy, plus what Stock is short of (when that's on in Settings). Queue items at most their max price; Stock items at most their average 7-day price." } end
   v.addBtn = button(v.foot, "Add material", nil, function() if BavvbScanAskMaterial then BavvbScanAskMaterial() end end)
   v.addBtn:SetHeight(30)
   v.addBtn:SetPoint("RIGHT", -14, 0)
@@ -2211,7 +2211,7 @@ local function makeStock(parent)
   end)
   local c = v.content
   local CC = { { "Target", 70 }, { "Held", 64 }, { "To craft", 70 }, { "Cover (crafts)", 110 } }
-  local MC = { { "Target", 64 }, { "Held", 64 }, { "To buy", 64 }, { "Max price", 84 }, { "Held value", 90 }, { "To fill", 90 } }
+  local MC = { { "Target", 64 }, { "Held", 64 }, { "To buy", 64 }, { "7-day avg", 84 }, { "Held value", 90 }, { "To fill", 90 } }
   local function colX(cols, i) local x = 0; for k = i + 1, #cols do x = x + cols[k][2] end; return x end
   local function header(cols)
     local h = CreateFrame("Frame", nil, c)
@@ -2376,7 +2376,7 @@ local function makeStock(parent)
       t[#t + 1] = { "Held (both accounts)", tostring(l.held) }
       if l.free ~= l.held then t[#t + 1] = { "Used by the queue", tostring(l.held - l.free), dim = true } end
       t[#t + 1] = { "To buy", tostring(l.short), total = true }
-      t[#t + 1] = { "Max price (7-day)", w and money(w) or "none" }
+      t[#t + 1] = { "Average 7-day price (most it buys at)", w and money(w) or "none" }
       if l.short > 0 and not w then t[#t + 1] = paint("No 7-day price: not put on the list.", C.neg) end
       r.tip = t
       r.item = id

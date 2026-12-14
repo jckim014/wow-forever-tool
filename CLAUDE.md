@@ -439,6 +439,10 @@ depth into the cost "was a mistake". Agreed so far (his words in brackets):
 5. **Stock price bands in each reagent's hover** (e.g. "1,200 at 70-76s · 529 at 80-84s · then AH from 84s"), for
    when the count surprises him; Josh: "add it in the hover".
 6. The Queue keeps pricing the full buy amount at depth (real cost of the batch).
+Flagged for this revision (Josh, 2026-12-14: "might be an unnecessary complication with unexpected outcomes, I want
+to discuss with you later"): the Queue rule that stock outside the bags (mailbox, bank, alts, other account) is used
+only if paid at most today's price (else "buy"; the Dreamfoil 12-13 case). Discuss before building. Answered, no
+change: unopened won mails count at what was paid everywhere (2.24 wonPending, read at mailbox visits).
 Next: ask whether anything else about how he plans a batch has changed (he said his workflow is shifting), then a
 mock-up of the detail panel (data/private/ui-mock style) before building. Calculation change: show and get a yes.
 
