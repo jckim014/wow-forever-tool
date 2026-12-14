@@ -1576,13 +1576,18 @@ local function makeQueue(parent)
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", 8, 0)
     r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 0) + 6), 0)
-    -- crafts: − n +
+    -- crafts: − n +; the number is a box to type into (Josh, 2026-12-13): Enter or clicking away sets it, Escape keeps
+    -- the old count, anything under 1 is ignored (× removes a recipe)
     r.minus = button(r, "-", nil, nil, 24); r.minus:SetHeight(22)
-    r.count = text(r, 13, "regular", C.text, "CENTER")
+    r.count = box(r, 40, function() return r.qcount and tostring(r.qcount) or "" end, function(t)
+      local n = tonumber(t)
+      if r.qrid and n and n >= 1 and math.floor(n) ~= r.qcount then M.queueSet(r.qrid, math.floor(n)); refresh() end
+    end, true)
+    r.count:SetJustifyH("CENTER"); r.count:SetTextInsets(2, 2, 0, 0); r.count:SetHeight(22)
     r.plus = button(r, "+", nil, nil, 24); r.plus:SetHeight(22)
     local cx = colX(RCOLS, 1)
     r.plus:SetPoint("RIGHT", r, "RIGHT", -(cx + 10), 0)
-    r.count:SetPoint("RIGHT", r.plus, "LEFT", -2, 0); r.count:SetWidth(36)
+    r.count:SetPoint("RIGHT", r.plus, "LEFT", -2, 0)
     r.minus:SetPoint("RIGHT", r.count, "LEFT", -2, 0)
     r.cost, r.rev, r.profit = cell(r, RCOLS, 2), cell(r, RCOLS, 3), cell(r, RCOLS, 4)
     r.keep = button(r, "10%", "ghost", nil, 50); r.keep:SetHeight(22)
@@ -1782,7 +1787,8 @@ local function makeQueue(parent)
         local name = (rec and rec.name) or ("recipe " .. e.id)
         local qc = rec and rec.product and qualityColor(rec.product)
         r.name:SetText(qc and paint(name, qc) or name) -- rarity colour only; under its Keep % shows on the Keep cell
-        r.count:SetText(tostring(e.count))
+        r.qrid, r.qcount = e.id, e.count
+        r.count:Update()
         if i % 2 == 0 then r.stripe:Show() else r.stripe:Hide() end
         local rid, n = e.id, e.count
         r.minus.onClick = function() M.queueSet(rid, math.max(1, n - 1)); refresh() end

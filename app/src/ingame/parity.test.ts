@@ -1619,6 +1619,25 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
 describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  it('Queue: the crafts count is a box: a typed number sets it; under 1, text and Escape leave it', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanBSFToggle()
+      BavvbScanModel.queueAdd(10, 2, "x")
+      BavvbScanDB.bsfTab = "queue"; BavvbScanBSFRefresh()
+      local box = BavvbScanBSF.window().views.queue.rRows[1].count
+      local function count() return BavvbScanShop().recipes[1].count end
+      local function type(t, esc) box:SetText(t); if esc then box.scripts.OnEscapePressed(box) end; box.scripts.OnEditFocusLost(box) end
+      local o = { shown = box.text }
+      type("7"); o.typed = count(); o.text = box.text
+      type("0"); o.zero = count()
+      type("abc"); o.junk = count()
+      type("40", true); o.esc = count(); o.escText = box.text
+      return o`)
+    expect(out).toEqual({ shown: '2', typed: 7, text: '7', zero: 7, junk: 7, esc: 7, escText: '7' })
+  })
   it('price chart (Stock tab): FavCore.history from hist (30 days) or hourly (7), a range, gaps kept; the chart draws the selected material', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local o = {}
