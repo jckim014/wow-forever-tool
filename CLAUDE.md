@@ -189,8 +189,9 @@ plain reagent price). Each is blank if any reagent is unpriced. Crafted inputs =
 4 (Armor). Its band is the first DE-table row with that quality, type (Weapon/Armor, or Any) and ilvl in range.
 - Value per disenchant = sum over results of `chance x avg qty x selling price`, where avg qty = (min+max)/2; blank
   unless every result with chance x avg qty > 0 is priced.
-- Multiplier = `(1 + flat bonus) x (1 + proc chance x extra per proc)` if the Arcane Salvager is on, else 1.
-- Expected DE value = value per disenchant x qtyMade x multiplier x (1 - AH cut).
+- Expected DE value = value per disenchant x qtyMade x (1 - AH cut). (The workbook's Arcane Salvager multiplier was
+  removed from the app, Settings and /bsf on 2026-12-13 at Josh's word; he will ask if he needs it back. Old Salvager
+  settings in a save file are ignored without a warning.)
 
 **AH exit**: AH value per craft = selling price of the product x qtyMade x (1 - AH cut). One AH cut (default 5%)
 applies to DE materials and crafted items. Deposits and liquidity are not modeled. The AH exit does not apply to a
@@ -390,7 +391,7 @@ headless Chrome (playwright-core with the installed Chrome, scripts kept out of 
 Next phase, in this order (same way of working: one step, stop, one commit):
 6. Recipes List redesign with expanding detail cards (includes the drill-down): **done**, see UI section.
 7. Settings view: **done**. Toolbar List · Table · Settings; `app/src/settings/`. Groups: Prices (vendor buy, imports,
-   import column), Selling (AH cut), Arcane Salvager (with the live multiplier), Crafting chains per profession.
+   import column), Selling (AH cut), Crafting chains per profession.
    `edits.settings` keeps only values that differ from the defaults; each changed value shows its default and a reset.
    The cooldown-craft rule stays in `defaults.json`, not the UI.
 8. Prices view: **done**. `app/src/itemprices/` (named so it isn't confused with the importer in `app/src/prices/`).
@@ -406,7 +407,7 @@ Next phase, in this order (same way of working: one step, stop, one commit):
    recipe card's Cost section ("Craft reagents for this recipe when cheaper").
 10. DE table editor: **done**. `app/src/detable/`. Bands grouped by item-level range; per band: results (material from
    the 24 known materials, chance %, min-max quantity, add/remove up to 3), note, value per disenchant at current sale
-   prices (before Salvager and AH cut), recipes in the band; warnings when chances don't add to 100% or min > max.
+   prices (before the AH cut), recipes in the band; warnings when chances don't add to 100% or min > max.
    No structure editing (ranges, adding/removing bands), by Josh's choice. `edits.deTable` is the whole table while
    any band differs from the default, else null; a band shows "changed" by comparison, so the workbook's identical copy
    counts as unedited. Filters: only bands with recipes, changed only. Reset per band and for the table.
@@ -416,15 +417,21 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-13 evening, last): Queue fixes from Josh's crafting session (ed09014, pushed at sign
+**Where we left off** (2026-12-13 night, last): **Arcane Salvager removed** (Josh: "completely remove", he'll ask
+if needed): DE value no longer has a multiplier (his save file had it on, 1.1, so DE values drop ~9%); Settings group,
+card mention and Favorites.lua `deMult` gone; FavCore.lua copied. Josh confirmed Craft next / BATCH DONE, the recipe
+warning and the Stock tab work in play. Same evening, all pushed: Stock tab price chart, green held counts, Queue
+crafts count box (b306c82, 6eae8a5).
+
+Before that (2026-12-13 evening): Queue fixes from Josh's crafting session (ed09014, pushed at sign
 off; both copied to the WoW folder; Josh: "works now"): units in the bags are always used, then stock elsewhere only
 where paid at most today's price, then buy (Living Essence / Enchanted Leather had been listed to buy because they
 were bought above today's price); BSF redraws again 1.2 s after a bag change (counts read before TSM caught up).
 **Gold-leak audit** (Josh asked; no code changes): code read (FavCore, Model, Book lots) with no arithmetic bug found;
 real results from the ledger via Market's Crafting code, Alliance since 12-05: 53,096g sales, 46,272g cost, 242g
 deposits = +6,583g (12%), only Elixir of the Whale lost (-11.74g over 20); vendor-priced reagents genuine; units made
-match 2,000+ crafts (Greater Arcane Elixir really 1.15, BSF assumes 1: conservative). Asked him to confirm the Arcane
-Salvager (deMult 1.1 in his settings; DE values 10% high if the disenchanter lacks it), unanswered. Then the Dreamfoil
+match 2,000+ crafts (Greater Arcane Elixir really 1.15, BSF assumes 1: conservative). Asked about the Arcane
+Salvager (deMult 1.1 in his settings): he had it removed (above). Then the Dreamfoil
 case: paused at his request (Open items). Audit scripts were in the session scratchpad only (fengari runner loading
 FavCore.lua with the real Favorites.lua / ApiPrices.lua / SavedVariables; easy to rebuild).
 
@@ -442,8 +449,8 @@ decisions): "inventory" basis everywhere (stock at what you paid): Queue recipe 
 units used, rows add up to the cards), queued Crafts rows show the **average over the queued crafts** (I suggested the
 next craft's cost; Josh: that would read as the current price and stop him crafting from his stock), and the Keep %
 and max prices judged with inventory (market test offered, declined); a count box + Add on every Crafts row (the old
-inline way); the Auctionator list in the Queue's reagent order (by name). Josh is testing Craft next / BATCH DONE, the
-recipe warning and Stock during play and will report; more UI edits likely later.
+inline way); the Auctionator list in the Queue's reagent order (by name). Craft next / BATCH DONE, the recipe
+warning and Stock confirmed working in play (12-13 night); more UI edits likely later.
 
 Before that (2026-12-11 to 12-12): **paid cost + live common pool between the two clients**
 (BavvbScan 2.11-2.14; 35d8f11, 7ba17ff, 3136a1e, 616a4b8, 50b8740, e82045c, all pushed; copied to the WoW folder;
@@ -607,7 +614,7 @@ Open items to raise when relevant:
   price beating the flask-herb control (no recipe in game) by 15+ points, listed -20% with price +10%, Tears/Blindweed
   price ratio +15%. v1's sales/"new supply" signals were dropped (trading volume, not consumption). 12-04: no signal. Josh re-set his
   calls in prices that day (investment-calls.md Revisions) and is weighing Tears vs Dreamfoil before 12-09.
-- **BSF** (2026-12-13): Josh reports issues from play (Craft next / BATCH DONE, recipe warning, Stock). Known small
+- **BSF** (2026-12-13): Craft next / BATCH DONE, recipe warning and Stock confirmed working (Josh). Known small
   gaps: the batch time updates after each craft, not every second (old window ticked; offered); each character must
   open a profession once before its known recipes are read (Josh: "at some point"); a greyed "next craft" hover line
   only if queuing past cheap stock ever misleads him (talked through, not wanted now).

@@ -566,3 +566,12 @@ are normal background Node processes; don't stop them).
   75s 61c vs Simone's 3:36 PM scan 73s 98c -> Queue said buy 720. Commodity buys arrive as one mail of hundreds of
   units (no per-listing match); subtracting his 900 only moves the price to ~74s 25c, so the market moved. Both a
   purchase-time rule and the subtraction are paused (CLAUDE.md Open items); workaround /bscan on the crafting character.
+
+## 2026-12-13 night
+
+- Stock tab price chart (3d/7d/14d/30d, hourly cheapest 15% + dashed 7-day; 30 days from ApiPrices.lua `hist`), held
+  counts green at target, Queue crafts count editable (b306c82, 6eae8a5).
+- Arcane Salvager removed completely at Josh's word ("I will ask for it if I need it"): model, Settings, recipe card,
+  Favorites.lua deMult, FavCore.lua (copied to the WoW folder). His save file had it on (1.1), so DE values are ~9%
+  lower than before. Workbook parity unaffected (the workbook had it off). 237 app tests pass.
+- Josh confirmed Craft next / BATCH DONE, the recipe warning and the Stock tab work in play.

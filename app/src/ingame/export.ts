@@ -7,7 +7,7 @@
 //   the shopping list leaves vendor-sold items off either way, as the app's Shopping view), custom price
 // - per product: bind type and its disenchant band (by index), so the addon needs no item levels
 // Pure; written by useGameExport.
-import { deBandFor, deMultiplier } from '../model/recipes'
+import { deBandFor } from '../model/recipes'
 import type { DeBand, Edits, GameData, ModelResult, Recipe } from '../model'
 import { vendorBuyPrice } from '../model/prices'
 
@@ -23,7 +23,7 @@ export interface ExportItem {
 export interface GameExport {
   format: 'bavvbfav'
   version: 1
-  settings: { ahCut: number; deMult: number; useImports: boolean; useApi: boolean; column: number; useVendorBuy: boolean }
+  settings: { ahCut: number; useImports: boolean; useApi: boolean; column: number; useVendorBuy: boolean }
   groups: { name: string; recipes: number[] }[]
   recipes: Record<number, { name: string; profession: string; product: number; made: number; chains: boolean; reagents: [number, number][] }>
   inter: Record<number, { recipe: number; craft: boolean; breaks: number[] }>
@@ -105,7 +105,7 @@ export function buildExport(game: GameData, result: ModelResult, edits: Edits, d
 
   return {
     format: 'bavvbfav', version: 1,
-    settings: { ahCut: s.ahCut, deMult: deMultiplier(s), useImports: s.useImports, useApi: s.useApiPrices, column: s.importColumn, useVendorBuy: s.useVendorBuy },
+    settings: { ahCut: s.ahCut, useImports: s.useImports, useApi: s.useApiPrices, column: s.importColumn, useVendorBuy: s.useVendorBuy },
     groups, recipes, inter, items, bands,
   }
 }

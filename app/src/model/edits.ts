@@ -19,17 +19,16 @@ const SETTING_LABELS: Record<string, keyof Settings> = {
   'Use vendor buy price for reagents left blank': 'useVendorBuy',
   'Use imported prices (Imports tab)': 'useImports',
   'Imported price column to use': 'importColumn',
-  'Arcane Salvager in use': 'salvagerOn',
-  'Salvager: proc chance per disenchant': 'salvagerProcChance',
-  'Salvager: extra full disenchants per proc': 'salvagerExtraPerProc',
-  'Salvager: flat yield bonus': 'salvagerFlatBonus',
   'AH cut on sales': 'ahCut',
   'AH cut on DE materials sold': 'ahCut', // pre-v2.5 name
   'Use API prices': 'useApiPrices', // app-only settings (not in the workbook)
   'API auction house': 'apiHouse',
 }
 const CHAINS_PREFIX = 'Chains: craft with '
-const BOOL_KEYS = new Set<keyof Settings>(['useVendorBuy', 'useImports', 'useApiPrices', 'salvagerOn'])
+const BOOL_KEYS = new Set<keyof Settings>(['useVendorBuy', 'useImports', 'useApiPrices'])
+// Arcane Salvager removed from the app (Josh, 2026-12-13): its old settings are dropped without a warning
+const RETIRED = new Set(['Arcane Salvager in use', 'Salvager: proc chance per disenchant', 'Salvager: extra full disenchants per proc',
+  'Salvager: flat yield bonus', 'Effective DE multiplier', 'salvagerOn', 'salvagerProcChance', 'salvagerExtraPerProc', 'salvagerFlatBonus'])
 
 const yesNo = (v: unknown): boolean | undefined =>
   typeof v === 'boolean' ? v : v === 'Yes' ? true : v === 'No' ? false : undefined
@@ -66,8 +65,8 @@ function normSettings(raw: Record<string, unknown>, warnings: string[]): Partial
       set(SETTING_LABELS[label], v, label)
     } else if ((Object.values(SETTING_LABELS) as string[]).includes(label)) {
       set(label as keyof Settings, v, label)
-    } else if (label === 'Effective DE multiplier') {
-      // a workbook formula; the app computes it from the Salvager settings
+    } else if (RETIRED.has(label)) {
+      // retired setting
     } else {
       warnings.push(`Unknown setting "${label}"; ignored`)
     }

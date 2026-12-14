@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { Edits, Settings } from '../model'
-import { deMultiplier } from '../model/recipes'
 import { NumberField } from '../NumberField'
 import { resetAllSettings, setChains, setSetting, toPercent, type ScalarKey } from './settingsEdits'
 
@@ -44,13 +43,12 @@ export function SettingsView({ defaults, settings, edits, update }: Props) {
         default: {text} · <button className="link" onClick={() => reset(key)}>reset</button>
       </span>
     )
-  const pct = (key: 'ahCut' | 'salvagerProcChance' | 'salvagerFlatBonus', max?: number) => (
+  const pct = (key: 'ahCut', max?: number) => (
     <>
       <span className="unit"><NumberField value={toPercent(settings[key])} min={0} max={max} onCommit={(n) => set(key, n / 100)} /> %</span>
       {dflt(key, `${toPercent(defaults[key])}%`)}
     </>
   )
-  const salv = settings.salvagerOn ? '' : ' off'
   const chainsChanged = Object.keys(defaults.chainsByProfession).filter((p) => settings.chainsByProfession[p] !== defaults.chainsByProfession[p])
   const resetChains = () => update((cur) => chainsChanged.reduce((e, p) => setChains(e, defaults, p, defaults.chainsByProfession[p]), cur))
 
@@ -104,27 +102,6 @@ export function SettingsView({ defaults, settings, edits, update }: Props) {
       <Group title="Selling">
         <Row><span className="lbl">AH cut on sales</span>{pct('ahCut', 100)}</Row>
         <p className="hint">Taken off disenchant materials and crafted items sold on the auction house. Deposits are not modeled.</p>
-      </Group>
-
-      <Group title="Arcane Salvager">
-        <Row>
-          <label><input type="checkbox" checked={settings.salvagerOn} onChange={(e) => set('salvagerOn', e.target.checked)} />
-            Salvager in use</label>
-          {dflt('salvagerOn', defaults.salvagerOn ? 'on' : 'off')}
-        </Row>
-        <div className={`ssub${salv}`}>
-          <Row><span className="lbl">Proc chance per disenchant</span>{pct('salvagerProcChance', 100)}</Row>
-          <Row>
-            <span className="lbl">Extra full disenchants per proc</span>
-            <NumberField value={settings.salvagerExtraPerProc} min={0} onCommit={(n) => set('salvagerExtraPerProc', n)} />
-            {dflt('salvagerExtraPerProc', String(defaults.salvagerExtraPerProc))}
-          </Row>
-          <Row><span className="lbl">Flat yield bonus</span>{pct('salvagerFlatBonus')}</Row>
-        </div>
-        <p className="hint">
-          Disenchant value multiplier now: <b>{deMultiplier(settings).toFixed(3).replace(/\.?0+$/, '')}×</b>
-          {settings.salvagerOn ? ' = (1 + flat bonus) × (1 + proc chance × extra per proc)' : ' (Salvager off)'}
-        </p>
       </Group>
 
       <Group title="Crafting chains">

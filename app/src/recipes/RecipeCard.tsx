@@ -35,7 +35,7 @@ function How({ e, cut }: { e: ExitDetail; cut: number }) {
   const d = e.disenchant!
   return (
     <>
-      {d.band}{per && `, ${per.trim()} items`}{d.multiplier !== 1 && `, × ${formatQty(d.multiplier)} Salvager`}{less}
+      {d.band}{per && `, ${per.trim()} items`}{less}
       <ul className="mats">
         {d.materials.map((m) => (
           <li key={m.name}>

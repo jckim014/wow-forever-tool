@@ -38,7 +38,7 @@ const EXIT_TITLE: Record<Exclude<ExitView, 'all'>, Partial<Record<SortKey, strin
   },
   de: {
     profit: 'Expected disenchant value minus the cheapest path, per craft',
-    ret: 'Expected value of disenchanting the items made by one craft (after Arcane Salvager and AH cut)',
+    ret: 'Expected value of disenchanting the items made by one craft (after the AH cut)',
   },
   ah: {
     profit: 'AH value minus the cheapest path, per craft',

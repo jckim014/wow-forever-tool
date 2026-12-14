@@ -1,7 +1,7 @@
 // What a recipe's detail card shows: each reagent with the price the cheapest path uses and where it came from,
 // crafted reagents broken down one level, and each exit with the inputs behind its value. Derived from the
 // compute() result only; nothing here changes a number.
-import { deMultiplier, deValuePerDisenchant } from './recipes'
+import { deValuePerDisenchant } from './recipes'
 import type { ExitName, GameData, IntermediateRow, Money, ModelResult, PriceInfo, PriceSource, RecipeRow } from './types'
 
 export type LineSource = PriceSource | 'Craft' | null
@@ -55,7 +55,7 @@ export interface ExitDetail {
   isBest: boolean
   qtyMade: number
   vendor?: { unitSell: number }
-  disenchant?: { band: string; materials: DeMaterial[]; priced: number; withChance: number; multiplier: number }
+  disenchant?: { band: string; materials: DeMaterial[]; priced: number; withChance: number }
   ah?: { unit: Money; source: 'Typed' | 'Imported' | 'API' | null }
 }
 
@@ -128,7 +128,7 @@ export function recipeDetail(result: ModelResult, row: RecipeRow, game: GameData
     exits.push({
       name: 'Disenchant', value: row.deValue, profit: row.profitDE, isBest: best('Disenchant'), qtyMade: row.qtyMade,
       disenchant: {
-        band: row.deBand.band, priced: v.priced, withChance: v.withChance, multiplier: deMultiplier(result.settings),
+        band: row.deBand.band, priced: v.priced, withChance: v.withChance,
         materials: row.deBand.results.map((m) => ({
           name: m.name, chance: m.chance, avgQty: ((m.min ?? 0) + (m.max ?? 0)) / 2, price: m.item == null ? null : prices(m.item).selling,
         })),

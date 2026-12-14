@@ -130,7 +130,7 @@ export function App() {
           <button className={view === 'prices' ? 'on' : ''} onClick={() => chooseView('prices')} title="Custom prices, vendor buy prices, and the price each item ends up using">Prices</button>
           <button className={view === 'intermediates' ? 'on' : ''} onClick={() => chooseView('intermediates')} title="Reagents that can be crafted: buy or craft, and Allow crafting">Intermediates</button>
           <button className={view === 'detable' ? 'on' : ''} onClick={() => chooseView('detable')} title="What each disenchant yields, by item level and quality">DE table</button>
-          <button className={view === 'settings' ? 'on' : ''} onClick={() => chooseView('settings')} title="Price sources, AH cut, Arcane Salvager, crafting chains">Settings</button>
+          <button className={view === 'settings' ? 'on' : ''} onClick={() => chooseView('settings')} title="Price sources, AH cut, crafting chains">Settings</button>
           <button className={view === 'shopping' ? 'on' : ''} onClick={() => chooseView('shopping')} title="Reagents for the recipes you picked, as an Auctionator shopping list">
             Shopping{edits.shopping.recipes.length ? ` (${edits.shopping.recipes.length})` : ''}
           </button>

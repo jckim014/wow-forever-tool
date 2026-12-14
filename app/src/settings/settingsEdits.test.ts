@@ -24,7 +24,7 @@ describe('settings edits', () => {
   })
 
   it('reset all leaves the other edits alone', () => {
-    const e = { ...setSetting(emptyEdits(), d, 'salvagerOn', true), typedPrices: { '2589': 100 } }
+    const e = { ...setSetting(emptyEdits(), d, 'useImports', false), typedPrices: { '2589': 100 } }
     expect(resetAllSettings(e)).toEqual({ ...emptyEdits(), typedPrices: { '2589': 100 } })
   })
 

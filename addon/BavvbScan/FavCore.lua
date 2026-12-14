@@ -367,7 +367,7 @@ function C.recipe(fav, price, inter, rid)
     if priced < withChance then value = nil end
     row.deBand = band.band
     row.deMaterials = mats
-    row.deValue = value and value * q * fav.settings.deMult * cut or nil
+    row.deValue = value and value * q * cut or nil
   end
 
   -- auction house (0 = unpriced); a product that binds on pickup can't be listed

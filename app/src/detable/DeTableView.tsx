@@ -51,7 +51,7 @@ export function DeTableView({ defaults, edits, result, update }: Props) {
       <div className="pfilters">
         <label className="field"><input type="checkbox" checked={usedOnly} onChange={(e) => setUsedOnly(e.target.checked)} /> Only bands with recipes</label>
         <label className="field"><input type="checkbox" checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} /> Changed only</label>
-        <span className="muted">Value per disenchant uses current sale prices, before the Salvager and the AH cut.</span>
+        <span className="muted">Value per disenchant uses current sale prices, before the AH cut.</span>
         <button className="button" style={{ marginLeft: 'auto' }} disabled={!anyChanged}
           onClick={() => window.confirm('Reset every band to the default table?') && update(resetTable)}>
           Reset table
@@ -60,7 +60,7 @@ export function DeTableView({ defaults, edits, result, update }: Props) {
       <div className="plist dlist">
         <div className="dhead">
           <div>Band</div><div>Results: material · chance · quantity</div>
-          <div className="num" title="Expected value of one disenchant at current sale prices, before the Salvager and the AH cut">Value per DE</div>
+          <div className="num" title="Expected value of one disenchant at current sale prices, before the AH cut">Value per DE</div>
           <div className="num" title="Recipes whose product falls in this band">Recipes</div>
         </div>
         {groups.map((g) => {

@@ -73,10 +73,6 @@ export interface Settings {
   useApiPrices: boolean
   /** Which auction house's API data to use (111 = Josh's Alliance house). */
   apiHouse: number
-  salvagerOn: boolean
-  salvagerProcChance: number
-  salvagerExtraPerProc: number
-  salvagerFlatBonus: number
   ahCut: number
   chainsByProfession: Record<string, boolean>
 }

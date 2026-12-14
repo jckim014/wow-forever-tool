@@ -16,11 +16,7 @@ export function deBandFor(item: Item | undefined, table: DeBand[]): DeBand | nul
   return table.find((b) => b.quality === q && (b.type === 'Any' || b.type === t) && b.ilvlMin <= item.ilvl! && item.ilvl! <= b.ilvlMax) ?? null
 }
 
-export function deMultiplier(s: Settings): number {
-  return s.salvagerOn ? (1 + s.salvagerFlatBonus) * (1 + s.salvagerProcChance * s.salvagerExtraPerProc) : 1
-}
-
-/** Expected value of one disenchant in a band, before the multiplier and the AH cut. */
+/** Expected value of one disenchant in a band, before the AH cut. */
 export function deValuePerDisenchant(band: DeBand, price: (id: number) => PriceInfo) {
   let withChance = 0, priced = 0, value = 0
   for (const r of band.results) {
@@ -83,7 +79,7 @@ export function computeRecipe(
     const v = deValuePerDisenchant(band, price)
     deWith = v.withChance
     dePriced = v.priced
-    deValue = v.value === null ? null : v.value * q * deMultiplier(settings) * cut
+    deValue = v.value === null ? null : v.value * q * cut
   }
 
   // auction house (a price of 0 counts as unpriced); a product that binds when picked up can't be listed

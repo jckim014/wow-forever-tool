@@ -6,7 +6,7 @@ import type { ApiPrices, Edits, GameData, ImportRow, Settings } from './types'
 
 const settings: Settings = {
   useVendorBuy: true, useImports: true, importColumn: 3, useApiPrices: true, apiHouse: 111,
-  salvagerOn: false, salvagerProcChance: 0, salvagerExtraPerProc: 0, salvagerFlatBonus: 0, ahCut: 0.05, chainsByProfession: {},
+  ahCut: 0.05, chainsByProfession: {},
 }
 const row = (item: number, p3: number | null): ImportRow => ({ item, name: null, p1: 1, p2: 2, p3 })
 const edits = (rows: ImportRow[], at: string, dataAt?: string): Edits => ({

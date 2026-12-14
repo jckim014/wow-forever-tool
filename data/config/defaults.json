@@ -6,10 +6,6 @@
   "importColumn": 3,
   "useApiPrices": true,
   "apiHouse": 111,
-  "salvagerOn": false,
-  "salvagerProcChance": 0.10,
-  "salvagerExtraPerProc": 1,
-  "salvagerFlatBonus": 0,
   "ahCut": 0.05,
   "chainsByProfession": {
    "Tailoring": true, "Leatherworking": true, "Blacksmithing": true, "Engineering": true, "Enchanting": true,
