@@ -417,7 +417,32 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-13, very last): talk only, a personal sounding-board talk; no code or data changes.
+**Where we left off** (2026-12-14): **BSF cost redesign, brainstorm in progress, nothing built; resume here.**
+Trigger: the BSF detail panel for Flask of Natural Precision showed "Your cost (inventory)" 24g 71s while its reagent
+lines summed to 18g 56s (and "Your cost (market)" 19g 60s). Cause: a queued recipe's top figures are the batch average
+with the buy amounts priced at depth (2.15 queue depth, 12-12; 2.31 queued averages, 12-13), the lines are one craft
+at today's unit prices; the grey market line (Window.lua:1184) uses row.cheapest, not the batch figure. Josh: folding
+depth into the cost "was a mistake". Agreed so far (his words in brackets):
+1. Headline cost = the **next craft at its cheapest** (his cheapest stock lots first, then the cheapest listings);
+   top and reagent lines always agree; replaces the batch average on Crafts and in the detail panel. (Reverses his 12-13
+   choice; I noted the old worry, that a next-craft figure would stop him crafting from stock, no longer applies since
+   stock comes first at paid cost; he didn't object.)
+2. **"Good for N crafts at your margin"**: walk craft by craft through his lots (cheapest first) then AH listings,
+   count crafts while the margin holds, name the reagent that stops it. ("probably would like to see both" 2 and 3,
+   to test in game.)
+3. **Max prices shared only among the reagents to buy**: slack = sale after cut / (1 + margin) - cost; one % rise for
+   all to-buy units; stocked units fixed, no limit (today's caps scale all AH reagents incl. stocked ones, wasting
+   slack). Per-reagent "alone" figure (all slack on that one) in the hover, labelled. Josh: understood he can't spend
+   all slack on one reagent via the caps; fine.
+4. **Margin ("flex")**: one number, clearly labelled, editable where the figures are read (the existing Keep %).
+   ("not particularly important what this is, as long as it's clear what it is and easy to edit directly")
+5. **Stock price bands in each reagent's hover** (e.g. "1,200 at 70-76s · 529 at 80-84s · then AH from 84s"), for
+   when the count surprises him; Josh: "add it in the hover".
+6. The Queue keeps pricing the full buy amount at depth (real cost of the batch).
+Next: ask whether anything else about how he plans a batch has changed (he said his workflow is shifting), then a
+mock-up of the detail panel (data/private/ui-mock style) before building. Calculation change: show and get a yes.
+
+Before that (2026-12-13, very last): talk only, a personal sounding-board talk; no code or data changes.
 
 Before that (2026-12-13 late night): talk only, no code or data changes. Malleable Essence (5 per new raid BoE epic; ~20-30 listed): Josh decided not to speculate or hold stock ahead; he buys as needed and earns through crafting. His thesis (his value judgment, not re-argued): early high-value BoE crafts carry wide margins because capital requirements keep competition out, so the scarce input is gold, not essence. Sign the thesis is breaking: essence rising faster than the epic sale prices (= essence became the limited input; rethink crafting volume and expected margin, since a stockpile would have been only ~5 crafts anyway).
 

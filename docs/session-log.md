@@ -583,3 +583,11 @@ are normal background Node processes; don't stop them).
 ## 2026-12-13, last
 
 - Talk only (personal sounding board, not about the tools). No code or data changes.
+
+## 2026-12-14
+
+- Explained the Flask of Natural Precision panel (top 24g 71s vs lines 18g 56s): queued = batch average at depth vs
+  lines = one craft at unit prices; grey market line uses row.cheapest. Josh: depth in the cost was a mistake.
+- Brainstormed a BSF cost redesign (next craft at its cheapest; "good for N crafts at your margin"; caps shared only
+  among reagents to buy; editable margin; stock price bands in the reagent hover; Queue keeps depth). Paused for
+  sleep; full agreed list in CLAUDE.md "Where we left off". No code changes.
