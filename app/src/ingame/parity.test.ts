@@ -427,7 +427,7 @@ local function obj(kind)
     if k == "Disable" then return function(self) self.disabled = true end end
     if k == "Enable" then return function(self) self.disabled = false end end
     if k == "SetParent" then return function(self, p) self.parent = p end end
-    if k == "CreateFontString" or k == "CreateTexture" then return function(self) local r = obj("region"); r.parent = self; return r end end
+    if k == "CreateFontString" or k == "CreateTexture" or k == "CreateLine" then return function(self) local r = obj("region"); r.parent = self; return r end end
     if k == "GetHeight" or k == "GetWidth" then return function() return 500 end end
     if k == "GetLeft" or k == "GetTop" then return function() return 100 end end
     if k:sub(1, 1):match("%l") then return nil end -- a field, not a method
@@ -1619,6 +1619,48 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
 describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
   const edits: Edits = { ...emptyEdits(), deTable: [band] }
   const favLua = exportLua(buildExport(game, compute(game, config, edits, null), edits, [band]), 1795480000)
+  it('price chart (Stock tab): FavCore.history from hist (30 days) or hourly (7), a range, gaps kept; the chart draws the selected material', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
+      local o = {}
+      local H, T = 3600, 1796000000
+      local hours, vals = {}, {}
+      for i = 0, 30 * 24 - 1 do hours[#hours + 1] = T + i * H; vals[#vals + 1] = (i % 50 == 7) and "" or tostring(1000 + i) end
+      BavvbScanApi.Alliance.histHours, BavvbScanApi.Alliance.hist = table.concat(hours, ","), { [3] = table.concat(vals, ",") }
+      BavvbScanApi.Alliance.hours, BavvbScanApi.Alliance.hourly = (T + 10 * H) .. "," .. (T + 11 * H), { [8] = "5,6" }
+      local h30 = BavvbScanFavCore.history(BavvbScanApi, "Alliance", 3, 30)
+      local h3 = BavvbScanFavCore.history(BavvbScanApi, "Alliance", 3, 3)
+      local h7 = BavvbScanFavCore.history(BavvbScanApi, "Alliance", 8, 7)
+      o.n30, o.n3, o.days30, o.days7 = #h30.points, #h3.points, h30.days, h7.days
+      o.gap = h30.points[8][2] == false
+      o.last = h3.points[#h3.points][2]
+      o.h7 = { h7.points[1][2], h7.points[2][2] }
+      o.none = BavvbScanFavCore.history(BavvbScanApi, "Alliance", 999, 7) == nil
+      -- the Stock tab: material 3 (Cloth) with a target is selected and charted
+      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 } }
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanBSFToggle()
+      BavvbScanDB.bsfTab = "stock"; BavvbScanDB.bsfChartDays = 3; BavvbScanBSFRefresh()
+      local v = BavvbScanBSF.window().views.stock
+      local ch = v.chart
+      local shown = 0
+      for _, l in ipairs(ch.lines) do if l.shown then shown = shown + 1 end end
+      o.chartShown, o.empty, o.lines = ch:IsShown(), ch.empty.shown, shown
+      o.sel = v.mRows[1].isSel
+      return o`)
+    expect(out.n30).toBe(720)
+    expect(out.n3).toBe(73) // the last 3 days' hours, both ends included
+    expect([out.days30, out.days7]).toEqual([30, 7])
+    expect(out.gap).toBe(true) // a blank hour breaks the line
+    expect(out.last).toBe(1719)
+    expect(out.h7).toEqual([5, 6]) // not in hist: the 7-day hourly table
+    expect(out.none).toBe(true)
+    expect(out.chartShown).toBe(true)
+    expect(out.empty).toBe(false)
+    expect(out.lines).toBeGreaterThan(60) // price segments (72 hours, one gap) plus the dashed 7-day line when priced
+    expect(out.sel).toBe(true)
+  })
   it('money: whole gold from 100g, gold + silver, silver + copper; sign; a dash for none', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local m, p = BavvbScanBSF.money, BavvbScanBSF.profit

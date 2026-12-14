@@ -933,7 +933,8 @@ local function craftSub(x)
   local parts = {}
   local held = x.product and M.stockCount(x.product) or 0
   local target = x.product and M.craftedTarget(x.product)
-  if target then parts[#parts + 1] = held .. " held · target " .. target
+  if target then -- green once the target is met (Josh, 2026-12-13)
+    parts[#parts + 1] = (held >= target and paint(held .. " held", C.pos) or (held .. " held")) .. " · target " .. target
   elseif held > 0 then parts[#parts + 1] = held .. " held" end
   if x.queued then parts[#parts + 1] = paint(x.queued .. " queued" .. (x.avg and " · average figures" or ""), C.gold) end
   if not x.known and x.star then parts[#parts + 1] = "not known here" end
@@ -1991,6 +1992,162 @@ local function makeQueue(parent)
   return v
 end
 
+-- ---------- price chart (Stock tab, Josh 2026-12-13) ----------
+-- The selected material's hourly cheapest 15% on this faction's house (FavCore.history), as Forever Market's Price
+-- history: one line in the faction's colour, breaking where an hour had no listings; a dashed line at the 7-day price
+-- (= the row's Max price); ranges 3d / 7d / 14d / 30d (remembered); hover = time and price. Price only (Josh: no units).
+local FACTION_COLOR = { Alliance = { 0.239, 0.541, 0.941 }, Horde = { 0.878, 0.325, 0.247 } } -- Market's #3d8af0 / #e0533f
+local CHART_RANGES = { 3, 7, 14, 30 }
+local dateText = date or (os and os.date)
+local timeOf = time or (os and os.time)
+local function makeChart(parent)
+  local ch = CreateFrame("Frame", nil, parent)
+  ch:SetHeight(250)
+  ch.bg = tex(ch, "BACKGROUND", C.panel); ch.bg:SetAllPoints()
+  ch.title = text(ch, 13, "semi", C.text); ch.title:SetPoint("TOPLEFT", 14, -12)
+  ch.sub = text(ch, 12, "regular", C.muted); ch.sub:SetPoint("LEFT", ch.title, "RIGHT", 10, 0)
+  ch.ranges = {}
+  for i = #CHART_RANGES, 1, -1 do
+    local d = CHART_RANGES[i]
+    local b = button(ch, d .. "d", "ghost", function() BavvbScanDB.bsfChartDays = d; refresh() end, 40)
+    b:SetHeight(22)
+    if i == #CHART_RANGES then b:SetPoint("TOPRIGHT", -10, -8) else b:SetPoint("RIGHT", ch.ranges[i + 1], "LEFT", -4, 0) end
+    ch.ranges[i] = b
+  end
+  ch.plot = CreateFrame("Frame", nil, ch)
+  ch.plot:SetPoint("TOPLEFT", 78, -42); ch.plot:SetPoint("BOTTOMRIGHT", -18, 28)
+  ch.empty = text(ch, 13, "regular", C.faint, "CENTER"); ch.empty:SetPoint("CENTER", ch.plot, "CENTER")
+  ch.lines, ch.grid, ch.ylab, ch.xlab = {}, {}, {}, {}
+  local function pool(list, make, i) local o = list[i]; if not o then o = make(); list[i] = o end; o:Show(); return o end
+  local function line(i)
+    return pool(ch.lines, function()
+      local l = ch.plot:CreateLine(nil, "ARTWORK")
+      l:SetThickness(2)
+      return l
+    end, i)
+  end
+  ch.vline = tex(ch.plot, "OVERLAY", C.line2); ch.vline:SetWidth(1); ch.vline:Hide()
+  ch.dot = tex(ch.plot, "OVERLAY", C.text); ch.dot:SetSize(6, 6); ch.dot:Hide()
+  ch.readout = text(ch, 12, "medium", C.text, "RIGHT"); ch.readout:SetPoint("RIGHT", ch.ranges[1], "LEFT", -14, 0)
+  ch.refLabel = text(ch.plot, 11, "regular", C.muted, "RIGHT")
+
+  -- hover: the nearest hour with a price
+  ch.plot:EnableMouse(true)
+  local function hover()
+    local s = ch.drawn
+    if not s or not s.pts or #s.pts == 0 then return end
+    local x = GetCursorPosition() / (ch.plot:GetEffectiveScale() or 1) - (ch.plot:GetLeft() or 0)
+    local best, bd
+    for _, p in ipairs(s.pts) do
+      if p[2] then
+        local d = math.abs(s.xOf(p[1]) - x)
+        if not bd or d < bd then best, bd = p, d end
+      end
+    end
+    if not best then return end
+    local px, py = s.xOf(best[1]), s.yOf(best[2])
+    ch.vline:ClearAllPoints(); ch.vline:SetPoint("TOPLEFT", ch.plot, "TOPLEFT", px, 0); ch.vline:SetPoint("BOTTOMLEFT", ch.plot, "BOTTOMLEFT", px, 0); ch.vline:Show()
+    ch.dot:ClearAllPoints(); ch.dot:SetPoint("CENTER", ch.plot, "BOTTOMLEFT", px, py); ch.dot:Show()
+    ch.readout:SetText(paint(dateText("%a %d %b %H:%M", best[1]), C.muted) .. "   " .. money(best[2]))
+  end
+  ch.plot:SetScript("OnEnter", function(self) self:SetScript("OnUpdate", hover) end)
+  ch.plot:SetScript("OnLeave", function(self) self:SetScript("OnUpdate", nil); ch.vline:Hide(); ch.dot:Hide(); ch.readout:SetText("") end)
+
+  -- name: the item's name (coloured); hist: FavCore.history; ref: the 7-day price or nil; faction: for the colour
+  function ch.Draw(self, name, hist, ref, faction, days)
+    for i, d in ipairs(CHART_RANGES) do
+      local b = self.ranges[i]
+      local on, avail = d == days, (not hist) or d <= (hist.days or 7)
+      local c = on and C.gold or (avail and C.muted or C.faint)
+      b.label:SetTextColor(c[1], c[2], c[3])
+      b.tip = (not avail) and { d .. " days", "Only " .. (hist and hist.days or 7) .. " days of history for this item in the hourly price file. Items on the Stock tab get 30 days from the next hourly sync." } or nil
+    end
+    self.title:SetText(name or "")
+    self.sub:SetText((faction or "?") .. " · cheapest 15% per unit, hourly")
+    self.readout:SetText("")
+    local pts = hist and hist.points or {}
+    local lo, hi
+    for _, p in ipairs(pts) do if p[2] then lo = math.min(lo or p[2], p[2]); hi = math.max(hi or p[2], p[2]) end end
+    if ref then lo = math.min(lo or ref, ref); hi = math.max(hi or ref, ref) end
+    local W, H = self.plot:GetWidth() or 0, self.plot:GetHeight() or 0
+    local key = table.concat({ tostring(name), tostring(hist and hist.to), #pts, tostring(ref), tostring(days), math.floor(W), math.floor(H) }, "|")
+    if key == self.key then return end
+    self.key = key
+    for _, o in ipairs(self.lines) do o:Hide() end
+    for _, o in ipairs(self.grid) do o:Hide() end
+    for _, o in ipairs(self.ylab) do o:Hide() end
+    for _, o in ipairs(self.xlab) do o:Hide() end
+    self.refLabel:Hide()
+    if not lo or #pts == 0 or W <= 0 or H <= 0 then
+      self.drawn = nil
+      self.empty:SetText(hist and "No prices in this range." or "No price history for this item in the hourly price file yet.")
+      self.empty:Show()
+      return
+    end
+    self.empty:Hide()
+    if hi == lo then lo, hi = lo * 0.95, hi * 1.05 end
+    local pad = (hi - lo) * 0.08
+    lo, hi = math.max(0, lo - pad), hi + pad
+    local t0, t1 = hist.from, hist.to
+    local function xOf(t) return (t - t0) / math.max(1, t1 - t0) * W end
+    local function yOf(v) return (v - lo) / (hi - lo) * H end
+    self.drawn = { pts = pts, xOf = xOf, yOf = yOf }
+    -- grid and price labels: four steps
+    for k = 0, 3 do
+      local v = lo + (hi - lo) * k / 3
+      local g = pool(self.grid, function() return tex(self.plot, "BACKGROUND", C.rowline) end, k + 1)
+      g:ClearAllPoints(); g:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", 0, yOf(v)); g:SetPoint("BOTTOMRIGHT", self.plot, "BOTTOMRIGHT", 0, yOf(v)); g:SetHeight(1)
+      local l = pool(self.ylab, function() return text(self, 11, "regular", C.muted, "RIGHT") end, k + 1)
+      l:ClearAllPoints(); l:SetPoint("RIGHT", self.plot, "BOTTOMLEFT", -8, yOf(v)); l:SetText(money(v))
+    end
+    -- day labels at local midnights, every 1 / 1 / 2 / 5 days
+    local step = days <= 7 and 1 or (days <= 14 and 2 or 5)
+    local d0 = dateText("*t", t0)
+    local mid = timeOf({ year = d0.year, month = d0.month, day = d0.day, hour = 0, min = 0, sec = 0 }) + 86400
+    local n, k = 0, 0
+    while mid <= t1 and k < 62 do -- 62: a hard stop, whatever the clock functions do
+      if k % step == 0 then
+        n = n + 1
+        local l = pool(self.xlab, function() return text(self, 11, "regular", C.muted, "CENTER") end, n)
+        l:ClearAllPoints(); l:SetPoint("TOP", self.plot, "BOTTOMLEFT", xOf(mid), -6); l:SetText(dateText("%d %b", mid))
+        local g = pool(self.grid, function() return tex(self.plot, "BACKGROUND", C.rowline) end, 4 + n)
+        g:ClearAllPoints(); g:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", xOf(mid), 0); g:SetPoint("TOPLEFT", self.plot, "TOPLEFT", xOf(mid), 0); g:SetWidth(1)
+      end
+      k = k + 1
+      -- the next local midnight: a day on, snapped back to midnight (a clock change makes a day 23 or 25 hours)
+      local dt = dateText("*t", mid + 86400 + 7200)
+      mid = timeOf({ year = dt.year, month = dt.month, day = dt.day, hour = 0, min = 0, sec = 0 })
+    end
+    -- the 7-day price, dashed
+    local nl = 0
+    if ref then
+      local y, x = yOf(ref), 0
+      while x < W do
+        nl = nl + 1
+        local l = line(nl)
+        l:SetThickness(1); l:SetColorTexture(C.muted[1], C.muted[2], C.muted[3], 0.8)
+        l:SetStartPoint("BOTTOMLEFT", self.plot, x, y); l:SetEndPoint("BOTTOMLEFT", self.plot, math.min(W, x + 6), y)
+        x = x + 11
+      end
+      self.refLabel:ClearAllPoints(); self.refLabel:SetPoint("BOTTOMRIGHT", self.plot, "BOTTOMRIGHT", -2, y + 3)
+      self.refLabel:SetText("7-day " .. money(ref)); self.refLabel:Show()
+    end
+    -- the price line, broken where an hour had no price
+    local fc = FACTION_COLOR[faction] or C.blue
+    local prev
+    for _, p in ipairs(pts) do
+      if p[2] and prev and prev[2] then
+        nl = nl + 1
+        local l = line(nl)
+        l:SetThickness(2); l:SetColorTexture(fc[1], fc[2], fc[3], 1)
+        l:SetStartPoint("BOTTOMLEFT", self.plot, xOf(prev[1]), yOf(prev[2])); l:SetEndPoint("BOTTOMLEFT", self.plot, xOf(p[1]), yOf(p[2]))
+      end
+      prev = p
+    end
+  end
+  return ch
+end
+
 -- ---------- the Stock tab (step 5) ----------
 -- The Stock tab (2.19's targets): crafted goods (target, held, to craft, cover − n +; Queue shortfall)
 -- and materials (target, grey when it comes from the covers; held; to buy; max price = the 7-day price; held value; to
@@ -2069,7 +2226,7 @@ local function makeStock(parent)
   end
   v.cTitle, v.mTitle = title("CRAFTED GOODS"), title("MATERIALS")
   v.cHint = text(c, 12, "regular", C.faint); v.cHint:SetText("right-click a recipe in Crafts to add one")
-  v.mHint = text(c, 12, "regular", C.faint); v.mHint:SetText("both accounts · what's short goes on the Auctionator list")
+  v.mHint = text(c, 12, "regular", C.faint); v.mHint:SetText("both accounts · what's short goes on the Auctionator list · click one for its price history")
   v.cHead, v.mHead = header(CC), header(MC)
   v.cRows, v.mRows = {}, {}
   local function cell(r, cols, i)
@@ -2094,7 +2251,7 @@ local function makeStock(parent)
     r.target:SetHeight(22)
     r.target:SetPoint("RIGHT", r, "RIGHT", -(colX(cols, 1) + 6), 0)
     r:SetScript("OnEnter", function(self) self.bg:SetAlpha(1); if self.tip then showTip(self, self.tip) end end)
-    r:SetScript("OnLeave", function(self) self.bg:SetAlpha(0); hideTip() end)
+    r:SetScript("OnLeave", function(self) if not self.isSel then self.bg:SetAlpha(0) end; hideTip() end)
     return r
   end
   local function craftedRow(i)
@@ -2116,6 +2273,10 @@ local function makeStock(parent)
     if r then return r end
     r = baseRow(MC)
     r.held, r.short, r.max, r.value, r.fill = cell(r, MC, 2), cell(r, MC, 3), cell(r, MC, 4), cell(r, MC, 5), cell(r, MC, 6)
+    -- click: its price history in the chart below (the Queue's selected-row look: gold mark, darker band)
+    r.mark = tex(r, "ARTWORK", C.gold)
+    r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2); r.mark:Hide()
+    r:SetScript("OnClick", function(self) state.ssel = self.item; refresh() end)
     v.mRows[i] = r
     return r
   end
@@ -2127,6 +2288,7 @@ local function makeStock(parent)
   setFont(v.total.value, "semi", 14); setFont(v.total.fill, "semi", 14)
   v.total.note = text(v.total, 12, "regular", C.muted); v.total.note:SetPoint("LEFT", v.total.k, "RIGHT", 12, 0)
   v.empty1 = text(c, 13, "regular", C.faint); v.empty2 = text(c, 13, "regular", C.faint)
+  v.chart = makeChart(c)
 
   function v.Update(self, fav)
     local res = M.prices(fav)
@@ -2178,6 +2340,10 @@ local function makeStock(parent)
     self.mHead:ClearAllPoints(); self.mHead:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); self.mHead:SetPoint("RIGHT", c, "RIGHT", -8, 0)
     y = y - 26
     local heldValue, fillCost, unpriced = 0, 0, 0
+    local selLine
+    for _, l in ipairs(lines.m) do if l.id == state.ssel then selLine = l end end
+    selLine = selLine or lines.m[1]
+    state.ssel = selLine and selLine.id
     for i, l in ipairs(lines.m) do
       local r = materialRow(i)
       r:ClearAllPoints(); r:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y); r:SetPoint("RIGHT", c, "RIGHT", -8, 0)
@@ -2194,7 +2360,7 @@ local function makeStock(parent)
       r.target.label:SetTextColor(tc[1], tc[2], tc[3])
       r.target.onClick = function() if BavvbScanAskTarget then BavvbScanAskTarget(id, "m", name) end end
       r.target.tip = { "Target", "Click to change it: a number of your own, blank = from the covers, 0 removes it." }
-      r.held:SetText(tostring(l.held))
+      r.held:SetText(l.held >= l.target and paint(tostring(l.held), C.pos) or tostring(l.held)) -- green: target met (Josh, 2026-12-13)
       r.short:SetText(l.short > 0 and paint(tostring(l.short), C.neg) or "")
       r.max:SetText(w and money(w) or paint("none", C.faint))
       r.value:SetText((hv and hv > 0) and money(hv) or "")
@@ -2207,6 +2373,11 @@ local function makeStock(parent)
       t[#t + 1] = { "Max price (7-day)", w and money(w) or "none" }
       if l.short > 0 and not w then t[#t + 1] = paint("No 7-day price: not put on the list.", C.neg) end
       r.tip = t
+      r.item = id
+      r.isSel = (l == selLine)
+      local bc = r.isSel and C.sel or C.hover
+      r.bg:SetColorTexture(bc[1], bc[2], bc[3]); r.bg:SetAlpha(r.isSel and 1 or 0)
+      if r.isSel then r.mark:Show() else r.mark:Hide() end
       r:Show()
       y = y - 30
     end
@@ -2224,6 +2395,16 @@ local function makeStock(parent)
       self.total:Show()
       y = y - 38
     end
+    -- the selected material's price history
+    if selLine then
+      local days = BavvbScanDB.bsfChartDays or 7
+      local qc = qualityColor(selLine.id)
+      self.chart:ClearAllPoints(); self.chart:SetPoint("TOPLEFT", c, "TOPLEFT", 8, y - 8); self.chart:SetPoint("RIGHT", c, "RIGHT", -8, 0)
+      self.chart:Show()
+      self.chart:Draw(qc and paint(selLine.name, qc) or selLine.name, Core.history(BavvbScanApi, res.faction, selLine.id, days),
+        week(selLine.id), res.faction, days)
+      y = y - 266
+    else self.chart:Hide() end
     self.note:SetText(state.snote or "")
     c:SetHeight(-y + 30)
   end

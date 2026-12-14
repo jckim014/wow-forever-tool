@@ -484,6 +484,34 @@ function C.hourlyData(api, faction)
   return f._hd
 end
 
+-- One item's price history on a faction for the Stock tab's chart (Josh, 2026-12-13): the hourly cheapest 15% over the
+-- last `days` before the newest snapshot, from ApiPrices.lua's 30-day `hist` table (Stock materials) when it has the
+-- item, else the 7-day `hourly` table (recipe reagents). Returns { points = { { t, v or false }, ... } (false = no
+-- price that hour: the line breaks), from = first time asked for, to = newest time, days available } or nil.
+function C.history(api, faction, id, days)
+  local f = api and api[faction]
+  if not f then return nil end
+  local hoursStr, str, avail
+  if f.hist and f.histHours and f.hist[id] then hoursStr, str, avail = f.histHours, f.hist[id], 30
+  elseif f.hourly and f.hours and f.hourly[id] then hoursStr, str, avail = f.hours, f.hourly[id], 7 end
+  if not str then return nil end
+  local times = {}
+  for x in string.gmatch(hoursStr, "[^,]+") do times[#times + 1] = tonumber(x) end
+  local to = times[#times]
+  if not to then return nil end
+  local from = to - (days or avail) * 86400
+  local pts, i = {}, 0
+  for x in string.gmatch(str .. ",", "([^,]*),") do
+    i = i + 1
+    local t = times[i]
+    if t and t >= from then
+      local v = tonumber(x)
+      pts[#pts + 1] = { t, (v and v > 0) and v or false }
+    end
+  end
+  return { points = pts, from = from, to = to, days = avail }
+end
+
 -- Percentile of a sorted array, linear between neighbours (as the sync's percentile()).
 local function percentile(v, p)
   local x = (#v - 1) * p

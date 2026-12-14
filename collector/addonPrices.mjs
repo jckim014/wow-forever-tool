@@ -18,6 +18,9 @@
 // Since 2026-12-12 each faction also carries `ladder = { [id] = "count:buyout,..." }`: every listing of the recipe
 // file's reagents in the newest snapshot (same unit price merged; the format of a /bscan), so the crafting window can
 // leave out cheap outliers and price the queue's amounts at depth (FavCore.reagentSummary, queuePrices).
+// Since 2026-12-13 each faction also carries `histHours = "t1,..."` and `hist = { [id] = "c1,c2,,c4" }`: the same
+// hourly cheapest 15% over HISTORY_DAYS (30) for the materials on the Stock tab (stock targets of kind "m" in either
+// account's saved BavvbScan data), for the price chart under the Stock tab's materials (Josh: 3d / 7d / 14d / 30d).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -60,6 +63,12 @@ export function addonPricesLua(houses, now = Date.now()) {
     if (h.hourly) {
       out.push(`  }, hours = "${h.hourly.times.join(',')}", hourly = {`);
       for (const [item, vals] of Object.entries(h.hourly.items).sort((a, b) => a[0] - b[0])) {
+        out.push(`    [${item}] = "${vals.map((c) => (c == null ? '' : String(Math.round(c)))).join(',')}",`);
+      }
+    }
+    if (h.hist) {
+      out.push(`  }, histHours = "${h.hist.times.join(',')}", hist = {`);
+      for (const [item, vals] of Object.entries(h.hist.items).sort((a, b) => a[0] - b[0])) {
         out.push(`    [${item}] = "${vals.map((c) => (c == null ? '' : String(Math.round(c)))).join(',')}",`);
       }
     }
@@ -132,8 +141,8 @@ export const HOURLY_DAYS = 7, HOURLY_CARRY_HOURS = 3;
 /** The house's hourly cheapest15 (> 0) for `items` over the `HOURLY_DAYS` up to `t`, aligned to the house's snapshot
  * times; a missing price takes the last one up to HOURLY_CARRY_HOURS earlier, else null. -> { times, items: { id: [..] } }
  * (items with no price at all left out). */
-export function hourlyPrices(db, house, t, items) {
-  const from = t - HOURLY_DAYS * 86400;
+export function hourlyPrices(db, house, t, items, days = HOURLY_DAYS) {
+  const from = t - days * 86400;
   const times = db.prepare('SELECT DISTINCT t FROM snapshot_houses WHERE house = ? AND t > ? AND t <= ? ORDER BY t').all(house, from, t).map((r) => r.t);
   const q = db.prepare('SELECT t, cheapest15 c FROM prices WHERE item = ? AND house = ? AND t > ? AND t <= ? AND cheapest15 > 0');
   const out = {};
@@ -193,8 +202,44 @@ export function favoriteReagents(text) {
   return [...ids].sort((a, b) => a - b);
 }
 
+export const HISTORY_DAYS = 30;
+
+/** Pure: the material item IDs on the Stock tab from one saved BavvbScan.lua's text: entries of `["stockTargets"]` with
+ * `["k"] = "m"` (own target or from the covers). Removed targets (n = 0 without auto) are left out. */
+export function stockMaterials(text) {
+  const start = text.indexOf('["stockTargets"] = {');
+  if (start < 0) return [];
+  let depth = 0, end = -1;
+  for (let i = text.indexOf('{', start); i < text.length; i++) {
+    if (text[i] === '{') depth++;
+    else if (text[i] === '}' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return [];
+  const ids = [];
+  for (const m of text.slice(start, end).matchAll(/\[(\d+)\] = \{([^{}]*)\}/g)) {
+    const body = m[2];
+    if (!/\["k"\] = "m"/.test(body)) continue;
+    const n = Number(/\["n"\] = (\d+)/.exec(body)?.[1] ?? 0);
+    if (n > 0 || /\["auto"\] = true/.test(body)) ids.push(Number(m[1]));
+  }
+  return ids;
+}
+
+/** The Stock tab's materials across every account's saved BavvbScan data (WTF/Account/<acct>/SavedVariables). */
+export function stockMaterialsFromWtf(accountDir) {
+  const ids = new Set();
+  let accts = [];
+  try { accts = fs.readdirSync(accountDir); } catch { return []; }
+  for (const a of accts) {
+    let text;
+    try { text = fs.readFileSync(path.join(accountDir, a, 'SavedVariables', 'BavvbScan.lua'), 'latin1'); } catch { continue; }
+    for (const id of stockMaterials(text)) ids.add(id);
+  }
+  return [...ids].sort((a, b) => a - b);
+}
+
 /** Newest snapshot's rows per faction from market.db (plus sold/day when a sales doc is given, and the 7-day price). */
-export function addonPricesFromDb(db, sales = null, reagents = null, rawRoot = null) {
+export function addonPricesFromDb(db, sales = null, reagents = null, rawRoot = null, materials = null) {
   const sold = soldByFaction(sales);
   const houses = {};
   for (const [faction, house] of Object.entries(ADDON_HOUSES)) {
@@ -205,6 +250,9 @@ export function addonPricesFromDb(db, sales = null, reagents = null, rawRoot = n
     if (sold[faction]) houses[faction].sold = sold[faction];
     try { houses[faction].week = weekPrices(db, house, t); } catch { /* no week table: the window just shows no marks */ }
     try { houses[faction].range = rangePrices(db, house, t); } catch { /* no range: TSM's BSLow / BSHigh stay blank */ }
+    if (materials?.length) {
+      try { houses[faction].hist = hourlyPrices(db, house, t, materials, HISTORY_DAYS); } catch { /* no history: the chart says so */ }
+    }
     if (reagents?.length) {
       try { houses[faction].hourly = hourlyPrices(db, house, t, reagents); } catch { /* no history: the hover just leaves it out */ }
       try {
@@ -225,7 +273,8 @@ export function writeAddonPrices(db, dir = ADDON_DIR, now = Date.now(), sales = 
   }
   let reagents = null;
   try { reagents = favoriteReagents(fs.readFileSync(path.join(dir, 'Favorites.lua'), 'utf8')); } catch { /* no Favorites.lua yet */ }
-  const houses = addonPricesFromDb(db, sales, reagents, rawRoot);
+  const materials = stockMaterialsFromWtf(process.env.FOREVER_WTF_ACCOUNTS || path.join(dir, '..', '..', '..', 'WTF', 'Account'));
+  const houses = addonPricesFromDb(db, sales, reagents, rawRoot, materials);
   const file = path.join(dir, 'ApiPrices.lua');
   fs.writeFileSync(file + '.tmp', addonPricesLua(houses, now));
   fs.renameSync(file + '.tmp', file);

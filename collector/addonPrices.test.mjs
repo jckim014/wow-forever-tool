@@ -131,3 +131,49 @@ test('addonPricesLua writes the ladder table', () => {
   const lua = addonPricesLua({ Alliance: { house: 111, t: 5, rows: [{ item: 5, lowest: 1, median: 2, cheapest15: 3 }], ladder: { 5: '1:90,7:700' } } }, 0);
   assert.match(lua, /\}, ladder = \{\n {4}\[5\] = "1:90,7:700",\n {2}\} \},/);
 });
+
+test('addonPricesLua: histHours and hist after hourly (Stock tab chart), blanks kept blank, whole copper', () => {
+  const lua = addonPricesLua({ Alliance: { house: 111, t: 9, rows: [], hourly: { times: [8, 9], items: { 5: [1, 2] } }, hist: { times: [1, 8, 9], items: { 7: [300.4, null, 320] } } } }, 0);
+  assert.match(lua, /\[5\] = "1,2",\n {2}\}, histHours = "1,8,9", hist = \{\n {4}\[7\] = "300,,320",\n {2}\} \},/);
+});
+
+test('stockMaterials: kind "m" targets (own or from the covers) from a saved BavvbScan.lua; crafted and removed ones left out', async () => {
+  const { stockMaterials } = await import('./addonPrices.mjs');
+  const text = `BavvbScanDB = {
+["stockTargets"] = {
+[12803] = {
+["k"] = "m",
+["t"] = 1,
+["auto"] = true,
+["n"] = 0,
+},
+[1529] = {
+["k"] = "m",
+["n"] = 48,
+},
+[15407] = {
+["k"] = "m",
+["n"] = 0,
+},
+[252486] = {
+["n"] = 5,
+["k"] = "c",
+["cover"] = 12,
+},
+},
+["other"] = { [99] = { ["k"] = "m", ["n"] = 3 } },
+}`;
+  assert.deepEqual(stockMaterials(text), [12803, 1529]);
+  assert.deepEqual(stockMaterials('BavvbScanDB = {}'), []);
+});
+
+test('hourlyPrices: a longer window when asked (30 days for the Stock chart)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { hourlyPrices, HISTORY_DAYS } = await import('./addonPrices.mjs');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE snapshot_houses (t INTEGER, house INTEGER); CREATE TABLE prices (item INTEGER, house INTEGER, t INTEGER, lowest INTEGER, median INTEGER, cheapest15 INTEGER, units INTEGER, listings INTEGER)');
+  const now = 100 * 86400, old = now - 20 * 86400;
+  for (const t of [old, now]) { db.prepare('INSERT INTO snapshot_houses VALUES (?, 111)').run(t); db.prepare('INSERT INTO prices VALUES (5, 111, ?, 1, 1, 50, 1, 1)').run(t); }
+  assert.deepEqual(hourlyPrices(db, 111, now, [5]).times, [now]);
+  assert.deepEqual(hourlyPrices(db, 111, now, [5], HISTORY_DAYS), { times: [old, now], items: { 5: [50, 50] } });
+});
