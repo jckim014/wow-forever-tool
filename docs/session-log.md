@@ -553,3 +553,16 @@ are normal background Node processes; don't stop them).
   dialogs; tests moved to the model and BSF). After the switch: inventory basis in Queue rows, queued Crafts rows as
   averages (his call over my marginal suggestion), Keep % and max prices with inventory, inline Add on Crafts rows,
   Auctionator list in the Queue's order. 65 addon tests, 235 overall.
+
+2026-12-13 evening (ed09014 + sign-off commit, pushed): Queue bag counts "stuck" during crafting. First fix: BSF redraws
+  again 1.2 s after a bag change (PriceSource empties its held cache a second time after 1 s; nothing redrew after
+  it). Real cause found from his /run output and screenshot: counts were right (67 Living Essence everywhere); the
+  2.27 rule skipped held units paid above today's price (19 at 5g48s used, 48 at 5g92s skipped vs 5g66s today; 48
+  Enchanted Leather all skipped as the dearest lots under cheapest-first). His design: bags always used > buy when
+  cheaper > other inventory; built in Model.fromStock with two tests. (My first /run used the removed global
+  GetItemCount: the Forever client needs C_Item.GetItemCount.) Gold-leak audit: no bug found; realized +6,583g on
+  53,096g since 12-05 (Alliance, Market's crafting code on the ledger); vendor prices genuine; yields match (GAE 1.15
+  vs 1); 235 + 77 tests pass; Arcane Salvager setting (deMult 1.1) to confirm. Dreamfoil: 900 bought on John at
+  75s 61c vs Simone's 3:36 PM scan 73s 98c -> Queue said buy 720. Commodity buys arrive as one mail of hundreds of
+  units (no per-listing match); subtracting his 900 only moves the price to ~74s 25c, so the market moved. Both a
+  purchase-time rule and the subtraction are paused (CLAUDE.md Open items); workaround /bscan on the crafting character.

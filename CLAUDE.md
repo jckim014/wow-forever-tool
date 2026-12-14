@@ -416,7 +416,19 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-12 to 12-13, last): **/bsf UI overhaul done** (BavvbScan 2.21-2.31, 8b4d439 ..
+**Where we left off** (2026-12-13 evening, last): Queue fixes from Josh's crafting session (ed09014, pushed at sign
+off; both copied to the WoW folder; Josh: "works now"): units in the bags are always used, then stock elsewhere only
+where paid at most today's price, then buy (Living Essence / Enchanted Leather had been listed to buy because they
+were bought above today's price); BSF redraws again 1.2 s after a bag change (counts read before TSM caught up).
+**Gold-leak audit** (Josh asked; no code changes): code read (FavCore, Model, Book lots) with no arithmetic bug found;
+real results from the ledger via Market's Crafting code, Alliance since 12-05: 53,096g sales, 46,272g cost, 242g
+deposits = +6,583g (12%), only Elixir of the Whale lost (-11.74g over 20); vendor-priced reagents genuine; units made
+match 2,000+ crafts (Greater Arcane Elixir really 1.15, BSF assumes 1: conservative). Asked him to confirm the Arcane
+Salvager (deMult 1.1 in his settings; DE values 10% high if the disenchanter lacks it), unanswered. Then the Dreamfoil
+case: paused at his request (Open items). Audit scripts were in the session scratchpad only (fengari runner loading
+FavCore.lua with the real Favorites.lua / ApiPrices.lua / SavedVariables; easy to rebuild).
+
+Before that (2026-12-12 to 12-13): **/bsf UI overhaul done** (BavvbScan 2.21-2.31, 8b4d439 ..
 f87065b, all pushed; every change copied to the WoW folder, copy log in docs/bavvbscan.md). Before it, 2.21-2.28:
 "(held/target)" names, Stock on/off for Make list, paid cost beside today's, won mails at what was paid, paid cost
 cheapest first, Crafts profit at the cheaper of stock or buying, Get column, Rune Thread on the AH at most 50s.
@@ -599,6 +611,18 @@ Open items to raise when relevant:
   gaps: the batch time updates after each craft, not every second (old window ticked; offered); each character must
   open a profession once before its known recipes are read (Josh: "at some point"); a greyed "next craft" hover line
   only if queuing past cheap stock ever misleads him (talked through, not wanted now).
+- **Queue "cost more than buying" after a price move** (2026-12-13, Josh: hold for later, worried about unintended
+  consequences; don't build until he raises it): John bought 900 Dreamfoil at 75s 61c and mailed them to Simone; her
+  3:36 PM scan priced it at 73s 98c, so the Queue (paid-vs-today rule for stock outside the bags) said buy 720. Not
+  mainly his own buying: the scan had 3,363 units around 74s; removing his 900 cheapest only lifts it to ~74s 25c
+  (commodity buys arrive as one mail of hundreds of units, so per-listing matching is impossible). Candidate rule,
+  not built: stock bought after the price data's time counts as at today's price (purchase = newer price evidence);
+  needs the record time (won mails unopened have none). Also offered, not chosen: this character's mailbox counted
+  like the bags. Workaround: /bscan on the crafting character. Subtracting his purchases from the scan (cheapest units
+  first) also paused (Josh asked my view): helps only thin markets (stale cheap depth cost could understate the queue's
+  cost); records are timed at mail opening, so a buy before the scan opened after it would be removed twice (price too
+  high); others' buying not captured. My view: a rescan after buying is the real fix; revisit only if thin buy-outs
+  queued without a rescan start showing too-cheap costs or max prices.
 - /bsf spike marker step 2, offered not built (2026-12-04): value products at the lower of today's and the 7-day price
   (a calculation change; the web app would need it too for parity). Only if the marker alone isn't enough.
 - **Sale estimate** (2026-12-04): an overcount claim (4-10x TSM for herbs) was tested on Josh's TSM records and not
