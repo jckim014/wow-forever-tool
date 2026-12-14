@@ -2556,7 +2556,7 @@ end
 hookHost()
 
 local ev = CreateFrame("Frame")
-local pending, bagsPending = false, false
+local pending, bagsPending, settleGen = false, false, 0
 ev:SetScript("OnEvent", function(_, event, arg)
   if event == "ADDON_LOADED" then
     if arg == "Blizzard_Professions" then hookHost() end
@@ -2575,6 +2575,13 @@ ev:SetScript("OnEvent", function(_, event, arg)
       bagsPending = true
       C_Timer.After(0.5, function() bagsPending = false; refresh() end)
     end
+    -- and once more after the counts have settled (Josh, 2026-12-13: the Queue's bag counts lagged during a crafting
+    -- session): counts read in the first second can be TSM's old ones, so PriceSource.lua empties its held cache again
+    -- a second after the change; without a redraw after that, BSF kept the old counts until the next bag change.
+    -- Only the last bag change of a run of crafts gets this redraw.
+    settleGen = settleGen + 1
+    local gen = settleGen
+    C_Timer.After(1.2, function() if gen == settleGen then refresh() end end)
   end
 end)
 for _, e in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED" }) do pcall(ev.RegisterEvent, ev, e) end

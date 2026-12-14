@@ -369,15 +369,21 @@ end
 -- stock", and show what to grab): on each AH line, the units held anywhere (both accounts) are used unless they were
 -- paid more than today's price (then buying is cheaper); the rest is bought. Sets l.held (used from stock), l.buy,
 -- l.get (to fetch: used beyond what the bags hold), l.where, l.dearer (held but dearer than buying).
+-- Order (Josh, 2026-12-13: Living Essence and Enchanted Leather in the bags were listed to buy, because they had been
+-- bought above today's price): units in this character's bags are always used; then units held elsewhere (bank, mail,
+-- alts, the other account) only where paid at most today's price, the bag units taking the cheapest lots first; the
+-- rest is bought.
 local function fromStock(need, res)
   for _, l in ipairs(need.buy) do
     local w = whereHeld(l.item)
-    local ok = w.total
+    local bags = math.min(l.need, w.bags)
+    local other = math.max(0, w.total - w.bags)
     local p = res.book.price(l.item).reagent
     if p and BavvbScanLots and BavvbScanBookCore then
-      ok = math.min(ok, math.floor(BavvbScanBookCore.unitsAtOrBelow(BavvbScanLots(l.item, res.faction), stockCount(l.item), p) + 1e-9))
+      local cheap = math.floor(BavvbScanBookCore.unitsAtOrBelow(BavvbScanLots(l.item, res.faction), stockCount(l.item), p) + 1e-9)
+      other = math.min(other, math.max(0, cheap - bags))
     end
-    local use = math.min(l.need, ok)
+    local use = bags + math.min(l.need - bags, other)
     l.held, l.buy = use, l.need - use
     l.get = math.max(0, use - w.bags)
     l.where, l.dearer = w, math.max(0, math.min(l.need, w.total) - use)

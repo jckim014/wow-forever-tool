@@ -1598,10 +1598,20 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       l = herb()
       o.dear = { l.need, l.where.bags, l.get, l.buy }
       o.where = { held = l.held, bags = l.where.bags, here = l.where.here, alts = l.where.alts, partner = l.where.partner, dearer = l.dearer }
+      -- every unit paid more than today (Josh, 2026-12-13): the one in the bags is still used, the rest bought
+      BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "6:99999" } } }
+      l = herb()
+      o.allDear = { l.need, l.where.bags, l.get, l.buy }
+      -- the bags hold the whole need, all paid more than today: nothing to buy
+      BAVVB_BAGS[8] = 4
+      l = herb()
+      o.bagsCover = { l.need, l.where.bags, l.get, l.buy }
       return o`)
     // need, bags, get, buy
     expect(out.cheap).toEqual([4, 1, 3, 0])
     expect(out.dear).toEqual([4, 1, 1, 2])
+    expect(out.allDear).toEqual([4, 1, 0, 3])
+    expect(out.bagsCover).toEqual([4, 4, 0, 0])
     expect(out.where).toEqual({ held: 2, bags: 1, here: 1, alts: 3, partner: 1, dearer: 2 })
   })
 })
