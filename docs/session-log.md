@@ -594,3 +594,13 @@ are normal background Node processes; don't stop them).
 - Later: explained unopened won mails (2.24: counted at paid price everywhere once a mailbox visit reads them). Josh
   flagged the Queue's "stock outside the bags only if paid <= today" rule for discussion in the revision. Stock tab
   "Max price" renamed "7-day avg" (7c11584, copied to the WoW folder). Signed off; all pushed.
+
+## 2026-12-14, later
+
+- Talk only (sounding board), no code or data changes; paused items stay paused. Josh is testing a material
+  stockpile (~2,000g Leatherworking mats, ~2,000g Alchemy mats). Discomfort = unfamiliar concentration, not doubt in the
+  thesis; small steps wouldn't test it (a small stockpile is just working inventory). Talked through: holding = loop
+  margin + stock gain/loss (paid vs market at craft time, i.e. BSCost vs BSCostNow); one period can't separate method
+  from tailwind. Josh's framing, accepted: the data is a reliable raw record (are crafts profitable), his own judgment
+  of in-game shifts does the analysis; no tool to judge for him. Offered, not taken: record the stockpile baseline in
+  investment-calls.md; a market.db check of 10-hour drops.

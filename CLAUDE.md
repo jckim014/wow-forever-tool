@@ -448,6 +448,9 @@ Also done 2026-12-14 (7c11584, copied to the WoW folder, not yet seen in game): 
 Next: ask whether anything else about how he plans a batch has changed (he said his workflow is shifting), then a
 mock-up of the detail panel (data/private/ui-mock style) before building. Calculation change: show and get a yes.
 
+Later 2026-12-14: talk only (stockpile experiment, ~4,000g in Leatherworking + Alchemy mats; session log). Josh: the
+data is a reliable raw record of whether crafts pay; his own judgment does the analysis. Paused items unchanged.
+
 Before that (2026-12-13, very last): talk only, a personal sounding-board talk; no code or data changes.
 
 Before that (2026-12-13 late night): talk only, no code or data changes. Malleable Essence (5 per new raid BoE epic; ~20-30 listed): Josh decided not to speculate or hold stock ahead; he buys as needed and earns through crafting. His thesis (his value judgment, not re-argued): early high-value BoE crafts carry wide margins because capital requirements keep competition out, so the scarce input is gold, not essence. Sign the thesis is breaking: essence rising faster than the epic sale prices (= essence became the limited input; rethink crafting volume and expected margin, since a stockpile would have been only ~5 crafts anyway).
