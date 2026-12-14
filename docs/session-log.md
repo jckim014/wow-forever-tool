@@ -591,3 +591,6 @@ are normal background Node processes; don't stop them).
 - Brainstormed a BSF cost redesign (next craft at its cheapest; "good for N crafts at your margin"; caps shared only
   among reagents to buy; editable margin; stock price bands in the reagent hover; Queue keeps depth). Paused for
   sleep; full agreed list in CLAUDE.md "Where we left off". No code changes.
+- Later: explained unopened won mails (2.24: counted at paid price everywhere once a mailbox visit reads them). Josh
+  flagged the Queue's "stock outside the bags only if paid <= today" rule for discussion in the revision. Stock tab
+  "Max price" renamed "7-day avg" (7c11584, copied to the WoW folder). Signed off; all pushed.

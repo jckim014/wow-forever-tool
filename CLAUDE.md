@@ -443,6 +443,8 @@ Flagged for this revision (Josh, 2026-12-14: "might be an unnecessary complicati
 to discuss with you later"): the Queue rule that stock outside the bags (mailbox, bank, alts, other account) is used
 only if paid at most today's price (else "buy"; the Dreamfoil 12-13 case). Discuss before building. Answered, no
 change: unopened won mails count at what was paid everywhere (2.24 wonPending, read at mailbox visits).
+Also done 2026-12-14 (7c11584, copied to the WoW folder, not yet seen in game): Stock tab "Max price" renamed "7-day avg"
+(hover "Average 7-day price (most it buys at)"); the Queue's margin-based "Max price" keeps its name.
 Next: ask whether anything else about how he plans a batch has changed (he said his workflow is shifting), then a
 mock-up of the detail panel (data/private/ui-mock style) before building. Calculation change: show and get a yes.
 
