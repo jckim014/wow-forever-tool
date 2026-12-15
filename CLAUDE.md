@@ -36,7 +36,7 @@ addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> Sav
                                 prices for TSM incl. BSCost = what you paid for the reagents, BSCostNow = market, BSPaid = your purchase cost (PriceSource.lua + a private TSM patch in data/private/tsm-patch;
                                 both accounts' crafts and paid lots via SharedCrafts.lua + PaidCosts.lua, written by collector/paidCosts.mjs,
                                 and live between the two clients: crafts, purchases and stock in one common pool, CraftSync.lua);
-                                crafting book: crafts, auction posts, vendor buys (Book.lua) -> the ledger;
+                                crafting book: crafts, auction posts, vendor buys, own listings at the AH (Book.lua) -> the ledger;
                                 recipe check vs the game on window open, big red warning, game's recipes used (RecipeCheck.lua)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
@@ -417,7 +417,17 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-14, very last): talk only, a personal sounding-board talk; no code or data changes. Before that:
+**Where we left off** (2026-12-14, night): pricing and stock talk for Leatherworking (7-day data). Findings, all from
+private scripts in data/private/raid-cycles/ (margins.mjs, gap24.mjs, reach.mjs, stockrate.mjs; reports/ there):
+deposits are ~0.7% of cost even with ~3.5 cancels per sale, so "10% + deposits" = about `bscost * 1.17` as a TSM min;
+cost + 11% is reached daily on most LW epics, short windows on Black Dragonscale Helm / Timbermaw, only 2 of 5 days on
+Dawn Armor. Stock targets: Josh wants them on sales while listed, not total sales (biased by run-outs); cancels per
+sale is a speed signal, not a volume one (my view, he accepted). Listed time couldn't be measured (TSM on-AH counts and
+a post/cancel rebuild both unreliable), so **BavvbScan 2.33** records his own listings at the AH (Book.lua kind
+"listed", copied to the WoW folder, not yet seen in game). **In about a week (~2026-12-21)**: switch stockrate.mjs to
+the listed records and give him sold/day while listed and hours on the AH per sale per epic, vs his targets (5 each now;
+7-day sales say Gauntlets / Warbear / Black Dragonscale / Devilsaur Leggings are under 2 days' cover). Before that
+(same day, earlier): a personal sounding-board talk. Before that:
 (2026-12-14, evening): **BavvbScan 2.32 built, copied to the WoW folder, awaiting Josh's in-game
 report** (he will test and report later). Built from the cost redesign agreed with him today (mock-up
 data/private/ui-mock/flask-cost.html; details docs/bavvbscan.md "Craft by craft"):

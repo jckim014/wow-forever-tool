@@ -136,6 +136,8 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
   (~100 MB/year at that pace); `ledger	rade-tracker-2026-11-16.json` = copy of the trades file then. F: only, no
   second copy (Josh: nice to have, he manages it). To answer questions about past trades, read these files.
   Since 2026-12-05 it also copies BavvbScan's crafting book (kinds craft / post / vendor; docs/bavvbscan.md).
+  Since 2026-12-14 (BavvbScan 2.33) the ledger also gets kind "listed": one character's active auctions while it is at
+  the AH (items = "itemID:units,..."), for measuring how long his goods are listed (stock targets by sales while listed).
 - **The cloud run checks out only `collector/`** (sparse checkout in collect.yml) and runs its tests first: a collector
   file importing from `market/` or elsewhere fails every cloud run, so no snapshot is stored that hour (2026-11-24 03:40
   UTC: salesFile.mjs imported market/tsm.mjs; fixed by moving the parser into collector/). Shared code lives in

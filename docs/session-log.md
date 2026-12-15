@@ -627,3 +627,12 @@ are normal background Node processes; don't stop them).
 ## 2026-12-14, last
 
 - Talk only (personal sounding board, not about the tools). No code or data changes.
+
+## 2026-12-14, night
+
+- Pricing talk (Leatherworking, 7 days; private scripts in data/private/raid-cycles/): market margin since raid, 24-hour
+  low-to-high gaps (3-hour hold), realized margins, deposits (~0.7% of cost) and cancels per sale (~3.5). Josh's "10% +
+  deposits" judged reasonable (about bscost x 1.17), except Dawn Armor (cost + 11% reached 2 of 5 days).
+- Stock targets: sales while listed preferred over total sales; listed time not measurable from TSM snapshots or a
+  post/cancel rebuild, so BavvbScan 2.33 records his own listings at the AH (Book.lua "listed" -> ledger). Rerun the
+  stock measure with them in about a week.

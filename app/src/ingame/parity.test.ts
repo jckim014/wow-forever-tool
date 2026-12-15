@@ -2664,3 +2664,13 @@ describe('FavCore.walk: craft by craft, stock first, good for N, max prices', ()
     expect(out).toEqual([[4, 10, 10.3, true, false, false], [10, 20, 20.5, false, false, false], [5, 24, 24, false, false, false], [10, 30, 30, false, false, true]])
   })
 })
+
+describe('Book.lua: own listings (2.33)', () => {
+  it('listedString: active auctions per item, sold ones left out, sorted; nothing listed = ""', () => {
+    const out = runLua([WOW_STUBS, CORE, BOOK], `
+      local S = BavvbScanBookCore.listedString
+      return { S({ { itemKey = { itemID = 20 }, quantity = 2, status = 0 }, { itemKey = { itemID = 5 }, quantity = 1, status = 0 },
+        { itemKey = { itemID = 20 }, quantity = 3, status = 0 }, { itemKey = { itemID = 7 }, quantity = 4, status = 1 } }), S({}) }`)
+    expect(out).toEqual(['5:1,20:5', ''])
+  })
+})

@@ -16,11 +16,17 @@
 --           so lost deposits = posted - returned.
 --   vendor  a merchant purchase (BuyMerchantItem, by hand or Buy for queue): itemID, item (name), count = units that reached the bags,
 --           price = count x the merchant's price per unit.
+--   listed  (2.33, Josh 2026-12-14: how long his goods are on the AH, for stock targets by sales while listed) this
+--           character's active auctions while the AH is open: items = "itemID:units,..." (sorted; "" = nothing listed),
+--           from C_AuctionHouse.GetOwnedAuctionInfo after the game's owned-auctions update (asked for when the AH
+--           opens). A new record when the list changes, at most one per LISTED_GAP seconds (the last change is written
+--           when the gap ends), and one at least every LISTED_GAP while it stays the same and the AH is open.
 -- Saved: BavvbScanDB.book = { format = "bavvbbook", version = 1, next, records = { ... } }; every record has id, kind,
 -- t (Unix s), char, full, guid, realm, faction. Kept KEEP_DAYS like the mail log; the hourly sync copies them into the
 -- ledger (collector/ledger.mjs). Recorded on every character with BavvbScan enabled.
 
 local KEEP_DAYS = 60
+local LISTED_GAP = 120 -- seconds between two "listed" records
 local CONFIRM_WAIT = 30 -- seconds a post waits for the game's "auction created"
 local BAG_WAIT = 5      -- seconds a craft or purchase waits for its items to reach the bags
 
@@ -498,6 +504,56 @@ local function settleBuys(force)
   end
 end
 
+-- ---------- own listings (2.33) ----------
+
+-- this character's active auctions: "itemID:units,..." sorted by item, or nil when the game can't say
+function Core.listedString(auctions)
+  local by = {}
+  for _, a in ipairs(auctions or {}) do
+    local id = a.itemKey and a.itemKey.itemID
+    if id and (a.status == nil or a.status == 0) then by[id] = (by[id] or 0) + (a.quantity or 1) end -- 0 = active, 1 = sold
+  end
+  local ids = {}
+  for id in pairs(by) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local parts = {}
+  for _, id in ipairs(ids) do parts[#parts + 1] = id .. ":" .. by[id] end
+  return table.concat(parts, ",")
+end
+local function ownedAuctions()
+  if not (C_AuctionHouse and C_AuctionHouse.GetNumOwnedAuctions and C_AuctionHouse.GetOwnedAuctionInfo) then return nil end
+  local ok, n = pcall(C_AuctionHouse.GetNumOwnedAuctions)
+  if not ok then return nil end
+  local out = {}
+  for i = 1, (n or 0) do
+    local ok2, a = pcall(C_AuctionHouse.GetOwnedAuctionInfo, i)
+    if ok2 and type(a) == "table" then out[#out + 1] = a end
+  end
+  return out
+end
+local listed = { last = nil, at = 0, pending = false, open = false }
+local function noteListed()
+  listed.pending = false
+  if not listed.open then return end
+  local a = ownedAuctions()
+  if not a then return end
+  local s = Core.listedString(a)
+  local t = time()
+  if s == listed.last and t - listed.at < LISTED_GAP then return end
+  if t - listed.at < LISTED_GAP then -- changed too soon: write it when the gap ends
+    listed.pending = true
+    if C_Timer then C_Timer.After(LISTED_GAP - (t - listed.at) + 1, noteListed) end
+    return
+  end
+  listed.last, listed.at = s, t
+  add({ kind = "listed", items = s })
+end
+local function listedChanged()
+  if listed.pending then return end
+  listed.pending = true
+  if C_Timer then C_Timer.After(2, noteListed) else noteListed() end -- a moment for a batch of posts to settle
+end
+
 -- ---------- wiring ----------
 
 local f = CreateFrame("Frame")
@@ -513,6 +569,13 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
     postCreated()
   elseif event == "MERCHANT_CLOSED" then
     settleBuys(false)
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    listed.open = true
+    if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    listed.open = false
+  elseif event == "OWNED_AUCTIONS_UPDATED" then
+    listedChanged()
   elseif event == "PLAYER_LOGOUT" then
     settleCrafts(true)
     settleBuys(true)
@@ -521,12 +584,16 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
   end
 end)
 for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_AUCTION_CREATED",
-  "MERCHANT_CLOSED", "PLAYER_LOGOUT" }) do
+  "MERCHANT_CLOSED", "PLAYER_LOGOUT", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED" }) do
   pcall(f.RegisterEvent, f, e)
 end
 -- posts waiting for confirmation, crafts and purchases waiting for their items: checked every few seconds
 if C_Timer and C_Timer.NewTicker then
   C_Timer.NewTicker(5, function() settlePosts(false); settleCrafts(false); settleBuys(false) end)
+  -- while the AH is open, the list again every LISTED_GAP (a record even when nothing changed: proof it was still listed)
+  C_Timer.NewTicker(LISTED_GAP, function()
+    if listed.open and C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
+  end)
 end
 
 if hooksecurefunc then
