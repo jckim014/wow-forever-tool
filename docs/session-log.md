@@ -623,3 +623,7 @@ are normal background Node processes; don't stop them).
 - Late: Details button on each Queue row (Josh: from a "good for N" row to the recipe's unit prices). First version
   switched to the Crafts tab; Josh wanted it in place, so the card now opens beside the queue in the Queue tab
   (M.craftItem factored out of craftRows). Copied to the WoW folder; not yet seen in game. Signed off, pushed.
+
+## 2026-12-14, last
+
+- Talk only (personal sounding board, not about the tools). No code or data changes.

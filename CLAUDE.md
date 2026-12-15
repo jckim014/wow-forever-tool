@@ -417,7 +417,8 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-14, evening): **BavvbScan 2.32 built, copied to the WoW folder, awaiting Josh's in-game
+**Where we left off** (2026-12-14, very last): talk only, a personal sounding-board talk; no code or data changes. Before that:
+(2026-12-14, evening): **BavvbScan 2.32 built, copied to the WoW folder, awaiting Josh's in-game
 report** (he will test and report later). Built from the cost redesign agreed with him today (mock-up
 data/private/ui-mock/flask-cost.html; details docs/bavvbscan.md "Craft by craft"):
 - Craft by craft (FavCore.walk): Crafts tab = the next craft at its cheapest (stock first at paid, then the cheapest
