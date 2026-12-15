@@ -636,3 +636,6 @@ are normal background Node processes; don't stop them).
 - Stock targets: sales while listed preferred over total sales; listed time not measurable from TSM snapshots or a
   post/cancel rebuild, so BavvbScan 2.33 records his own listings at the AH (Book.lua "listed" -> ledger). Rerun the
   stock measure with them in about a week.
+- Late: Marefoil shown in stock at ~1.78g (spiked market price) in BSF; records and sync checked fine, double count
+  ruled out by Josh's /run; not reproducible after crafting (correct afterwards). Crafts' costs are recomputed by the
+  PC hourly. TSM min for 10% after cut + deposits: bscost x 1.17.

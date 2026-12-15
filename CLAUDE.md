@@ -417,7 +417,14 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-14, night): pricing and stock talk for Leatherworking (7-day data). Findings, all from
+**Where we left off** (2026-12-14, late night): a Marefoil check, no code changes. Josh saw ~1,000 Marefoil "in stock" at
+~1.78g (today's spiked price) in the BSF reagent hover and Queue cost. Ledger and CraftSync were fine (John's 9:16 PM
+1,280 @ 1.225g reached Simone); a double count (TSM mail + saved mailbox look) was ruled out by his /run (TSM 87, mail
+look 480, pool 567). Not reproducible after he crafted; his hover was correct afterwards. If it recurs: screenshot the
+hover and run `/run local id=248823 local a,b,c,d=TSM_API.GetPlayerTotals("i:"..id) print("TSM",a,b,c,d,"mail look",(BavvbScanMailHeld(id)),"pool",BavvbScanHeld(id))`
+at once. Crafts' costs need no fix: the PC recomputes pc hourly (the 2-5 PM Precision batch: 19.50g). TSM min for a
+10% return after cut and deposits: `bscost * 1.17` (1.18 covers Ironfeather's 1.5% deposits). Before that, same night:
+pricing and stock talk for Leatherworking (7-day data). Findings, all from
 private scripts in data/private/raid-cycles/ (margins.mjs, gap24.mjs, reach.mjs, stockrate.mjs; reports/ there):
 deposits are ~0.7% of cost even with ~3.5 cancels per sale, so "10% + deposits" = about `bscost * 1.17` as a TSM min;
 cost + 11% is reached daily on most LW epics, short windows on Black Dragonscale Helm / Timbermaw, only 2 of 5 days on
