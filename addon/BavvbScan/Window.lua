@@ -1086,7 +1086,7 @@ local function iconButton(parent, size)
 end
 
 local DETAIL_W = 350
-local function makeDetail(parent)
+local function makeDetail(parent, onClose) -- onClose: the × (default: deselect on the Crafts tab)
   local d = CreateFrame("Frame", nil, parent)
   d:SetWidth(DETAIL_W)
   d.bg = tex(d, "BACKGROUND", { 0.090, 0.102, 0.125 })
@@ -1102,7 +1102,7 @@ local function makeDetail(parent)
   d.meta = text(d, 12, "regular", C.muted)
   d.meta:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -4)
   d.meta:SetPoint("RIGHT", d, "RIGHT", -14, 0)
-  d.close = button(d, "×", "ghost", function() state.sel = nil; refresh() end, 26)
+  d.close = button(d, "×", "ghost", onClose or function() state.sel = nil; refresh() end, 26)
   d.close:SetPoint("TOPRIGHT", -8, -10)
   -- Stock: add the product, or change its target (Josh, 2026-12-13: there was no way to add a crafted good)
   d.stock = button(d, "Add to Stock", "ghost", nil)
@@ -1408,7 +1408,7 @@ local function makeDetail(parent)
     self.qty:Update()
     local q = M.countOf(x.rid)
     self.queued:SetText(state.note and paint(state.note, C.gold) or (q and (q .. " queued") or ""))
-    if state.note or q then self.open:Show() else self.open:Hide() end
+    if (state.note or q) and not self.inQueue then self.open:Show() else self.open:Hide() end
   end
   d:Hide()
   return d
@@ -1634,6 +1634,12 @@ local function makeQueue(parent)
   v.note:SetPoint("LEFT", v.make, "RIGHT", 12, 0)
   v.note:SetPoint("RIGHT", v.clear, "LEFT", -12, 0)
 
+  -- a recipe's card beside the queue (2.32, Josh 2026-12-14: Details opens it here, without leaving the Queue)
+  v.card = makeDetail(v, function() state.qcard = nil; refresh() end)
+  v.card.inQueue = true
+  v.card:SetFrameLevel((v:GetFrameLevel() or 1) + 10)
+  v.card:SetPoint("TOPRIGHT", v, "TOPRIGHT", 0, 0)
+  v.card:SetPoint("BOTTOMRIGHT", v.foot, "TOPRIGHT", 0, 0)
   -- the scrolling body
   v.view = CreateFrame("Frame", nil, v)
   v.view:SetPoint("TOPLEFT"); v.view:SetPoint("BOTTOMRIGHT", v.foot, "TOPRIGHT")
@@ -1755,7 +1761,11 @@ local function makeQueue(parent)
     r.stripe:SetAllPoints(); r.stripe:Hide()
     r.name = text(r, 13, "regular", C.text)
     r.name:SetPoint("LEFT", 8, 0)
-    r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 0) + 6), 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 0) + 76), 0)
+    -- Details: the recipe's card on the Crafts tab (2.32, Josh 2026-12-14: from a "good for N" row to its unit prices)
+    r.card = button(r, "Details", "ghost", nil, 64); r.card:SetHeight(22)
+    r.card:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 0) + 8), 0)
+    r.card.tip = { "Details", "Shows this recipe's card beside the queue (click again to hide): unit prices, price bands, good for N. The card shows the recipe on its own; here, recipes above it use shared stock first." }
     -- crafts: − n +; the number is a box to type into (Josh, 2026-12-13): Enter or clicking away sets it, Escape keeps
     -- the old count, anything under 1 is ignored (× removes a recipe)
     r.minus = button(r, "-", nil, nil, 24); r.minus:SetHeight(22)
@@ -1919,6 +1929,20 @@ local function makeQueue(parent)
 
   function v.Update(self, fav)
     local shop = BavvbScanShop()
+    -- the card, when a row's Details opened one (and that recipe is still queued)
+    local still = false
+    for _, e in ipairs(shop.recipes) do if e.id == state.qcard then still = true end end
+    if not still then state.qcard = nil end
+    self.view:ClearAllPoints()
+    self.view:SetPoint("TOPLEFT")
+    if state.qcard and fav.recipes[state.qcard] then
+      self.card:Show()
+      self.card:Set(M.craftItem(fav, state.qcard))
+      self.view:SetPoint("BOTTOMRIGHT", self.foot, "TOPRIGHT", -DETAIL_W, 0)
+    else
+      self.card:Hide()
+      self.view:SetPoint("BOTTOMRIGHT", self.foot, "TOPRIGHT")
+    end
     local w = self.view:GetWidth() or 700
     local cw = math.floor((w - 28 - 20) / 3)
     local y = -14
@@ -2039,6 +2063,11 @@ local function makeQueue(parent)
         end
         r.tip = t
         r:SetScript("OnClick", function() if BavvbScanCraftRecipeNow then BavvbScanCraftRecipeNow(rid) end; refresh() end)
+        r.card.onClick = function()
+          state.qcard = (state.qcard ~= rid) and rid or nil -- again: closes it
+          refresh()
+        end
+        r.card:SetLabel(state.qcard == rid and "Hide" or "Details")
         r:Show()
         y = y - 32
       end

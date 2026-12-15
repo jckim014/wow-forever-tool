@@ -433,7 +433,7 @@ data/private/ui-mock/flask-cost.html; details docs/bavvbscan.md "Craft by craft"
   prices: Cured Rugged Hide 50 of 65 listed while 95 were under the max price).
 - Window: minimize to the title bar, bottom-left resize grip, Craft next as a progress bar (cast fill + batch strip),
   Queue row hover = missing reagents for the queued count (old money hover behind QUEUE_ROW_TIP = "money"), click a
-  Queue row to craft that recipe (missing crafted reagent first).
+  Queue row to craft that recipe (missing crafted reagent first). Then a Details button on each Queue row: the recipe's card beside the queue, in the Queue tab (click again or × to hide).
 Josh confirmed in game (before the later changes): Crafts columns, hovers, Good for, Keep %, Queue good-for/Set, Make
 list caps; timing 176 ms first build after /reload, ~5 ms after. Not yet seen in game: the bill layout, List all /
 shift-click, the five window changes. Explained (no change): BSCost uses the same paid-cost rules per craft, so it
@@ -652,11 +652,10 @@ Open items to raise when relevant:
   (Magic Dust / Blue Pearl / Spine / Wildvine undecided); next Xria Forever. He does his own pricing. Rebuild the
   tally before resuming.
 - **2.32 in-game report** (2026-12-14): Josh will report on the reagent bill layout, Make list shift-click / List all,
-  minimize, left grip, progress bar, missing-reagents hover and row click. The Dreamfoil "cost more than buying" case
+  minimize, left grip, progress bar, missing-reagents hover, row click and the Queue's Details card. The Dreamfoil "cost more than buying" case
   is settled by 2.32 (stock always used first). Offered, not taken: Make list cuts only when prices are under 30 min old.
-- **Live-files parity test fails** (2026-12-14, not from 2.32: same on the committed code): "as the files stand" shows
-  Felcloth Gloves' Bolt of Runecloth craft cost lua 30300 vs app 30240 on Josh's current Favorites.lua / ApiPrices.lua.
-  Look into it only if he asks or BSF and the app disagree visibly.
+- Live-files parity test failed for a while on 2026-12-14 (Bolt of Runecloth 60c, lua vs app; also on the committed
+  code) and passed again at 20:03 with newer files: data timing, not code. Look into it only if it recurs.
 - /bsf spike marker step 2, offered not built (2026-12-04): value products at the lower of today's and the 7-day price
   (a calculation change; the web app would need it too for parity). Only if the marker alone isn't enough.
 - **Sale estimate** (2026-12-04): an overcount claim (4-10x TSM for herbs) was tested on Josh's TSM records and not

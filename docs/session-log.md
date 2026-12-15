@@ -620,3 +620,6 @@ are normal background Node processes; don't stop them).
 - Talk: stockpile experiment (discomfort = unfamiliar concentration; small steps wouldn't test it; holding = loop margin
   + stock gain/loss; his data is a raw record, his judgment does the analysis). BSCost confirmed to use the same paid
   rules (reflects what he spent).
+- Late: Details button on each Queue row (Josh: from a "good for N" row to the recipe's unit prices). First version
+  switched to the Crafts tab; Josh wanted it in place, so the card now opens beside the queue in the Queue tab
+  (M.craftItem factored out of craftRows). Copied to the WoW folder; not yet seen in game. Signed off, pushed.

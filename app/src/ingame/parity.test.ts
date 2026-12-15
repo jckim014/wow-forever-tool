@@ -1720,6 +1720,13 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       BavvbScanCraftRecipeNow = function(rid) clicked = rid end
       r.scripts.OnClick(r)
       o.clicked = clicked
+      -- Details: the recipe's card beside the queue, the Queue tab stays; again = hidden
+      r.card.onClick(r.card)
+      local card = w.views.queue.card
+      o.card = { tab = BavvbScanDB.bsfTab, shown = card:IsShown(), name = BAVVB_PLAIN(card.name.text), label = BAVVB_PLAIN(r.card.label.text),
+        cost = BAVVB_PLAIN(card.stats[1].k.text) }
+      r.card.onClick(r.card)
+      o.cardHidden = card:IsShown()
       -- minimize and restore
       w:SetMinimized(true)
       o.min = { BavvbScanDB.bsfWin.min, w.tabsFrame:IsShown(), w.body:IsShown() }
@@ -1747,6 +1754,11 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.tip).toMatch(/Can craft now/)
     expect(out.tip).toMatch(/MISSING FROM YOUR BAGS|Your bags hold every reagent/)
     expect(out.clicked).toBe(12)
+    expect(out.card.tab).toBe('queue')
+    expect(out.card.shown).toBe(true)
+    expect(out.card.label).toBe('Hide')
+    expect(out.card.cost).toBe('Your cost (next craft)')
+    expect(out.cardHidden).toBe(false)
     expect(out.min).toEqual([true, false, false])
     expect(out.restored).toEqual([true, true, true])
     expect(out.bar).toEqual([200, 150]) // this cast half done (400 x 0.5); the batch 400 x (1 + 0.5) / 4

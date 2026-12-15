@@ -892,6 +892,36 @@ local CRAFT_SORTS = {
   exit = function(x) return x.used and x.used.name end,
 }
 local queueTotals -- below
+-- One recipe's row (the Crafts list's item, and the card's: 2.32, the Queue opens it in place). opts: res, star,
+-- known, cheap = leave sold/day and the spike to the caller (the list adds them only for rows it keeps).
+function M.craftItem(fav, rid, opts)
+  opts = opts or {}
+  local res = opts.res or prices(fav)
+  local r = fav.recipes[rid]
+  local row = res.row(rid)
+  local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
+  local rw = recipeWalk(fav, res, rid, false)
+  local cost = rw.walk.next
+  local revenue = used and used.value
+  local profit = (revenue and cost) and (revenue - cost) or nil
+  local mktCost = rw.market
+  local mktProfit = (revenue and mktCost) and (revenue - mktCost) or nil
+  local vsMkt = (cost and mktCost and mktCost > 0) and (cost / mktCost - 1) or nil
+  local star = opts.star
+  if star == nil then local _, _, stars = settings(); star = stars[rid] and true or false end
+  local known = opts.known
+  if known == nil then local k = knownFor(r.profession); known = k and k.ids[rid] or false end
+  local x = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names,
+    cost = cost, revenue = revenue, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
+    mktCost = mktCost, mktProfit = mktProfit, vsMkt = vsMkt, inv = cost and mktCost and cost < mktCost - 0.5, rw = rw,
+    star = star, known = known, queued = countOf(rid) }
+  if not opts.cheap then
+    x.ours, x.tsm = Core.sold(BavvbScanApi, res.faction, r.product)
+    x.spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product))
+  end
+  return x
+end
+
 local function craftRows(fav, prof, opts)
   opts = opts or {}
   local res = prices(fav)
@@ -906,28 +936,17 @@ local function craftRows(fav, prof, opts)
     if r.profession == prof and not r.name:find("^Transmute") then
       local isKnown = known and known.ids[rid] or false
       local star = stars[rid] and true or false
-      if (search == "" or string.find(r.name:lower(), search, 1, true)) and (star or not useKnown or isKnown)
-        and (not opts.starOnly or star) then
-        local row = res.row(rid)
-        local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
-        local rw = recipeWalk(fav, res, rid, false)
-        local cost = rw.walk.next
-        local revenue = used and used.value
-        local profit = (revenue and cost) and (revenue - cost) or nil
-        local mktCost = rw.market
-        local mktProfit = (revenue and mktCost) and (revenue - mktCost) or nil
-        local vsMkt = (cost and mktCost and mktCost > 0) and (cost / mktCost - 1) or nil
-        local inv, avg, choice = cost and mktCost and cost < mktCost - 0.5, nil, nil
+      -- opts.keep (the selected recipe) is listed whatever the filters (2.32: opened from the Queue's Details)
+      if rid == opts.keep or ((search == "" or string.find(r.name:lower(), search, 1, true)) and (star or not useKnown or isKnown)
+        and (not opts.starOnly or star)) then
+        local x = M.craftItem(fav, rid, { res = res, star = star, known = isKnown, cheap = true })
         -- opts.keep: the recipe selected in the new window stays listed whatever its profit (Josh, 2026-12-13: switching
         -- its exit dropped it from a Profitable list, and the panel with it)
-        local exitOk = not opts.exit or rid == opts.keep or (used and used.name == opts.exit) -- the Exit filter (2.30)
-        if exitOk and (star or rid == opts.keep or not opts.profitable or (profit and profit > 0)) then
-          local ours, tsm = Core.sold(BavvbScanApi, res.faction, r.product)
-          local spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product)) -- the AH price a likely spike
-          out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice, spike = spike,
-            cost = cost, revenue = revenue, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
-            mktCost = mktCost, mktProfit = mktProfit, vsMkt = vsMkt, inv = inv, avg = avg, rw = rw,
-            ours = ours, tsm = tsm, star = star, known = isKnown, queued = countOf(rid) }
+        local exitOk = not opts.exit or rid == opts.keep or (x.used and x.used.name == opts.exit) -- the Exit filter (2.30)
+        if exitOk and (star or rid == opts.keep or not opts.profitable or (x.profit and x.profit > 0)) then
+          x.ours, x.tsm = Core.sold(BavvbScanApi, res.faction, r.product)
+          x.spike = Core.spike(x.row, Core.week(BavvbScanApi, res.faction, r.product)) -- the AH price a likely spike
+          out[#out + 1] = x
         end
       end
     end
