@@ -604,3 +604,19 @@ are normal background Node processes; don't stop them).
   from tailwind. Josh's framing, accepted: the data is a reliable raw record (are crafts profitable), his own judgment
   of in-game shifts does the analysis; no tool to judge for him. Offered, not taken: record the stockpile baseline in
   investment-calls.md; a market.db check of 10-hour drops.
+
+## 2026-12-14, evening
+
+- Resumed the BSF cost redesign: Josh's two workflows (Alchemy bulk with top-ups, Leatherworking stockpile + profitable
+  checks) need stock as a cost base plus top-up at real cost, stopping at the margin. Decisions: margin checked craft
+  by craft; stock always used first wherever it is (drop the paid-vs-today rule); paid cost kept for the margin test
+  (he rejected today's-price basis: buying cheap and converting is the strategy); one max price everywhere (dearest
+  unit within the N crafts); Queue "good for N" with Set; market cost column for a feel of the market.
+- Mock-up (data/private/ui-mock/flask-cost.html), then built BavvbScan 2.32 (FavCore.walk / steps / bands,
+  BookCore.heldLots, Model recipeWalk / queueWalk, Window columns, panel, Queue). Real-data run (fengari): Precision
+  21.53g vs market 24.81g, good for 326. Josh tested 14 steps in game: all good; follow-ups built the same evening
+  (row hover trimmed, market hover grouped, reagents as a bill, Make list full amounts, minimize, left grip, progress
+  bar, missing-reagents hover, click-to-craft). All copied to the WoW folder; the last batch not yet seen in game.
+- Talk: stockpile experiment (discomfort = unfamiliar concentration; small steps wouldn't test it; holding = loop margin
+  + stock gain/loss; his data is a raw record, his judgment does the analysis). BSCost confirmed to use the same paid
+  rules (reflects what he spent).

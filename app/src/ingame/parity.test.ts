@@ -751,6 +751,48 @@ describe('Crafting.lua: the queue, Craft next and the batch notice, from BSF (2.
     expect(t[9]).toBe('0.005') // 50c in gold
   })
 
+  it('Make list (2.32): shift-click lists every line at its full Buy amount; List all n does one reagent until the next plain Make list', () => {
+    const out = runLua(load, `
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = terms end } } }
+      BavvbScanShop().recipes = { { id = 10, count = 3 }, { id = 12, count = 2 } }
+      BavvbScanDB.listStock = false
+      BavvbScanFavCore.unitsUnder = function() return 1 end -- the last prices had 1 unit under every max price
+      BavvbScanAHInstead[3], BavvbScanAHInstead[8] = 1000, 1000 -- max prices for Cloth and Herb (the fixture's exits are unpriced)
+      local M = BavvbScanModel
+      local function qty(name)
+        for _, t in ipairs(made[#made]) do
+          local f = {}
+          for x in (t .. ";"):gmatch("([^;]*);") do f[#f + 1] = x end
+          if f[1] == '"' .. name .. '"' then return tonumber(f[#f]) end
+        end
+      end
+      local q = M.queueTotals(BavvbScanFavorites)
+      local lines = {}
+      for _, l in ipairs(q.need.buy) do if l.buy > 1 and q.check.caps[l.item] then lines[#lines + 1] = l end end
+      local a, b = lines[1], lines[2]
+      local function mk(full) local n, asked = M.makeList(nil, full); if asked then n = M.makeList(true, full) end; return BAVVB_PLAIN(n) end
+      local o = { a = a.buy, b = b and b.buy }
+      o.plainNote = mk(); o.plain = { qty(a.name), b and qty(b.name) }
+      o.fullNote = mk(true); o.full = { qty(a.name), b and qty(b.name) }
+      o.oneNote = mk(a.item); o.one = { qty(a.name), b and qty(b.name) }
+      mk(); o.again = { qty(a.name) }
+      return o`)
+    expect(out.plain[0]).toBe(1) // cut to what the last prices had
+    expect(out.plainNote).toMatch(/cut to what's listed under the max price \(shift-click: full amounts\)/)
+    expect(out.full[0]).toBe(out.a)
+    expect(out.fullNote).toMatch(/Full amounts \(no cut\)/)
+    expect(out.one[0]).toBe(out.a)
+    if (out.b != null) { expect(out.full[1]).toBe(out.b); expect(out.one[1]).toBe(1) }
+    expect(out.oneNote).toMatch(/Full amount: /)
+    expect(out.again[0]).toBe(1) // a plain Make list cuts it again
+  })
+
   it('Stock (2.19/2.20): covers set material targets; held across both accounts; Make list at the cap; Queue shortfall; the target dialog, Add to Stock, Add material', () => {
     const out = runLua(load, `
       local made = {}
@@ -1469,7 +1511,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.first).toBe(out.want1)
     expect(out.second).toBe(out.want2)
   })
-  it('Crafts profit at the cheaper of stock or buying (2.26): per unit, stock marked per reagent; the queue: your stock at what you paid (2.23)', () => {
+  it('Crafts: the next craft at its cheapest, your stock first at what you paid (2.32); the queue walks its crafts one by one', () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       TSM_API = { GetPlayerTotals = function(s) return s == "i:8" and 2 or 0, 0, 0, 0 end } -- 2 Herb held (one craft's worth)
       BAVVB_PROF = "Alchemy"
@@ -1483,21 +1525,26 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
         for _, x in ipairs(M.craftRows(BavvbScanFavorites, "Alchemy", { unknown = true })) do
           if x.rid == 13 then
             local stock = 0
-            for _ in pairs(x.choice and x.choice.per or {}) do stock = stock + 1 end
-            return { cost = r(x.cost), today = r(x.row.cheapest), profit = r(x.profit), profitToday = r(x.used.profit), stock = stock }
+            for _, pt in pairs(x.rw.walk.crafts[1].parts) do stock = stock + (pt.s or 0) end
+            return { cost = r(x.cost), today = r(x.row.cheapest), profit = r(x.profit), profitToday = r(x.used.profit), stock = stock, market = r(x.mktCost) }
           end
         end
       end
       local o = {}
       o.before = potion()
       o.herbNow = BavvbScanReagentNow(8)
-      -- bought dearer than today: buying wins, nothing changes
+      do
+        local res = M.prices(BavvbScanFavorites)
+        local lad = BavvbScanFavCore.ladder(res.book.listings(8))
+        o.herbLow = lad and lad[1][1] or o.herbNow
+      end
+      -- bought dearer than today: still used, at what was paid (2.32: stock is a cost base)
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:99999" } } }
       o.dear = potion()
       -- the 2 held were bought at 1s each: they are used
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100" } } }
       o.cheap = potion()
-      -- one bought at 1s, one dearer: one from stock, the other at today's price
+      -- one bought at 1s, one dearer: both used, cheapest first
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "1:100,1:99999" } } }
       o.mixed = potion()
       -- the queue: 2 Potions need 4 Herb: 2 held at 1s, 2 at the queue's price
@@ -1507,9 +1554,11 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       local q = M.queueTotals(BavvbScanFavorites)
       o.market, o.saved, o.cost = q.market, q.saved, q.cost
       o.savedBy = q.savedBy[13]
-      -- the Crafts row of a queued recipe: the average over its queued crafts (= its Queue row / the count)
+      local w = q.check.recipes[13].walk
+      o.qwalk = { c1 = r(w.crafts[1].cost), c2 = r(w.crafts[2].cost), cost = r(w.cost) }
+      -- the Crafts row of a queued recipe: the next craft (no batch average since 2.32)
       for _, x in ipairs(M.craftRows(BavvbScanFavorites, "Alchemy", { unknown = true })) do
-        if x.rid == 13 then o.avg = { n = x.avg, cost = x.cost, profit = x.profit, inv = x.inv, qProfit = q.profit } end
+        if x.rid == 13 then o.avg = { n = x.avg, cost = r(x.cost) } end
       end
       -- a second recipe that doesn't use Herb gets none of the saving
       BavvbScanShop().recipes = { { id = 13, count = 2 }, { id = 10, count = 1 } }
@@ -1531,26 +1580,29 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       end
       return o`)
     const now2 = Math.round(2 * out.herbNow)
-    // no purchase record: today's price, nothing from stock
+    // no purchase record: the 2 held at today's price; the market cost buys at the cheapest listing
     expect(out.before.cost).toBe(now2)
-    expect(out.before.stock).toBe(0)
+    expect(out.before.stock).toBe(2)
+    expect(out.before.market).toBe(Math.round(2 * out.herbLow))
     expect(out.before.profit).toBe(out.before.profitToday)
-    expect(out.dear).toEqual(out.before)
+    // bought dearer than today: used anyway, at what was paid
+    expect(out.dear.cost).toBe(2 * 99999)
+    expect(out.dear.stock).toBe(2)
     // from stock at 1s each: cost 2s, profit up by the difference
     expect(out.cheap.cost).toBe(200)
     expect(out.cheap.today).toBe(now2)
-    expect(out.cheap.stock).toBe(1)
     expect(out.cheap.profitToday).toBe(out.before.profit)
     expect(out.cheap.profit).toBe(out.before.profit + now2 - 200)
-    expect(out.mixed.cost).toBe(Math.round(100 + out.herbNow))
-    expect(Math.abs(out.saved - (2 * out.herbNow - 200))).toBeLessThan(0.5)
-    expect(Math.abs(out.cost - (out.market - out.saved))).toBeLessThan(0.5)
-    // the Queue's recipe rows: each recipe's share of the saving, by the units it uses; the rows add up to the cards
+    expect(out.mixed.cost).toBe(100 + 99999)
+    // the queue: the first craft from stock, the second bought at the cheapest listings; the card = the crafts' sum
+    expect(out.qwalk.c1).toBe(200)
+    expect(out.qwalk.c2).toBe(Math.round(2 * out.herbLow))
+    expect(out.qwalk.cost).toBe(out.qwalk.c1 + out.qwalk.c2)
+    expect(Math.round(out.cost)).toBe(out.qwalk.cost)
+    // a queued recipe's Crafts row: the next craft, no average
+    expect(out.avg.n).toBeUndefined()
+    expect(out.avg.cost).toBe(200)
     expect(Math.abs(out.savedBy - out.saved)).toBeLessThan(1e-6)
-    expect(out.avg.n).toBe(2)
-    expect(out.avg.inv).toBe(true)
-    expect(Math.abs(out.avg.cost * 2 - out.cost)).toBeLessThan(1e-6)
-    expect(Math.abs(out.avg.profit * 2 - out.avg.qProfit)).toBeLessThan(1e-6)
     expect(out.split.bag).toBe(0)
     expect(out.keep.base).toBe(true)      // 1000% at market: under it
     expect(out.keep.inv).toBe(false)      // with stock's saving: kept
@@ -1572,7 +1624,7 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       6, 5,
     ])
   })
-  it('the queue from your stock (2.27): Get and Buy: stock anywhere is used unless it was paid more than today; Get = what the bags lack', () => {
+  it('the queue from your stock (2.32): Get and Buy: every unit you hold is used, whatever it was paid; Get = what the bags lack', () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
       -- Herb: 1 in the bags, 1 more on this character (bank), 3 on another character, 1 on the other account
       BAVVB_BAGS[8] = 1
@@ -1593,12 +1645,12 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "4:100,2:99999" } } }
       local l = herb()
       o.cheap = { l.need, l.where.bags, l.get, l.buy }
-      -- only 2 paid 1s: the 2 dearer are bought instead
+      -- only 2 paid 1s: the dearer ones are used too (2.27-2.31 bought instead)
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "2:100,4:99999" } } }
       l = herb()
       o.dear = { l.need, l.where.bags, l.get, l.buy }
       o.where = { held = l.held, bags = l.where.bags, here = l.where.here, alts = l.where.alts, partner = l.where.partner, dearer = l.dearer }
-      -- every unit paid more than today (Josh, 2026-12-13): the one in the bags is still used, the rest bought
+      -- every unit paid more than today: all used
       BavvbScanPaidCosts = { format = "bavvbpaid", version = 1, written = 1, upTo = {}, lots = { Alliance = { [8] = "6:99999" } } }
       l = herb()
       o.allDear = { l.need, l.where.bags, l.get, l.buy }
@@ -1609,10 +1661,10 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       return o`)
     // need, bags, get, buy
     expect(out.cheap).toEqual([4, 1, 3, 0])
-    expect(out.dear).toEqual([4, 1, 1, 2])
-    expect(out.allDear).toEqual([4, 1, 0, 3])
+    expect(out.dear).toEqual([4, 1, 3, 0])
+    expect(out.allDear).toEqual([4, 1, 3, 0])
     expect(out.bagsCover).toEqual([4, 4, 0, 0])
-    expect(out.where).toEqual({ held: 2, bags: 1, here: 1, alts: 3, partner: 1, dearer: 2 })
+    expect(out.where).toEqual({ held: 4, bags: 1, here: 1, alts: 3, partner: 1, dearer: 0 })
   })
 })
 
@@ -1637,6 +1689,68 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
       type("40", true); o.esc = count(); o.escText = box.text
       return o`)
     expect(out).toEqual({ shown: '2', typed: 7, text: '7', zero: 7, junk: 7, esc: 7, escText: '7' })
+  })
+  it('2.32: minimize folds to the title bar; a Queue row hovers its missing reagents and a click crafts it; Craft next shows the batch as a bar', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanBSFToggle()
+      BavvbScanModel.queueAdd(10, 2, "x")
+      BavvbScanModel.queueAdd(12, 1, "y")
+      BavvbScanDB.bsfTab = "queue"; BavvbScanBSFRefresh()
+      local w = BavvbScanBSF.window()
+      local o = {}
+      -- one queued recipe for Craft next's path: the second one, not the first
+      local nx = BavvbScanModel.nextCraft(BavvbScanFavorites, "Tailoring", 12)
+      local first = BavvbScanModel.nextCraft(BavvbScanFavorites, "Tailoring")
+      BAVVB_BAGS = BAVVB_BAGS or {}
+      for _, g in ipairs(BavvbScanFavorites.recipes[12].reagents) do BAVVB_BAGS[g[1]] = 999 end
+      for _, g in ipairs(BavvbScanFavorites.recipes[10].reagents) do BAVVB_BAGS[g[1]] = 999 end
+      nx = BavvbScanModel.nextCraft(BavvbScanFavorites, "Tailoring", 12)
+      first = BavvbScanModel.nextCraft(BavvbScanFavorites, "Tailoring")
+      o.only = (nx and nx.rid == 12 and first and first.rid == 10) or tostring(nx and nx.rid) .. "/" .. tostring(first and first.rid)
+      o.onlyWhy = select(2, BavvbScanModel.nextCraft(BavvbScanFavorites, "Tailoring", 999))
+      -- the row's hover and click
+      local r = w.views.queue.rRows[2]
+      local tip = {}
+      for _, l in ipairs(r.tip) do tip[#tip + 1] = BAVVB_PLAIN(type(l) == "table" and (l[1] or "") or l) end
+      o.tip = table.concat(tip, " | ")
+      local clicked
+      BavvbScanCraftRecipeNow = function(rid) clicked = rid end
+      r.scripts.OnClick(r)
+      o.clicked = clicked
+      -- minimize and restore
+      w:SetMinimized(true)
+      o.min = { BavvbScanDB.bsfWin.min, w.tabsFrame:IsShown(), w.body:IsShown() }
+      BavvbScanBSFRefresh()
+      w:SetMinimized(false)
+      o.restored = { BavvbScanDB.bsfWin.min == nil, w.tabsFrame:IsShown(), w.body:IsShown() }
+      -- the progress bar: a batch of 4, one made, half way through the second cast
+      local busy = { rid = 10, name = "x", left = 3, total = 4 }
+      BavvbScanCraftBusy = function() return busy end
+      GetTime = function() return 10 end
+      UnitCastingInfo = function() return "x", "", "", 9000, 11000 end
+      local c = w.views.queue.craft
+      c.GetWidth = function() return 402 end
+      local fw, sw
+      c.fill.SetWidth = function(_, x) fw = x end
+      c.strip.SetWidth = function(_, x) sw = x end
+      c:progress()
+      o.bar = { fw, sw }
+      busy = nil
+      c:progress()
+      o.barGone = c.fill.shown
+      return o`)
+    expect(out.only).toBe(true)
+    expect(out.onlyWhy).toBe("that recipe isn't queued")
+    expect(out.tip).toMatch(/Can craft now/)
+    expect(out.tip).toMatch(/MISSING FROM YOUR BAGS|Your bags hold every reagent/)
+    expect(out.clicked).toBe(12)
+    expect(out.min).toEqual([true, false, false])
+    expect(out.restored).toEqual([true, true, true])
+    expect(out.bar).toEqual([200, 150]) // this cast half done (400 x 0.5); the batch 400 x (1 + 0.5) / 4
+    expect(out.barGone).toBe(false)
   })
   it('price chart (Stock tab): FavCore.history from hist (30 days) or hourly (7), a range, gaps kept; the chart draws the selected material', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
@@ -1877,11 +1991,11 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.addLast).toBe(true)
     expect(out.rowAdd).toEqual([3, 1, ''])
     expect(out.detail).toMatchObject({ name: out.want.name, cost: out.want.cost, sells: out.want.sells, profit: out.want.profit })
-    expect(out.detail.costLabel).toMatch(/^Your cost \((market|inventory)\)$/)
+    expect(out.detail.costLabel).toBe('Your cost (next craft)')
     expect(out.lines).toBe(out.wantLines)
     expect(out.queuedMore).toBe(3)
     expect(out.queuedNote).toMatch(/^Queued 3/)
-    expect(out.strip).toMatch(/^\d+ recipes? · \d+ crafts?.*Profit \((market|inventory)\)/)
+    expect(out.strip).toMatch(/^\d+ recipes? · \d+ crafts?.*Profit [+−-]/)
     expect(out.openShown).toBe(true)
     expect(out.tabAfterOpen).toBe('queue')
     expect(out.tabAfterBack).toBe('crafts')
@@ -1895,10 +2009,9 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.rows.length).toBe(out.items.length)
     expect(out.card).toBe(true)
     expect(out.tip[1]).toMatch(/^Sells for/)
-    expect(out.tip[2]).toMatch(/^Your cost \((market|inventory)\)$/) // the version used
-    expect(out.tip[3]).toMatch(/^Your cost \((market|inventory)\)$/) // the other, greyed, under it
-    expect(out.tip[2]).not.toBe(out.tip[3])
-    expect(out.tip[4]).toMatch(/^Profit.* \[total\]$/)
+    expect(out.tip[2]).toBe('Your cost (next craft)') // 2.32: the next craft at its cheapest
+    expect(out.tip[3]).toMatch(/^Profit.* \[total\]$/)
+    expect(out.tip).toContain('Market cost (buy all now)') // the market cost beside it
     // each row's profit = Sells for - Cost (the model's figures)
     for (const x of out.items) if (x.profit != null && x.cost != null && x.revenue != null) expect(Math.abs(x.revenue - x.cost - x.profit)).toBeLessThan(1)
     expect([...out.byName]).toEqual([...out.byName].sort((a: string, b: string) => a.localeCompare(b))) // a first click on Recipe: A to Z
@@ -2477,3 +2590,65 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
   })
 })
 
+
+// ---------- craft by craft (2.32, Josh 2026-12-14) ----------
+describe('FavCore.walk: craft by craft, stock first, good for N, max prices', () => {
+  const run = (code: string) => runLua([WOW_STUBS, CORE, BOOK], `local C = BavvbScanFavCore\n${code}`)
+  it('each craft on its own cost: stock first, then the listings; N = crafts in a row that keep the margin', () => {
+    const out = run(`
+      local parts = { { id = 1, qty = 2 }, { id = 2, qty = 1 } }
+      local sup = { [1] = C.supply({ { units = 4, unit = 10 } }, { { 20, 4 }, { 30, 10 } }), [2] = C.supply(nil, nil, 5) }
+      -- sells for 66 after the cut, keep 10%: a craft may cost 60
+      local w = C.walk(parts, sup, { value = 66, pct = 10, count = 2, extend = true })
+      local costs = {}
+      for i, c in ipairs(w.crafts) do costs[i] = c.cost end
+      local steps = {}
+      for _, g in ipairs(C.steps(w, parts)) do steps[#steps + 1] = { g.from, g.to, g.key, g.fail } end
+      return { costs = costs, n = w.n, ender = w.ender, reason = w.reason, cost = w.cost, next = w.next, cap1 = w.caps[1],
+        limit = w.limit, worst = w.worst, back = { sup[1].i, sup[1].off }, steps = steps }`)
+    expect(out.costs).toEqual([25, 25, 45, 45, 65]) // 2 x 10 (stock) + 5, ..., 2 x 30 + 5 = over 60
+    expect(out.n).toBe(4)
+    expect(out.ender).toBe(1)
+    expect(out.reason).toBe('margin')
+    expect(out.next).toBe(25)
+    expect(out.cost).toBe(50) // the 2 counted crafts
+    expect(out.limit).toBeCloseTo(60, 6)
+    expect(out.cap1).toBe(20) // the dearest unit the 4 crafts buy
+    expect(out.back).toEqual([2, 0]) // supplies put back after the walk past the count
+    expect(out.worst).toBe(52) // stock at what was paid, the bought vial at its max price (5 x 60/45 -> 6)
+    expect(out.steps).toEqual([[1, 2, 'sb', false], [3, 4, 'bb', false], [5, 5, 'bb', true]])
+  })
+  it('listings running out end it; a crafted reagent uses your units first, then is made from its reagents', () => {
+    const out = run(`
+      local w = C.walk({ { id = 1, qty = 2 } }, { [1] = C.supply(nil, { { 20, 3 } }) }, { value = 1000, count = 1, extend = true })
+      local sup = { [3] = C.supply({ { units = 1, unit = 50 } }, { { 1, 5 } }), [4] = C.supply(nil, { { 10, 100 } }) }
+      local c = C.walk({ { id = 3, qty = 2, craft = { subs = { { id = 4, qty = 3 } } } } }, sup, { count = 1 })
+      return { n = w.n, reason = w.reason, ender = w.ender, crafted = c.next, part = c.crafts[1].parts[1] }`)
+    expect(out.n).toBe(1)
+    expect(out.reason).toBe('listings')
+    expect(out.ender).toBe(1)
+    expect(out.crafted).toBe(80) // 1 of yours at 50 + 1 made from 3 x 10 (the cheap listing of the crafted reagent unused)
+    expect(out.part).toEqual({ c: 80, s: 1, b: 3 })
+  })
+  it('the queue walks on one set of supplies: a recipe further down gets what the ones above leave', () => {
+    const out = run(`
+      local sup = { [1] = C.supply({ { units = 2, unit = 10 } }, { { 20, 10 } }) }
+      local a = C.walk({ { id = 1, qty = 1 } }, sup, { value = 100, count = 2, extend = true })
+      local b = C.walk({ { id = 1, qty = 1 } }, sup, { value = 100, count = 1 })
+      return { a = a.cost, b = b.next }`)
+    expect(out.a).toBe(20)
+    expect(out.b).toBe(20) // the stock went to the first recipe
+  })
+  it('heldLots: the units held, cheapest first, the cheapest used ones gone; no record at today\'s price', () => {
+    const out = run(`return BavvbScanBookCore.heldLots({ { units = 3, unit = 100 }, { units = 2 } }, 4, 50)`)
+    expect(out).toEqual([{ units: 1, unit: 50 }, { units: 3, unit: 100 }])
+  })
+  it('bands: your units, then the listings grouped within 6%, marked against the max price', () => {
+    const out = run(`
+      local s = C.supply({ { units = 2, unit = 10 }, { units = 2, unit = 10.3 } }, { { 20, 5 }, { 20.5, 5 }, { 24, 5 }, { 30, 10 } })
+      local o = {}
+      for _, b in ipairs(C.bands(s, 25)) do o[#o + 1] = { b.units, b.lo, b.hi, b.stock, b.cut or false, b.over or false } end
+      return o`)
+    expect(out).toEqual([[4, 10, 10.3, true, false, false], [10, 20, 20.5, false, false, false], [5, 24, 24, false, false, false], [10, 30, 30, false, false, true]])
+  })
+})

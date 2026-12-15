@@ -835,6 +835,242 @@ function C.session(check, entries)
   return { expected = expected, floor = floor, unpriced = unpriced }
 end
 
+-- ---------- craft by craft (2.32, Josh 2026-12-14) ----------
+-- The cost redesign: a craft's cost is what that craft really uses, your stock first (each unit at what you paid,
+-- cheapest first), then the cheapest listings, one craft after another. The Crafts tab shows the next craft; "good for
+-- N" counts the crafts, one by one, that still keep the margin (a craft is judged on its own cost, not a batch
+-- average); a reagent's max price is the price of the dearest unit those N crafts buy, so every unit bought at or under
+-- it keeps every craft at the margin. Stock is always used first, wherever it is, at what you paid (Josh: his stock is
+-- "a cost base").
+
+-- One reagent's supply, cheapest first: stock = { { units, unit } } (your units, cheapest first; unit = what you paid),
+-- then `ladder` (C.ladder's listings, { unit price, units }, cheapest first); with no listings, an unlimited `fixed`
+-- price after the stock (vendor, custom, an AH price with no listings to walk). Nothing left = short.
+function C.supply(stock, ladder, fixed)
+  local own = {}
+  for _, s in ipairs(stock or {}) do
+    if (s.units or 0) > 1e-9 then own[#own + 1] = { u = s.units, p = s.unit, s = true } end
+  end
+  local listed = ladder ~= nil and #ladder > 0
+  -- the listings are read in place (not copied: a busy reagent has thousands)
+  return { own = own, lad = listed and ladder or nil, n = #own + (listed and #ladder or 0), i = 1, off = 0,
+    fixed = (not listed) and fixed or nil, listed = listed }
+end
+
+-- Segment i of a supply: { u = units, p = unit price, s = from your stock }, or nil past the end.
+local LSEG = {}
+function C.seg(sup, i)
+  local o = sup.own[i]
+  if o then return o end
+  local x = sup.lad and sup.lad[i - #sup.own]
+  if not x then return nil end
+  LSEG.u, LSEG.p, LSEG.s = x[2], x[1], nil
+  return LSEG
+end
+
+-- Takes `q` units from a supply (it moves on). stockOnly: from your units only. Returns cost (nil when a unit has no
+-- price), units from stock, the stock's cost, units bought, the dearest bought unit's price, and the units missing.
+function C.take(sup, q, stockOnly)
+  local cost, st, sc, bought, top = 0, 0, 0, 0, nil
+  local left = q
+  while left > 1e-9 do
+    local seg = C.seg(sup, sup.i)
+    if not seg or (stockOnly and not seg.s) then
+      if seg == nil and sup.fixed and not stockOnly then
+        if cost then cost = cost + left * sup.fixed end
+        bought = bought + left
+        top = math.max(top or 0, sup.fixed)
+        left = 0
+      end
+      break
+    end
+    local k = math.min(seg.u - sup.off, left)
+    if k > 0 then
+      if seg.p == nil then cost = nil elseif cost then cost = cost + k * seg.p end
+      if seg.s then st = st + k; sc = sc + k * (seg.p or 0)
+      else bought = bought + k; top = math.max(top or 0, seg.p or 0) end
+      left = left - k
+      sup.off = sup.off + k
+    end
+    if sup.off >= seg.u - 1e-9 then sup.i = sup.i + 1; sup.off = 0 end
+  end
+  return cost, st, sc, bought, top, (left > 1e-9) and left or 0
+end
+
+-- Walks crafts one by one. parts = one craft's reagents { { id, qty, craft = { subs = { { id, qty per unit } } } } }
+-- (craft: a crafted reagent, your units of it first, the rest made from its subs); supplies[id] = C.supply (shared, so
+-- queued recipes walk one after another on the same units). opts: value = what one craft sells for after the cut (nil:
+-- no margin test), pct = the return to keep (%), count = crafts taken (default 1), extend = keep walking after `count`
+-- to find where the margin ends (the supplies are put back after), max = crafts walked at most (default count + 1000).
+-- Returns { crafts = { { cost, parts = { [k] = { c, s, b } }, items = { [id] = { s, sc, b, bc, top } } } }, next = the
+-- first craft's cost, cost = the `count` crafts' cost (nil: unpriced), n = crafts from the first that keep the margin
+-- (nil without a value), limit = the most a craft may cost, ender = the reagent that ends it, reason = "margin" /
+-- "listings" (ran out) / "unpriced", failCost, caps = { [id] = max price }, worst = the `count` crafts' cost with every
+-- bought unit at its max price }.
+function C.walk(parts, supplies, opts)
+  local count = opts.count or 1
+  local max = math.max(opts.max or (count + 1000), count)
+  local limit = opts.value and opts.value / (1 + (opts.pct or 0) / 100) or nil
+  local w = { crafts = {}, limit = limit, caps = {} }
+  local saved
+  local total, failed = 0, false
+  local k = 0
+  while k < max do
+    k = k + 1
+    if k == count + 1 then
+      if not (opts.extend and limit and not failed) then break end
+      saved = {}
+      for id, s in pairs(supplies) do saved[id] = { s.i, s.off } end
+    end
+    local rec = { cost = 0, parts = {}, items = {} }
+    local short
+    local function note(id, c, s, sc, b, top)
+      local it = rec.items[id]
+      if not it then it = { s = 0, sc = 0, b = 0, bc = 0 }; rec.items[id] = it end
+      it.s, it.sc, it.b = it.s + s, it.sc + sc, it.b + b
+      if c and b > 0 then it.bc = it.bc + (c - sc) end
+      if top and (it.top == nil or top > it.top) then it.top = top end
+    end
+    for j, p in ipairs(parts) do
+      local c, s, sc, b, top, left = C.take(supplies[p.id], p.qty, p.craft ~= nil)
+      note(p.id, c, s, sc, b, top)
+      local pc, pb = c, b
+      if p.craft and left > 0 then
+        for _, sub in ipairs(p.craft.subs) do
+          local c2, s2, sc2, b2, top2, left2 = C.take(supplies[sub.id], left * sub.qty)
+          note(sub.id, c2, s2, sc2, b2, top2)
+          if pc and c2 then pc = pc + c2 else pc = nil end
+          pb = pb + b2
+          if left2 > 0 and not short then short = sub.id end
+        end
+        left = 0
+      end
+      if left > 0 and not short then short = p.id end
+      rec.parts[j] = { c = pc, s = s, b = pb }
+      if rec.cost and pc then rec.cost = rec.cost + pc else rec.cost = nil end
+    end
+    if short then rec.cost = nil end
+    w.crafts[k] = rec
+    if k <= count then
+      if total and rec.cost then total = total + rec.cost else total = nil end
+    end
+    if not failed then
+      if rec.cost == nil then
+        failed = true
+        w.reason = short and (supplies[short].listed or supplies[short].fixed) and "listings" or "unpriced"
+        w.ender = short or w.ender
+        if not w.ender then
+          for j, p in ipairs(parts) do if rec.parts[j].c == nil then w.ender = p.id; break end end
+        end
+      elseif limit and rec.cost > limit + 1e-6 then
+        failed = true
+        w.reason, w.failCost = "margin", rec.cost
+        -- the reagent that ends it: the one whose cost rose most since the first craft
+        -- (the first craft already over: its dearest reagent)
+        local best, rise = nil, nil
+        for j, p in ipairs(parts) do
+          local a, b = w.crafts[1].parts[j].c, rec.parts[j].c
+          local d = (k == 1) and b or (a and b and b - a)
+          if d and (rise == nil or d > rise) then best, rise = p.id, d end
+        end
+        w.ender = best
+      elseif limit then w.n = k end
+    end
+    if failed and k >= count then break end
+  end
+  -- put the supplies back as they were after `count` crafts (one first used past `count` back to its start)
+  if saved then
+    for id, s in pairs(supplies) do
+      local v = saved[id]
+      s.i, s.off = v and v[1] or 1, v and v[2] or 0
+    end
+  end
+  if limit and not w.n then w.n = 0 end
+  w.next = w.crafts[1] and w.crafts[1].cost
+  w.cost = total
+  -- max prices: the dearest unit bought within the N crafts (an AH price with no listings: its price with the room
+  -- left at craft N spread over the craft's cost)
+  local n = w.n or 0
+  for i = 1, n do
+    for id, it in pairs(w.crafts[i].items) do
+      if it.b > 0 and it.top and (w.caps[id] == nil or it.top > w.caps[id]) then w.caps[id] = it.top end
+    end
+  end
+  for id, cap in pairs(w.caps) do
+    local s = supplies[id]
+    if s.fixed and not s.listed and n > 0 and w.crafts[n].cost and w.crafts[n].cost > 0 then
+      w.caps[id] = cap * math.max(1, limit / w.crafts[n].cost)
+    end
+    w.caps[id] = math.floor(w.caps[id] + 1e-6)
+  end
+  -- worst case: the `count` crafts with every bought unit at its max price
+  if total then
+    local worst = 0
+    for i = 1, math.min(count, #w.crafts) do
+      for id, it in pairs(w.crafts[i].items) do
+        worst = worst + it.sc + ((w.caps[id] and it.b > 0) and math.max(it.b * w.caps[id], it.bc) or it.bc)
+      end
+    end
+    w.worst = worst
+  end
+  return w
+end
+
+-- The walk as a few lines for a hover: runs of crafts that use the same reagents from stock (s) / bought (b) / both
+-- (m), up to the first craft that fails. Returns { { from, to, lo, hi, sig = { [k] = "s"/"b"/"m" }, fail } }.
+function C.steps(w, parts)
+  local out, last = {}, (w.n or 0) + 1
+  for i = 1, math.min(last, #w.crafts) do
+    local rec = w.crafts[i]
+    local sig, key = {}, ""
+    for j, p in ipairs(parts) do
+      local pt = rec.parts[j]
+      local t = (pt.b or 0) <= 1e-9 and "s" or ((pt.s or 0) <= 1e-9 and "b" or "m")
+      sig[j] = t; key = key .. t
+    end
+    local fail = i > (w.n or 0)
+    local g = out[#out]
+    if g and not fail and not g.fail and g.key == key then
+      g.to = i
+      if rec.cost then g.lo = math.min(g.lo or rec.cost, rec.cost); g.hi = math.max(g.hi or rec.cost, rec.cost) end
+    else
+      out[#out + 1] = { from = i, to = i, lo = rec.cost, hi = rec.cost, sig = sig, key = key, fail = fail }
+    end
+  end
+  return out
+end
+
+-- A reagent's supply as price bands for a hover: your stock, then the listings, units grouped while the price stays
+-- within 6% of the band's first price; after `maxAh` listing bands the rest is one line (more = true). `cap` marks the
+-- band the max price falls in (cut) and the ones above it (over). Returns { { units, lo, hi, stock, more, cut, over } }
+-- plus, with no listings, { fixed = price }.
+function C.bands(sup, cap, maxAh)
+  maxAh = maxAh or 4
+  local out, cur, ah = {}, nil, 0
+  for i = 1, sup.n do
+    local sg = C.seg(sup, i)
+    local stock = sg.s or false
+    if cur and cur.stock == stock and (cur.more or (sg.p and cur.lo and sg.p <= cur.lo * 1.06)) then
+      cur.units = cur.units + sg.u
+      if sg.p then cur.hi = math.max(cur.hi or sg.p, sg.p) end
+    else
+      cur = { units = sg.u, lo = sg.p, hi = sg.p, stock = stock }
+      if not stock then
+        ah = ah + 1
+        if ah > maxAh then cur.more = true end
+      end
+      out[#out + 1] = cur
+    end
+  end
+  for _, b in ipairs(out) do
+    if cap and not b.stock and b.lo then
+      if b.lo > cap then b.over = true elseif (b.hi or b.lo) > cap then b.cut = true end
+    end
+  end
+  if sup.fixed then out[#out + 1] = { fixed = sup.fixed, over = cap ~= nil and sup.fixed > cap } end
+  return out
+end
+
 -- ---------- stock targets (2.19, Josh 2026-12-12; covers 2.20) ----------
 -- Josh keeps a small stock of the materials that get gouged and a few of each crafted epic, in the common pool of both
 -- accounts. A target = { n = units, k = "m" material (bought) / "c" crafted (made), t = when it was set, and

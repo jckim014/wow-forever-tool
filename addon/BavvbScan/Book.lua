@@ -158,6 +158,30 @@ function Core.heldPaid(lots, held, price)
   return { units = units, cost = cost }
 end
 
+-- The `held` units as { { units, unit } }, cheapest first (2.32, the craft-by-craft walk): the same picture as
+-- Core.paidCost (the cheapest `total - held` units are gone); held units beyond every lot and lots with no record at
+-- `price` (today's; nil = unpriced). Pure (tested).
+function Core.heldLots(lots, held, price)
+  held = math.max(0, held or 0)
+  local list, total = {}, 0
+  for i, l in ipairs(lots or {}) do
+    if (l.units or 0) > 0 then list[#list + 1] = { units = l.units, unit = l.unit, i = i }; total = total + l.units end
+  end
+  if held > total then list[#list + 1] = { units = held - total, i = #list + 1 }; total = held end
+  local function key(l) return l.unit or price or math.huge end
+  table.sort(list, function(a, b)
+    if key(a) ~= key(b) then return key(a) < key(b) end
+    return a.i < b.i
+  end)
+  local skip, out = total - held, {}
+  for _, l in ipairs(list) do
+    local u = l.units
+    local s = math.min(skip, u); skip = skip - s; u = u - s
+    if u > 0 then out[#out + 1] = { units = u, unit = l.unit or price } end
+  end
+  return out
+end
+
 -- PaidCosts.lua's lots of one item ("units:each,units:,..." oldest first; no each = no record) -> { { units, unit } }.
 function Core.parseLots(str)
   local out = {}

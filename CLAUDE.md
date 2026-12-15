@@ -325,7 +325,7 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   STOPPED notice with its own Craft next button when an order ends. Stock "(n)" after product names, `/bsf tips`
   (item tooltip, default off) and a Compact mode (2026-12-06). Reagent costs leave out cheap outliers (under half the
   price at the cheapest 5% of units) and the Queue/Shopping price the amounts to buy at depth (2.15, 2026-12-12). The margin
-  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19), material targets from per-epic covers in crafts, and Make list asks only for units listed under each max price (2.20); crafted names show "(held/target)" (2.21); a Stock on/off switch for Make list (2.22); cost with held units at what you paid beside today's (Crafts hover, Shopping total; 2.23); won mails still in the mailbox count at what was paid (2.24); paid cost cheapest first (2.25); Crafts profit at the cheaper of stock or buying, hover marks stock (2.26); Shopping uses your stock where it isn't dearer than buying, Get column for what to fetch (2.27; since 2026-12-13 units in the bags are always used first); Rune Thread bought on the AH at most 50s, not from a vendor (2.28). **UI overhaul done** (2.29 Model.lua; 2.30 the new window BSF, Window.lua: Crafts + detail panel, Queue, Stock, restyled notices; 2.31 /bsf opens BSF, the old window removed, Craft next/notice/dialogs in Crafting.lua; details in docs/bavvbscan.md). 2026-12-13: held counts green once a stock target is met (Crafts, Stock materials); Stock tab price chart for the clicked material (hourly cheapest 15%, dashed 7-day price, 3d/7d/14d/30d; 30 days from ApiPrices.lua `hist`, written by the sync for the Stock materials read from both accounts' saved targets). Priced from the character's own
+  is a % return on cost, with a per-recipe % in the Queue's Keep column (2.16). Crafts names carry cost now vs the 7-day average as a green/red % (2.17). the Stock tab keeps targets for gouge-prone materials and crafted epics across both accounts (2.19), material targets from per-epic covers in crafts, and Make list asks only for units listed under each max price (2.20); crafted names show "(held/target)" (2.21); a Stock on/off switch for Make list (2.22); cost with held units at what you paid beside today's (Crafts hover, Shopping total; 2.23); won mails still in the mailbox count at what was paid (2.24); paid cost cheapest first (2.25); Crafts profit at the cheaper of stock or buying, hover marks stock (2.26); Shopping uses your stock where it isn't dearer than buying, Get column for what to fetch (2.27; since 2026-12-13 units in the bags are always used first); Rune Thread bought on the AH at most 50s, not from a vendor (2.28). **UI overhaul done** (2.29 Model.lua; 2.30 the new window BSF, Window.lua: Crafts + detail panel, Queue, Stock, restyled notices; 2.31 /bsf opens BSF, the old window removed, Craft next/notice/dialogs in Crafting.lua; details in docs/bavvbscan.md). 2026-12-13: held counts green once a stock target is met (Crafts, Stock materials); Stock tab price chart for the clicked material (hourly cheapest 15%, dashed 7-day price, 3d/7d/14d/30d; 30 days from ApiPrices.lua `hist`, written by the sync for the Stock materials read from both accounts' saved targets). **Craft by craft** (2.32, 2026-12-14, Josh's design): Crafts = the next craft at its cheapest (your stock first at what you paid, then the cheapest listings) with Market cost and vs market beside it; Good for N = crafts one by one that keep the Keep %; one max price everywhere = the dearest unit those N crafts buy; the Queue walks its crafts on shared supplies ("At margin" column, click = set to N); stock is always used first wherever it is (the paid-vs-today rule is gone); price-band hovers (FavCore.walk/bands; details docs/bavvbscan.md). Priced from the character's own
   /bscan, `ApiPrices.lua` (sync) filling gaps; recipes from `Favorites.lua`, which the app writes
   (`app/src/ingame/`, File > Link game addon folder). Crafting uses Blizzard's own calls (Josh's ToS line).
   Tests: `app/src/ingame/parity.test.ts` runs FavCore/Model/Crafting/Window in fengari against the app's model.
@@ -417,39 +417,29 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-14): **BSF cost redesign, brainstorm in progress, nothing built; resume here.**
-Trigger: the BSF detail panel for Flask of Natural Precision showed "Your cost (inventory)" 24g 71s while its reagent
-lines summed to 18g 56s (and "Your cost (market)" 19g 60s). Cause: a queued recipe's top figures are the batch average
-with the buy amounts priced at depth (2.15 queue depth, 12-12; 2.31 queued averages, 12-13), the lines are one craft
-at today's unit prices; the grey market line (Window.lua:1184) uses row.cheapest, not the batch figure. Josh: folding
-depth into the cost "was a mistake". Agreed so far (his words in brackets):
-1. Headline cost = the **next craft at its cheapest** (his cheapest stock lots first, then the cheapest listings);
-   top and reagent lines always agree; replaces the batch average on Crafts and in the detail panel. (Reverses his 12-13
-   choice; I noted the old worry, that a next-craft figure would stop him crafting from stock, no longer applies since
-   stock comes first at paid cost; he didn't object.)
-2. **"Good for N crafts at your margin"**: walk craft by craft through his lots (cheapest first) then AH listings,
-   count crafts while the margin holds, name the reagent that stops it. ("probably would like to see both" 2 and 3,
-   to test in game.)
-3. **Max prices shared only among the reagents to buy**: slack = sale after cut / (1 + margin) - cost; one % rise for
-   all to-buy units; stocked units fixed, no limit (today's caps scale all AH reagents incl. stocked ones, wasting
-   slack). Per-reagent "alone" figure (all slack on that one) in the hover, labelled. Josh: understood he can't spend
-   all slack on one reagent via the caps; fine.
-4. **Margin ("flex")**: one number, clearly labelled, editable where the figures are read (the existing Keep %).
-   ("not particularly important what this is, as long as it's clear what it is and easy to edit directly")
-5. **Stock price bands in each reagent's hover** (e.g. "1,200 at 70-76s · 529 at 80-84s · then AH from 84s"), for
-   when the count surprises him; Josh: "add it in the hover".
-6. The Queue keeps pricing the full buy amount at depth (real cost of the batch).
-Flagged for this revision (Josh, 2026-12-14: "might be an unnecessary complication with unexpected outcomes, I want
-to discuss with you later"): the Queue rule that stock outside the bags (mailbox, bank, alts, other account) is used
-only if paid at most today's price (else "buy"; the Dreamfoil 12-13 case). Discuss before building. Answered, no
-change: unopened won mails count at what was paid everywhere (2.24 wonPending, read at mailbox visits).
-Also done 2026-12-14 (7c11584, copied to the WoW folder, not yet seen in game): Stock tab "Max price" renamed "7-day avg"
-(hover "Average 7-day price (most it buys at)"); the Queue's margin-based "Max price" keeps its name.
-Next: ask whether anything else about how he plans a batch has changed (he said his workflow is shifting), then a
-mock-up of the detail panel (data/private/ui-mock style) before building. Calculation change: show and get a yes.
-
-Later 2026-12-14: talk only (stockpile experiment, ~4,000g in Leatherworking + Alchemy mats; session log). Josh: the
-data is a reliable raw record of whether crafts pay; his own judgment does the analysis. Paused items unchanged.
+**Where we left off** (2026-12-14, evening): **BavvbScan 2.32 built, copied to the WoW folder, awaiting Josh's in-game
+report** (he will test and report later). Built from the cost redesign agreed with him today (mock-up
+data/private/ui-mock/flask-cost.html; details docs/bavvbscan.md "Craft by craft"):
+- Craft by craft (FavCore.walk): Crafts tab = the next craft at its cheapest (stock first at paid, then the cheapest
+  listings) with Market cost / vs mkt / Good for columns; detail panel: next-craft cards, Keep % button, Market line
+  (hover: from your stock yours vs market, then "Bought (you hold none)"), Good for line (hover: steps), reagents as a
+  small bill (EACH / COST columns, have / need · max in the grey line, Next craft total), price-band hover per reagent.
+- One max price everywhere = the dearest unit bought within the N crafts that keep the margin (Josh agreed over
+  next-craft shared caps). Queue: crafts walked on shared supplies (cards and rows = walked cost at depth), "At margin"
+  column (click = set to N), flagged only when not even the next craft keeps the Keep %.
+- Stock always used first wherever it is (the paid-vs-today rule for stock outside the bags is gone; Josh: stock is a
+  cost base). He reconfirmed paid cost, not today's price, for the margin test (don't raise that again).
+- Make list: shift-click = full Buy amounts; the Queue reagent detail's "List all n" (Josh hit the 2.20 cut on old
+  prices: Cured Rugged Hide 50 of 65 listed while 95 were under the max price).
+- Window: minimize to the title bar, bottom-left resize grip, Craft next as a progress bar (cast fill + batch strip),
+  Queue row hover = missing reagents for the queued count (old money hover behind QUEUE_ROW_TIP = "money"), click a
+  Queue row to craft that recipe (missing crafted reagent first).
+Josh confirmed in game (before the later changes): Crafts columns, hovers, Good for, Keep %, Queue good-for/Set, Make
+list caps; timing 176 ms first build after /reload, ~5 ms after. Not yet seen in game: the bill layout, List all /
+shift-click, the five window changes. Explained (no change): BSCost uses the same paid-cost rules per craft, so it
+reflects what he spent (estimates only for pre-12-05 products and no-record reagents); the Queue's profit includes
+depth but not sell-side depth or deposits.
+Also today: talk about his stockpile experiment (~4,000g of Leatherworking + Alchemy mats; session log).
 
 Before that (2026-12-13, very last): talk only, a personal sounding-board talk; no code or data changes.
 
@@ -661,18 +651,12 @@ Open items to raise when relevant:
   which showed the sales data is good for re-evaluating stock targets later, when he asks). Stopped at Misc Bavvb
   (Magic Dust / Blue Pearl / Spine / Wildvine undecided); next Xria Forever. He does his own pricing. Rebuild the
   tally before resuming.
-- **Queue "cost more than buying" after a price move** (2026-12-13, Josh: hold for later, worried about unintended
-  consequences; don't build until he raises it): John bought 900 Dreamfoil at 75s 61c and mailed them to Simone; her
-  3:36 PM scan priced it at 73s 98c, so the Queue (paid-vs-today rule for stock outside the bags) said buy 720. Not
-  mainly his own buying: the scan had 3,363 units around 74s; removing his 900 cheapest only lifts it to ~74s 25c
-  (commodity buys arrive as one mail of hundreds of units, so per-listing matching is impossible). Candidate rule,
-  not built: stock bought after the price data's time counts as at today's price (purchase = newer price evidence);
-  needs the record time (won mails unopened have none). Also offered, not chosen: this character's mailbox counted
-  like the bags. Workaround: /bscan on the crafting character. Subtracting his purchases from the scan (cheapest units
-  first) also paused (Josh asked my view): helps only thin markets (stale cheap depth cost could understate the queue's
-  cost); records are timed at mail opening, so a buy before the scan opened after it would be removed twice (price too
-  high); others' buying not captured. My view: a rescan after buying is the real fix; revisit only if thin buy-outs
-  queued without a rescan start showing too-cheap costs or max prices.
+- **2.32 in-game report** (2026-12-14): Josh will report on the reagent bill layout, Make list shift-click / List all,
+  minimize, left grip, progress bar, missing-reagents hover and row click. The Dreamfoil "cost more than buying" case
+  is settled by 2.32 (stock always used first). Offered, not taken: Make list cuts only when prices are under 30 min old.
+- **Live-files parity test fails** (2026-12-14, not from 2.32: same on the committed code): "as the files stand" shows
+  Felcloth Gloves' Bolt of Runecloth craft cost lua 30300 vs app 30240 on Josh's current Favorites.lua / ApiPrices.lua.
+  Look into it only if he asks or BSF and the app disagree visibly.
 - /bsf spike marker step 2, offered not built (2026-12-04): value products at the lower of today's and the 7-day price
   (a calculation change; the web app would need it too for parity). Only if the marker alone isn't enough.
 - **Sale estimate** (2026-12-04): an overcount claim (4-10x TSM for herbs) was tested on Josh's TSM records and not

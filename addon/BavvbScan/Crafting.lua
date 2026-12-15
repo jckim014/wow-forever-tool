@@ -159,7 +159,7 @@ local function professionOpen()
   return host and host:IsShown() and M.professionName() or nil
 end
 
-local function nextCraft(fav) return M.nextCraft(fav, professionOpen()) end
+local function nextCraft(fav, only) return M.nextCraft(fav, professionOpen(), only) end
 
 -- This batch (counting down while an order runs, else the next one) and the whole queue; returns two lines (the
 -- first may be nil).
@@ -203,10 +203,12 @@ local function staleCheck()
 end
 
 -- One press = one order. Must run straight from the click (the game wants a key or mouse press behind a craft).
-local function craftNext()
+-- only (2.32, Josh 2026-12-14: click the recipe you want in the Queue): that queued recipe's batch, its missing crafted
+-- reagent first, as Craft next.
+local function craftNext(only)
   local fav = BavvbScanFavorites
   if busy or not fav or fav.format ~= "bavvbfav" then return end
-  local nx, why = nextCraft(fav)
+  local nx, why = nextCraft(fav, only)
   if not nx then say(why)
   elseif not (C_TradeSkillUI and C_TradeSkillUI.CraftRecipe) then say(color(RED, "This client has no craft call."))
   else
@@ -347,6 +349,8 @@ end
 -- ---------- for BSF (Window.lua) ----------
 
 function BavvbScanCraftNextNow() craftNext() end -- must run straight from a click (the game wants a key or mouse press)
+function BavvbScanCraftRecipeNow(rid) craftNext(rid) end -- one queued recipe, from a click on its Queue row (2.32)
+function BavvbScanCraftBusy() return busy end -- the running order (cheap: the progress bar asks often)
 -- busy (the running order or nil), the next order (or nil) and why there is none
 function BavvbScanCraftStatus()
   local fav = BavvbScanFavorites

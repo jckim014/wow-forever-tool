@@ -889,16 +889,87 @@ local function qualityColor(id)
   return nil
 end
 
+-- ---------- craft by craft (2.32, Josh 2026-12-14) ----------
+local function itemNameOf(fav, id) return (((fav and fav.items) or {})[id] or {}).name or ("item " .. tostring(id)) end
+local function units(n) return withCommas(math.floor((n or 0) + 0.5)) end
+local function moneyRange(lo, hi)
+  if lo and hi and math.abs(hi - lo) >= 1 then return money(lo) .. " - " .. money(hi) end
+  return money(lo)
+end
+-- "good for N" as text: n crafts in a row keep the margin (walked up to 1000)
+local function goodText(w, count)
+  local n = w and w.n
+  if n == nil then return paint("—", C.faint) end
+  if count then
+    if n >= count then return paint("all " .. count, C.muted) end
+    return paint("good for " .. n, n == 0 and C.neg or C.amber)
+  end
+  if n >= 1000 then return paint("1000+", C.muted) end
+  return n == 0 and paint("0", C.neg) or tostring(n)
+end
+-- the walk's steps as hover lines (the "good for N" hover, Crafts and Queue alike)
+local function stepLines(fav, w, parts, title, pctKeep)
+  local t = { { title } }
+  local Core = BavvbScanFavCore
+  for _, g in ipairs(Core.steps(w, parts)) do
+    if g.fail then
+      local why
+      if w.reason == "margin" then
+        local rec = w.crafts[g.from]
+        local it = rec and w.ender and rec.items[w.ender]
+        why = "over your margin: " .. itemNameOf(fav, w.ender) .. ((it and it.top) and (" at " .. money(it.top)) or "") .. " ends it"
+      elseif w.reason == "listings" then why = itemNameOf(fav, w.ender) .. ": no more listed"
+      else why = itemNameOf(fav, w.ender) .. " has no price" end
+      t[#t + 1] = { paint("Craft " .. g.from, C.neg), money(g.lo) }
+      t[#t + 1] = why
+    else
+      t[#t + 1] = { g.from == g.to and ("Craft " .. g.from) or ("Crafts " .. g.from .. "-" .. g.to), moneyRange(g.lo, g.hi) }
+      local st, bo = {}, {}
+      for j, p in ipairs(parts) do
+        local nm = itemNameOf(fav, p.id)
+        if g.sig[j] == "s" then st[#st + 1] = nm elseif g.sig[j] == "m" then bo[#bo + 1] = nm .. " (some from stock)" else bo[#bo + 1] = nm end
+      end
+      local line = (#st > 0 and (table.concat(st, " + ") .. " from stock") or "")
+        .. ((#st > 0 and #bo > 0) and "; " or "") .. (#bo > 0 and (table.concat(bo, " + ") .. " bought") or "")
+      if line ~= "" then t[#t + 1] = line end
+    end
+  end
+  if w.n and w.n >= 1000 then t[#t + 1] = "... and on past 1,000 crafts." end
+  t[#t + 1] = { gap = true }
+  t[#t + 1] = { "Most a craft may cost (" .. tostring(pctKeep or "?"):gsub("%.0$", "") .. "%)", money(w.limit), dim = true }
+  return t
+end
+-- a reagent's price bands for a hover: your units, then the listings, against its max price
+local function bandLines(fav, res, id, cap, per)
+  local t = { { itemNameOf(fav, id) .. (per and paint("   need " .. M.qtyText(per) .. " a craft", C.muted) or "") } }
+  for _, b in ipairs(M.bandsFor(res, id, cap)) do
+    if b.fixed then
+      t[#t + 1] = { "AH price (no listings to walk)", money(b.fixed), dim = b.over }
+    elseif b.stock then
+      t[#t + 1] = { units(b.units) .. " in stock", moneyRange(b.lo, b.hi) .. paint(" paid", C.faint) }
+    else
+      t[#t + 1] = { (b.more and ("then " .. units(b.units) .. " more") or ("AH: " .. units(b.units))), moneyRange(b.lo, b.hi), dim = b.over }
+      if b.cut then t[#t + 1] = paint("your max price falls in this band", C.gold) end
+    end
+  end
+  t[#t + 1] = { gap = true }
+  t[#t + 1] = cap and { "Your max price", money(cap) } or "No max price: nothing to buy within the crafts that keep your margin."
+  return t
+end
+
 -- the Crafts table's cells
 local CRAFT_COLS = {
   { key = "star", label = "", w = 26, fixed = true },
   { key = "name", label = "Recipe", w = 250, sub = true, min = 140 },
   { key = "exit", label = "Exit", w = 58, align = "CENTER", tip = { "Exit", "How the product is sold: AH, DE (disenchant) or Vendor. Click a recipe to switch its exit." } },
-  { key = "cost", label = "Cost", w = 92, align = "CENTER", tip = { "Cost", "One craft's reagents, each at the cheaper of your stock (what you paid) or buying it today. A queued recipe shows the average over its queued crafts (as its Queue row)." } },
+  { key = "cost", label = "Your cost", w = 92, align = "CENTER", tip = { "Your cost", "The next craft at its cheapest: your units first, each at what you paid (cheapest first), then the cheapest listings. The panel's reagent lines add up to it." } },
+  { key = "market", label = "Market", w = 88, align = "CENTER", tip = { "Market cost", "The same craft with every reagent bought at today's cheapest listings (your stock left out)." } },
+  { key = "vsmkt", label = "vs mkt", w = 62, align = "CENTER", tip = { "vs market", "Your cost against the market cost: green = yours is lower, red = higher." } },
   { key = "week", label = "vs 7d", w = 58, align = "CENTER", nosort = true, tip = { "vs 7d", "Cost now against its 7-day average: green = cheaper than usual, red = dearer." } },
   { key = "revenue", label = "Sells for", w = 88, align = "CENTER", tip = { "Sells for", "What one craft brings at the exit used, after the 5% AH cut." } },
-  { key = "profit", label = "Profit", w = 90, align = "CENTER", tip = { "Profit", "Sells for minus Cost, per craft (a queued recipe: the average over its queued crafts)." } },
-  { key = "ret", label = "Return", w = 64, align = "CENTER", tip = { "Return", "Profit as a % of Cost." } },
+  { key = "profit", label = "Profit", w = 90, align = "CENTER", tip = { "Profit", "Sells for minus Your cost: the next craft." } },
+  { key = "ret", label = "Return", w = 64, align = "CENTER", tip = { "Return", "Profit as a % of Your cost." } },
+  { key = "goodfor", label = "Good for", w = 70, align = "CENTER", nosort = true, tip = { "Good for", "How many crafts in a row keep your margin (Keep %), each judged on its own cost: your stock first, then the listings. Click a recipe: the panel's hover shows the steps." } },
   { key = "ours", label = "Sold/day", w = 72, align = "CENTER", tip = { "Sold/day", "Units of the product sold per day on this faction (our estimate from the hourly data, 7 days)." } },
   { key = "add", label = "", w = 104, tail = true, nosort = true },
 }
@@ -922,6 +993,15 @@ local function craftCell(x, key)
     return qc and paint(x.name, qc) or x.name
   elseif key == "exit" then return paint(x.used and (x.used.name == "Disenchant" and "DE" or x.used.name) or "—", C.muted)
   elseif key == "cost" then return money(x.cost)
+  elseif key == "market" then return money(x.mktCost)
+  elseif key == "vsmkt" then
+    if not x.vsMkt then return paint("—", C.faint) end
+    if math.floor(math.abs(x.vsMkt) * 100 + 0.5) == 0 then return paint("0%", C.muted) end
+    return paint(pct(x.vsMkt), x.vsMkt < 0 and C.pos or C.neg)
+  elseif key == "goodfor" then
+    local fav = BavvbScanFavorites
+    local c = fav and M.fullWalk(fav, x.rid)
+    return goodText(c and c.walk)
   elseif key == "week" then return weekTag(x)
   elseif key == "revenue" then return money(x.revenue) .. ((x.spike and x.used and x.used.name == "AH") and SPIKE_ICON or "")
   elseif key == "profit" then return profit(x.profit)
@@ -936,7 +1016,7 @@ local function craftSub(x)
   if target then -- green once the target is met (Josh, 2026-12-13)
     parts[#parts + 1] = (held >= target and paint(held .. " held", C.pos) or (held .. " held")) .. " · target " .. target
   elseif held > 0 then parts[#parts + 1] = held .. " held" end
-  if x.queued then parts[#parts + 1] = paint(x.queued .. " queued" .. (x.avg and " · average figures" or ""), C.gold) end
+  if x.queued then parts[#parts + 1] = paint(x.queued .. " queued", C.gold) end
   if not x.known and x.star then parts[#parts + 1] = "not known here" end
   return table.concat(parts, paint("  ·  ", C.faint))
 end
@@ -948,26 +1028,13 @@ local function craftTip(x)
   local t = { { x.name, qc } }
   local exit = x.used and x.used.name or "no exit"
   t[#t + 1] = { "Sells for" .. paint("  " .. (exit == "AH" and "AH, after the 5% cut" or exit), C.faint), money(x.revenue) }
-  -- Josh, 2026-12-13: "Your cost (inventory)" and "Your cost (market)"
-  -- the two cost versions side by side (Josh, 2026-12-13): the one used first, the other greyed under it; the same for
-  -- profit. Inventory is used when it makes the craft cheaper, else market.
-  local inv = x.inv
-  local invCost, mktCost = x.cost, x.mktCost
-  local mktProfit = x.mktProfit
-  local invProfit = x.profit
-  if x.avg then t[#t + 1] = { paint("Average over your " .. x.avg .. " queued", C.gold), "" } end
+  -- 2.32 (Josh, 2026-12-14): the next craft at its cheapest, and the market cost beside it for a feel of the market
   local function retTag(p, c) return (p and c and c > 0) and paint("   " .. pct(p / c), p >= 0 and C.pos or C.neg) or "" end
-  if inv then
-    t[#t + 1] = { "Your cost (inventory)", invCost and (MINUS() .. money(invCost)) or money(nil) }
-    t[#t + 1] = { "Your cost (market)", mktCost and (MINUS() .. money(mktCost)) or money(nil), dim = true }
-    t[#t + 1] = { "Profit (inventory)" .. retTag(invProfit, invCost), profit(invProfit), total = true }
-    t[#t + 1] = { "Profit (market)", profit(mktProfit), dim = true }
-  else
-    t[#t + 1] = { "Your cost (market)", mktCost and (MINUS() .. money(mktCost)) or money(nil) }
-    t[#t + 1] = { "Your cost (inventory)", invCost and (MINUS() .. money(invCost)) or money(nil), dim = true }
-    t[#t + 1] = { "Profit (market)" .. retTag(mktProfit, mktCost), profit(mktProfit), total = true }
-    t[#t + 1] = { "Profit (inventory)", profit(invProfit), dim = true }
-  end
+  t[#t + 1] = { "Your cost (next craft)", x.cost and (MINUS() .. money(x.cost)) or money(nil) }
+  t[#t + 1] = { "Profit" .. retTag(x.profit, x.cost), profit(x.profit), total = true }
+  t[#t + 1] = { gap = true }
+  t[#t + 1] = { "Market cost (buy all now)", money(x.mktCost), dim = true }
+  if x.vsMkt then t[#t + 1] = { "You vs market", paint(pct(x.vsMkt), x.vsMkt <= 0 and C.pos or C.neg), dim = true } end
   if x.spike and x.used and x.used.name == "AH" then
     -- the AH price looks like a spike (someone bought out the cheap listings): what it'd be at the 7-day price
     t[#t + 1] = { gap = true }
@@ -975,11 +1042,7 @@ local function craftTip(x)
     t[#t + 1] = { "7-day price", money(x.spike.week), dim = true }
     if x.spike.profit then t[#t + 1] = { "Profit at the 7-day price", profit(x.spike.profit), dim = true } end
   end
-  local held = x.product and M.stockCount(x.product) or 0
-  local target = x.product and M.craftedTarget(x.product)
-  t[#t + 1] = { gap = true }
-  t[#t + 1] = { "Held" .. (target and "  ·  target" or ""), held .. (target and (" / " .. target) or ""), dim = true }
-  t[#t + 1] = { "Sold per day", perDay(x.ours), dim = true }
+  -- (Held and Sold per day left out, Josh 2026-12-14: the row and its columns show them)
   if not x.known then t[#t + 1] = "This character doesn't know this recipe." end
   t[#t + 1] = "Click for its reagents · right-click to add it to Stock"
   return t
@@ -1062,11 +1125,25 @@ local function makeDetail(parent)
     d.stats[i] = b
   end
   d.note = text(d, 12, "regular", C.muted)
-  d.note:SetPoint("TOPLEFT", 14, -128)
-  d.note:SetPoint("RIGHT", d, "RIGHT", -14, 0)
-  d.market = text(d, 12, "regular", C.faint)
-  d.market:SetPoint("TOPLEFT", d.note, "BOTTOMLEFT", 0, -4)
-  d.market:SetPoint("RIGHT", d, "RIGHT", -14, 0)
+  d.note:SetPoint("TOPLEFT", 14, -132)
+  d.note:SetPoint("RIGHT", d, "RIGHT", -110, 0)
+  -- the margin, editable where the figures are read (Josh, 2026-12-14: the recipe's own Keep %)
+  d.keep = button(d, "Keep 10%", "ghost", nil)
+  d.keep:SetHeight(22)
+  d.keep:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -127)
+  -- one line each, with a hover: the market cost (per reagent, yours against the market) and good for N (the steps)
+  local function hoverLine(y)
+    local b = CreateFrame("Button", nil, d)
+    b:SetHeight(18)
+    b:SetPoint("TOPLEFT", 14, y); b:SetPoint("RIGHT", d, "RIGHT", -14, 0)
+    b.t = text(b, 12, "regular", C.muted)
+    b.t:SetPoint("LEFT", 0, 0); b.t:SetPoint("RIGHT", 0, 0)
+    b:SetScript("OnEnter", function(self) if self.tip then showTip(self, type(self.tip) == "function" and self.tip() or self.tip) end end)
+    b:SetScript("OnLeave", hideTip)
+    return b
+  end
+  d.market = hoverLine(-156)
+  d.good = hoverLine(-176)
   -- exits (when there are several)
   d.exitLabel = text(d, 12, "regular", C.muted)
   d.exitLabel:SetText("Exit")
@@ -1074,8 +1151,19 @@ local function makeDetail(parent)
   -- reagents
   d.rhead = text(d, 11, "medium", C.muted)
   d.rhead:SetText("REAGENTS")
+  -- the reagents as a small bill (Josh, 2026-12-14: unit cost first, to tally one craft): Each and Cost in aligned
+  -- columns, a total row = the Your cost card; have / need and the max price in the grey line under the name
   d.rhead2 = text(d, 11, "medium", C.muted, "RIGHT")
-  d.rhead2:SetText("HAVE / NEED        COST")
+  d.rhead2:SetText("COST")
+  d.rhead2:SetWidth(64)
+  d.rhead3 = text(d, 11, "medium", C.muted, "RIGHT")
+  d.rhead3:SetText("EACH")
+  d.rhead3:SetWidth(64)
+  d.totRule = tex(d, "ARTWORK", C.line2)
+  d.totRule:SetHeight(1)
+  d.totL = text(d, 13, "semi", C.text)
+  d.totR = text(d, 13, "semi", C.text, "RIGHT")
+  d.totR:SetWidth(100)
   d.lines = {}
   d.week = text(d, 12, "regular", C.muted)
   d.week:SetPoint("RIGHT", d, "RIGHT", -14, 0)
@@ -1129,12 +1217,12 @@ local function makeDetail(parent)
     r.name:SetPoint("RIGHT", r, "RIGHT", -128, 0)
     r.each = text(r, 11, "regular", C.muted)
     r.each:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
-    r.each:SetPoint("RIGHT", r, "RIGHT", -128, 0)
-    r.have = text(r, 13, "regular", C.text, "RIGHT")
-    r.have:SetPoint("RIGHT", r, "RIGHT", -64, 0)
+    r.each:SetPoint("RIGHT", r, "RIGHT", 0, 0) -- the grey line under the name takes the full width
+    r.have = text(r, 13, "regular", C.text, "RIGHT") -- Each, on the name's line
+    r.have:SetPoint("TOPRIGHT", r, "TOPRIGHT", -64, -1)
     r.have:SetWidth(64)
     r.cost = text(r, 13, "regular", C.text, "RIGHT")
-    r.cost:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    r.cost:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, -1)
     r.cost:SetWidth(64)
     local ln = tex(r, "BORDER", C.rowline)
     ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
@@ -1170,20 +1258,62 @@ local function makeDetail(parent)
     if row.ahPrice then parts[#parts + 1] = "AH " .. money(row.ahPrice) .. " each" end
     parts[#parts + 1] = (x.ours and (perDay(x.ours) .. " sold/day")) or "no sales seen"
     self.meta:SetText(table.concat(parts, paint("  ·  ", C.faint)))
-    -- figures: (inventory) when your units make it cheaper, else (market) (the hover's two versions)
-    local stocked = x.inv
-    self.stats[1].k:SetText(stocked and "Your cost (inventory)" or "Your cost (market)")
+    -- figures: the next craft at its cheapest (2.32, Josh 2026-12-14)
+    local res = M.prices(fav)
+    local cw = M.fullWalk(fav, x.rid)
+    local w = cw.walk
+    local first = w.crafts[1]
+    self.stats[1].k:SetText("Your cost (next craft)")
     self.stats[1].v:SetText(money(x.cost))
     self.stats[2].k:SetText("Sells for" .. (x.used and ("  (" .. (x.used.name == "Disenchant" and "DE" or x.used.name) .. ")") or ""))
     self.stats[2].v:SetText(money(x.revenue) .. ((x.spike and x.used and x.used.name == "AH") and SPIKE_ICON or ""))
-    self.stats[3].k:SetText(stocked and "Profit (inventory)" or "Profit (market)")
+    self.stats[3].k:SetText("Profit (next craft)")
     self.stats[3].v:SetText(profit(x.profit))
     setEdges(self.stats[3], x.profit and (x.profit >= 0 and { 0.22, 0.42, 0.27 } or { 0.45, 0.22, 0.22 }) or C.line)
     self.note:SetText((x.ret and (paint(pct(x.ret), x.ret >= 0 and C.pos or C.neg) .. " return on cost") or "")
       .. (x.used and x.used.name == "AH" and paint("  ·  after the 5% AH cut", C.faint) or ""))
-    self.market:SetText(stocked and ("Your cost (market) " .. money(row.cheapest) .. "   ·   Profit (market) " .. profit(x.used and x.used.profit)) or "")
+    local keep = M.pctOf(x.rid)
+    self.keep:SetLabel("Keep " .. M.pctText(keep))
+    self.keep.tip = { "Your margin", "This recipe keeps at least this % return on cost (its own Keep %, as on the Queue). Click to change it." }
+    self.keep.onClick = function() if BavvbScanAskReturn then BavvbScanAskReturn(x.rid, x.name) end end
+    -- the market cost, and yours against it; hover: each reagent
+    self.market.t:SetText("Market cost " .. money(x.mktCost) .. (x.vsMkt and ("   ·   you " .. paint(pct(x.vsMkt), x.vsMkt <= 0 and C.pos or C.neg)) or ""))
+    self.market.tip = function()
+      -- your stock (yours vs market), then what you hold none of and simply buy (one price; Josh, 2026-12-14)
+      local t = { { "Next craft: yours vs market" } }
+      local mk = cw.marketWalk and cw.marketWalk.crafts[1]
+      local own, buy = {}, {}
+      for k, l in ipairs(row.lines) do
+        local pt = first and first.parts[k]
+        local a = pt and pt.c
+        local b = mk and mk.parts[k] and mk.parts[k].c
+        local label = M.qtyText(l.qty) .. " " .. (l.name or "?")
+        if pt and (pt.s or 0) > 1e-9 then own[#own + 1] = { label, money(a) .. paint(" vs ", C.faint) .. money(b), dim = true }
+        else buy[#buy + 1] = { label, money(a), dim = true } end
+      end
+      if #own > 0 then
+        t[#t + 1] = paint("From your stock: yours vs market", C.muted)
+        for _, x2 in ipairs(own) do t[#t + 1] = x2 end
+      end
+      if #buy > 0 then
+        if #own > 0 then t[#t + 1] = { gap = true } end
+        t[#t + 1] = paint("Bought (you hold none)", C.muted)
+        for _, x2 in ipairs(buy) do t[#t + 1] = x2 end
+      end
+      t[#t + 1] = { "Total", money(x.cost) .. paint(" vs ", C.faint) .. money(x.mktCost), total = true }
+      t[#t + 1] = "Market = the same craft with every reagent bought at today's cheapest listings."
+      return t
+    end
+    -- good for N at the margin; hover: the steps
+    local endName = w.ender and itemNameOf(fav, w.ender)
+    if w.n == nil then self.good.t:SetText(paint("Good for: no exit priced", C.faint))
+    else
+      self.good.t:SetText("Good for " .. paint(w.n >= 1000 and "1000+" or tostring(w.n), w.n == 0 and C.neg or C.text) .. " crafts at " .. M.pctText(keep)
+        .. ((endName and w.n < 1000) and paint("   ·   " .. endName .. (w.reason == "margin" and " ends it" or (w.reason == "listings" and " runs out" or " unpriced")), C.amber) or ""))
+    end
+    self.good.tip = function() return stepLines(fav, w, cw.parts, x.name .. ": craft by craft", keep) end
     -- exits: a switch when the recipe has several (the queue uses the same exit)
-    local y = stocked and -168 or -152
+    local y = -200
     for _, b in ipairs(self.exits) do b:Hide() end
     if x.names and #x.names > 1 then
       self.exitLabel:ClearAllPoints()
@@ -1212,6 +1342,7 @@ local function makeDetail(parent)
     -- reagents
     self.rhead:ClearAllPoints(); self.rhead:SetPoint("TOPLEFT", 14, y - 8)
     self.rhead2:ClearAllPoints(); self.rhead2:SetPoint("TOPRIGHT", -14, y - 8)
+    self.rhead3:ClearAllPoints(); self.rhead3:SetPoint("TOPRIGHT", -78, y - 8)
     y = y - 26
     local n = 0
     for _, l in ipairs(row.lines) do
@@ -1220,15 +1351,29 @@ local function makeDetail(parent)
       r:ClearAllPoints()
       r:SetPoint("TOPLEFT", 14, y); r:SetPoint("TOPRIGHT", -14, y)
       r.icon:SetItem(l.item)
-      local fromInv = x.choice and x.choice.per and x.choice.per[l]
-      r.name:SetText(M.qtyText(l.qty) .. " " .. (l.name or "?") .. (fromInv and paint("  inventory", C.blue) or ""))
-      local each = fromInv and (fromInv / l.qty) or l.unit
+      -- the next craft's units of it: from your stock (at what you paid) or bought (the cheapest listings)
+      local pt = first and first.parts[n]
+      local lc = pt and pt.c
+      local tag = ""
+      if pt and lc then
+        if (pt.b or 0) <= 1e-9 then tag = paint("  stock", C.blue)
+        elseif (pt.s or 0) > 1e-9 then tag = paint("  part stock", C.blue) end
+      end
+      r.name:SetText(M.qtyText(l.qty) .. " " .. (l.name or "?") .. tag)
+      local each = lc and (lc / l.qty) or l.unit
       local src = l.source == "vendor" and "  vendor" or (l.source == "craft" and "  crafted" or "")
-      r.each:SetText(l.unit and (money(each) .. " each" .. paint(src, C.faint)) or paint("unpriced", C.neg))
+      local cap = w.caps[l.item]
       local have = l.item and M.stockCount(l.item) or 0
       local need = l.qty
-      r.have:SetText(paint(tostring(have), have >= need and C.pos or C.muted) .. paint(" / " .. M.qtyText(need), C.faint))
-      r.cost:SetText(l.unit and money(fromInv or l.total) or paint("—", C.faint))
+      r.each:SetText(paint("have ", C.faint) .. paint(tostring(have), have >= need and C.pos or C.muted) .. paint(" / need " .. M.qtyText(need), C.faint)
+        .. (cap and (paint("  ·  max ", C.faint) .. money(cap)) or "") .. paint(src, C.faint))
+      -- hover: its price bands (your units, then the listings) against the max price
+      local item, qty = l.item, l.qty
+      r:EnableMouse(true)
+      r:SetScript("OnEnter", function(self) showTip(self, bandLines(fav, res, item, cap, qty)) end)
+      r:SetScript("OnLeave", hideTip)
+      r.have:SetText(each and money(each) or paint("unpriced", C.neg)) -- Each
+      r.cost:SetText(lc and money(lc) or paint("—", C.faint))
       local h = 34
       if l.craft and l.craft.used and l.craft.lines then
         local sub = {}
@@ -1241,6 +1386,14 @@ local function makeDetail(parent)
       y = y - h
     end
     for i = n + 1, #self.lines do self.lines[i]:Hide() end
+    -- the total: the next craft (= the Your cost card)
+    self.totRule:ClearAllPoints()
+    self.totRule:SetPoint("TOPLEFT", 14, y - 4); self.totRule:SetPoint("TOPRIGHT", -14, y - 4)
+    self.totL:ClearAllPoints(); self.totL:SetPoint("TOPRIGHT", -120, y - 12)
+    self.totL:SetText("Next craft")
+    self.totR:ClearAllPoints(); self.totR:SetPoint("TOPRIGHT", -14, y - 12)
+    self.totR:SetText(money(x.cost))
+    y = y - 32
     -- the 7-day cost
     local hist = row.cheapest and M.prices(fav).history(x.rid)
     self.week:ClearAllPoints()
@@ -1411,9 +1564,8 @@ local function makeCrafts(parent)
       local crafts = 0
       for _, e in ipairs(shop.recipes) do crafts = crafts + e.count end
       local q = M.queueTotals(fav)
-      local inv = q.saved > 0.5
       self.strip.t:SetText(#shop.recipes .. (#shop.recipes == 1 and " recipe · " or " recipes · ") .. crafts .. (crafts == 1 and " craft" or " crafts")
-        .. paint("   ·   ", C.faint) .. (inv and "Profit (inventory) " or "Profit (market) ") .. profit(q.profit)
+        .. paint("   ·   ", C.faint) .. "Profit " .. profit(q.profit)
         .. ((q.cost > 0) and paint("  " .. pct(q.profit / q.cost), q.profit >= 0 and C.pos or C.neg) or ""))
       self.strip.open:Show()
     end
@@ -1435,6 +1587,8 @@ end
 -- Figures from Model.lua (queueTotals = shopping + checkList + session + what inventory saves).
 
 local function vendorPrice(fav, id) return ((fav.items or {})[id] or {}).vendor end
+-- the Queue's recipe row hover: "missing" = what the bags lack for the queued count (2.32); "money" = the old statement
+local QUEUE_ROW_TIP = "missing"
 
 local function makeQueue(parent)
   local v = CreateFrame("Frame", nil, parent)
@@ -1448,7 +1602,7 @@ local function makeQueue(parent)
   local fl = tex(v.foot, "BORDER", C.line)
   fl:SetPoint("TOPLEFT"); fl:SetPoint("TOPRIGHT"); fl:SetHeight(1)
   v.make = button(v.foot, "Make Auctionator list", "primary", function()
-    local msg, asked = M.makeList(state.makeArmed)
+    local msg, asked = M.makeList(state.makeArmed, IsShiftKeyDown and IsShiftKeyDown() or nil)
     state.qnote = msg
     if asked then
       state.makeArmed = true
@@ -1462,7 +1616,7 @@ local function makeQueue(parent)
   v.back:SetHeight(30)
   v.back:SetPoint("LEFT", 14, 0)
   v.make:SetPoint("LEFT", v.back, "RIGHT", 8, 0)
-  v.make.tip = function() return { "Make Auctionator list", "Everything the queue still has to buy (Buy), each at most its max price and only as many as are listed under it; plus what Stock is short of when that's on in Settings." } end
+  v.make.tip = function() return { "Make Auctionator list", "Everything the queue still has to buy (Buy), each at most its max price and only as many as were listed under it in the last prices; plus what Stock is short of when that's on in Settings. Shift-click: every queue line at its full Buy amount (no cut)." } end
   v.clear = button(v.foot, "Clear", "ghost", function()
     if not state.clearArmed then
       state.clearArmed = true
@@ -1519,6 +1673,32 @@ local function makeQueue(parent)
   -- be made, "Crafting ... n left" while a batch runs. Under it: this batch's and the whole queue's time.
   v.craft = button(c, "Craft next", "primary", function() if BavvbScanCraftNextNow then BavvbScanCraftNextNow() end; refresh() end)
   v.craft:SetHeight(52)
+  -- while a batch runs the button is a progress bar (2.32, Josh 2026-12-14): the fill = this craft's cast, the thin
+  -- strip at the bottom = the whole batch
+  v.craft.fill = tex(v.craft, "BORDER", C.gold, 0.30)
+  v.craft.fill:SetPoint("TOPLEFT", 1, -1); v.craft.fill:SetPoint("BOTTOMLEFT", 1, 1); v.craft.fill:SetWidth(1); v.craft.fill:Hide()
+  v.craft.strip = tex(v.craft, "ARTWORK", C.gold)
+  v.craft.strip:SetPoint("BOTTOMLEFT", 1, 1); v.craft.strip:SetHeight(4); v.craft.strip:SetWidth(1); v.craft.strip:Hide()
+  local function progress(self)
+    local busy = BavvbScanCraftBusy and BavvbScanCraftBusy()
+    if not busy then
+      self.fill:Hide(); self.strip:Hide(); self:SetScript("OnUpdate", nil)
+      return
+    end
+    local p = 0
+    if UnitCastingInfo then
+      local _, _, _, startMS, endMS = UnitCastingInfo("player")
+      if startMS and endMS and endMS > startMS then
+        p = math.max(0, math.min(1, (GetTime() * 1000 - startMS) / (endMS - startMS)))
+      end
+    end
+    local w = math.max(1, (self:GetWidth() or 2) - 2)
+    local total = math.max(1, busy.total or 1)
+    local done = math.max(0, total - (busy.left or total))
+    self.fill:SetWidth(math.max(1, w * p)); self.fill:Show()
+    self.strip:SetWidth(math.max(1, w * math.min(1, (done + p) / total))); self.strip:Show()
+  end
+  v.craft.progress = progress
   setFont(v.craft.label, "semi", 18)
   v.craftTimes = text(c, 12, "regular", C.muted, "CENTER")
   v.empty = text(c, 13, "regular", C.muted, "CENTER")
@@ -1535,7 +1715,7 @@ local function makeQueue(parent)
   v.legend:SetText(paint("●", C.pos) .. " in your bags     " .. paint("●", C.amber) .. " get from your inventory     " .. paint("●", C.neg) .. " buy")
 
   -- column headers (right to left from the row's right edge; the name takes the rest)
-  local RCOLS = { { "Crafts", 104 }, { "Cost", 88 }, { "Revenue", 88 }, { "Profit", 88 }, { "Keep", 56 }, { "", 84 } }
+  local RCOLS = { { "At margin", 120 }, { "Crafts", 104 }, { "Cost", 88 }, { "Revenue", 88 }, { "Profit", 88 }, { "Keep", 56 }, { "", 84 } }
   local function colX(cols, i) local x = 0; for k = i + 1, #cols do x = x + cols[k][2] end; return x end -- distance from the right
   local function header(cols, first)
     local h = CreateFrame("Frame", nil, c)
@@ -1585,13 +1765,16 @@ local function makeQueue(parent)
     end, true)
     r.count:SetJustifyH("CENTER"); r.count:SetTextInsets(2, 2, 0, 0); r.count:SetHeight(22)
     r.plus = button(r, "+", nil, nil, 24); r.plus:SetHeight(22)
-    local cx = colX(RCOLS, 1)
+    local cx = colX(RCOLS, 2)
     r.plus:SetPoint("RIGHT", r, "RIGHT", -(cx + 10), 0)
     r.count:SetPoint("RIGHT", r.plus, "LEFT", -2, 0)
     r.minus:SetPoint("RIGHT", r.count, "LEFT", -2, 0)
-    r.cost, r.rev, r.profit = cell(r, RCOLS, 2), cell(r, RCOLS, 3), cell(r, RCOLS, 4)
+    -- good for N at the margin (2.32, Josh 2026-12-14): click = set the count to N; hover = the steps
+    r.good = button(r, "", "ghost", nil, 114); r.good:SetHeight(22)
+    r.good:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 1) + 3), 0)
+    r.cost, r.rev, r.profit = cell(r, RCOLS, 3), cell(r, RCOLS, 4), cell(r, RCOLS, 5)
     r.keep = button(r, "10%", "ghost", nil, 50); r.keep:SetHeight(22)
-    r.keep:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 5) + 3), 0)
+    r.keep:SetPoint("RIGHT", r, "RIGHT", -(colX(RCOLS, 6) + 3), 0)
     r.up = button(r, "▲", "ghost", nil, 24); r.up:SetHeight(22)
     r.down = button(r, "▼", "ghost", nil, 24); r.down:SetHeight(22)
     r.del = button(r, "×", "ghost", nil, 24); r.del:SetHeight(22)
@@ -1671,7 +1854,11 @@ local function makeQueue(parent)
   v.gDet.icon:SetPoint("TOPLEFT", 12, -12)
   v.gDet.name = text(v.gDet, 14, "semi", C.text)
   v.gDet.name:SetPoint("LEFT", v.gDet.icon, "RIGHT", 8, 0)
-  v.gDet.name:SetPoint("RIGHT", v.gDet, "RIGHT", -12, 0)
+  v.gDet.name:SetPoint("RIGHT", v.gDet, "RIGHT", -96, 0)
+  -- the selected reagent at its full Buy amount on the Auctionator list (2.32, Josh 2026-12-14: the cut used old prices)
+  v.gFull = button(v.gDet, "List all", "ghost", nil)
+  v.gFull:SetHeight(22)
+  v.gFull:SetPoint("TOPRIGHT", v.gDet, "TOPRIGHT", -8, -14)
   v.gDet.L, v.gDet.R, v.gDet.rules = {}, {}, {}
   -- lines: { left, right, color, bold } / { rule = true, double } / { gap = true }; returns the panel's height
   function v.gDet.Fill(self, lines)
@@ -1737,10 +1924,9 @@ local function makeQueue(parent)
     local y = -14
     -- figures
     local q = M.queueTotals(fav)
-    local inv = q.saved > 0.5
-    local labels = { "REVENUE", inv and "YOUR COST (INVENTORY)" or "YOUR COST (MARKET)", inv and "PROFIT (INVENTORY)" or "PROFIT (MARKET)" }
+    local labels = { "REVENUE", "YOUR COST", "PROFIT" }
     local values = { money(q.revenue), money(q.cost), profit(q.profit) }
-    local subs = { "after the 5% AH cut", inv and ("market " .. money(q.market)) or "at what the queue's amounts cost",
+    local subs = { "after the 5% AH cut", "your stock at what you paid, the rest at depth",
       (q.cost > 0 and (paint(pct(q.profit / q.cost), q.profit >= 0 and C.pos or C.neg) .. " return") or "") }
     for i, b in ipairs(self.cards) do
       b:ClearAllPoints()
@@ -1752,8 +1938,8 @@ local function makeQueue(parent)
     y = y - 94
     self.under:ClearAllPoints()
     self.under:SetPoint("TOPLEFT", c, "TOPLEFT", 16, y)
-    self.under:SetText((inv and ("Profit (market) " .. profit(q.marketProfit) .. "      ") or "")
-      .. "Worst case, paying every max price " .. profit(q.revenue - q.market - (q.marketProfit - q.floor))
+    self.under:SetText("Profit if you bought it all " .. profit(q.marketProfit) .. "      "
+      .. "Worst case, paying every max price " .. profit(q.worst)
       .. (q.unpriced > 0 and paint("      " .. q.unpriced .. " unpriced left out", C.amber) or ""))
     y = y - 26
     if #shop.recipes == 0 then
@@ -1793,11 +1979,18 @@ local function makeQueue(parent)
         local rid, n = e.id, e.count
         r.minus.onClick = function() M.queueSet(rid, math.max(1, n - 1)); refresh() end
         r.plus.onClick = function() M.queueSet(rid, n + 1); refresh() end
-        -- inventory, as the cards above (Josh, 2026-12-13): the recipe's share of what your stock saves (queueTotals)
-        local sv = (q.savedBy and q.savedBy[rid]) or 0
-        local rInv = sv > 0.5
-        local cost = ck and ck.cost and (n * ck.cost - sv)
-        local prof = ck and ck.profit and (n * ck.profit + sv)
+        -- its queued crafts walked one by one (2.32): stock at what you paid, the rest at depth; the rows add up to the cards
+        local w = ck and ck.walk
+        local cost = w and w.cost
+        local prof = (cost and ck.value) and (n * ck.value - cost) or nil
+        r.good:SetLabel(goodText(w, n))
+        local gn = w and w.n
+        r.good.onClick = (gn and gn >= 1 and gn < n) and function() M.queueSet(rid, gn); refresh() end or nil
+        r.good.tip = w and w.n ~= nil and function()
+          local t = stepLines(fav, w, w.parts, name .. ": craft by craft", ck.pct)
+          if gn and gn >= 1 and gn < n then t[#t + 1] = "Click to set the queue to " .. gn .. "." end
+          return t
+        end or nil
         r.cost:SetText(cost and money(cost) or money(nil))
         r.rev:SetText(ck and ck.value and money(n * ck.value) or money(nil))
         r.profit:SetText(prof and profit(prof) or money(nil))
@@ -1810,20 +2003,42 @@ local function makeQueue(parent)
         r.up.onClick = function() M.queueMove(rid, -1); refresh() end
         r.down.onClick = function() M.queueMove(rid, 1); refresh() end
         r.del.onClick = function() M.queueRemove(rid); refresh() end
+        -- the row's hover (2.32, Josh 2026-12-14): what the bags are missing for the whole queued count. The money
+        -- statement it showed before is kept: set QUEUE_ROW_TIP = "money" to go back.
         local t = { { name, qc } }
-        if ck then
-          t[#t + 1] = { "Sells for" .. paint("  " .. n .. " x " .. money(ck.value), C.faint), money(ck.value and n * ck.value) }
-          local basis = rInv and "inventory" or "market"
-          t[#t + 1] = { "Your cost (" .. basis .. ")", cost and (MINUS() .. money(cost)) or money(nil) }
-          t[#t + 1] = { "Profit (" .. basis .. ")" .. (cost and prof and cost > 0 and paint("   " .. pct(prof / cost), prof >= 0 and C.pos or C.neg) or ""), profit(prof), total = true }
-          if rInv then
-            t[#t + 1] = { "Cost (market)", money(n * ck.cost), dim = true }
-            t[#t + 1] = { "Profit (market)", profit(ck.profit and n * ck.profit), dim = true }
+        if QUEUE_ROW_TIP ~= "money" and rec then
+          local Core = BavvbScanFavCore
+          local can = Core.canMake(fav, rid, M.bagCount)
+          t[#t + 1] = { "Can craft now", paint(tostring(math.min(can, n)), can >= n and C.pos or (can > 0 and C.amber or C.neg)) .. paint(" of " .. n, C.faint) }
+          local miss = {}
+          for _, g in ipairs(rec.reagents) do
+            local need = g[2] * n
+            local bags = M.bagCount(g[1])
+            if bags < need then
+              local elsewhere = math.max(0, M.stockCount(g[1]) - bags)
+              miss[#miss + 1] = { itemNameOf(fav, g[1]) .. paint("  " .. bags .. " / " .. M.qtyText(need), C.faint)
+                .. ((fav.inter and fav.inter[g[1]]) and paint("  crafted", C.faint) or ""),
+                paint(M.qtyText(need - bags), C.neg) .. (elsewhere > 0 and paint("  (" .. elsewhere .. " elsewhere)", C.amber) or "") }
+            end
           end
-          if ck.flagged then t[#t + 1] = "Under its Keep %: it sets no max prices, and Make list asks before including it." end
-          if ck.atCaps then t[#t + 1] = { "Worst case", profit(n * ck.atCaps), dim = true } end
+          t[#t + 1] = { gap = true }
+          if #miss == 0 then t[#t + 1] = paint("Your bags hold every reagent for all " .. n .. ".", C.pos)
+          else
+            t[#t + 1] = { paint("MISSING FROM YOUR BAGS", C.muted), paint("have / need", C.faint) }
+            for _, m in ipairs(miss) do t[#t + 1] = m end
+          end
+          t[#t + 1] = "Click to craft this recipe (a missing crafted reagent first)."
+        elseif ck then
+          t[#t + 1] = { "Sells for" .. paint("  " .. n .. " x " .. money(ck.value), C.faint), money(ck.value and n * ck.value) }
+          t[#t + 1] = { "Your cost", cost and (MINUS() .. money(cost)) or money(nil) }
+          t[#t + 1] = { "Profit" .. (cost and prof and cost > 0 and paint("   " .. pct(prof / cost), prof >= 0 and C.pos or C.neg) or ""), profit(prof), total = true }
+          if w and w.crafts[n] and w.crafts[n].cost then t[#t + 1] = { "Last craft costs", money(w.crafts[n].cost), dim = true } end
+          if ck.cost then t[#t + 1] = { "If you bought it all", MINUS() .. money(n * ck.cost), dim = true } end
+          if ck.flagged then t[#t + 1] = "Not even the next craft keeps its Keep %: it sets no max prices, and Make list asks before including it." end
+          if w and w.worst and ck.value then t[#t + 1] = { "Worst case", profit(n * ck.value - w.worst), dim = true } end
         end
         r.tip = t
+        r:SetScript("OnClick", function() if BavvbScanCraftRecipeNow then BavvbScanCraftRecipeNow(rid) end; refresh() end)
         r:Show()
         y = y - 32
       end
@@ -1906,6 +2121,22 @@ local function makeQueue(parent)
         det.name:SetTextColor((qc or C.text)[1], (qc or C.text)[2], (qc or C.text)[3])
         local d = q.depth[l.item]
         local now = q.res.book.price(l.item).reagent
+        if not sel.vendor and sel.buy > 0 then
+          local item = l.item
+          self.gFull:SetLabel("List all " .. sel.buy)
+          self.gFull.tip = { "List all " .. sel.buy, "Remakes the Auctionator list with " .. (l.name or "this reagent") .. " at its full Buy amount (not cut to what the last prices had under the max price); the max price stays. Click it again in Auctionator." }
+          self.gFull.onClick = function()
+            local msg, asked = M.makeList(state.makeArmed, item)
+            state.qnote = msg
+            if asked then
+              state.makeArmed = true
+              C_Timer.After(5, function() state.makeArmed = nil end)
+            else state.makeArmed = nil end
+            if msg then M.say(msg) end
+            refresh()
+          end
+          self.gFull:Show()
+        else self.gFull:Hide() end
         local out = {}
         out[#out + 1] = { "Need", tostring(l.need) }
         out[#out + 1] = { "− In your bags", tostring(sel.bags), color = sel.bags > 0 and C.blue or C.muted }
@@ -1942,8 +2173,19 @@ local function makeQueue(parent)
           out[#out + 1] = { "Yours", yours and money(math.floor(yours + 0.5)) or paint("—", C.faint), color = yGreen and C.pos or C.muted }
           local cap = q.check.caps[l.item]
           if sel.buy > 0 and cap then out[#out + 1] = { "Max price", money(cap), color = C.muted } end
-          if (l.dearer or 0) > 0 then out[#out + 1] = { l.dearer .. " of yours cost more than buying", "", color = C.amber, small = true } end
           if d and sel.buy > 0 and d.short > 0 then out[#out + 1] = { "Only " .. d.listed .. " listed", "", color = C.neg, small = true } end
+          -- its price bands: your units, then the listings, against the max price (2.32)
+          out[#out + 1] = { rule = true }
+          for _, b in ipairs(M.bandsFor(q.res, l.item, cap)) do
+            if b.fixed then
+              out[#out + 1] = { "AH price (no listings)", money(b.fixed), color = b.over and C.faint or C.muted, small = true }
+            elseif b.stock then
+              out[#out + 1] = { units(b.units) .. " in stock (paid)", moneyRange(b.lo, b.hi), color = C.muted, small = true }
+            else
+              out[#out + 1] = { b.more and ("then " .. units(b.units) .. " more") or ("AH: " .. units(b.units)), moneyRange(b.lo, b.hi), color = b.over and C.faint or C.muted, small = true }
+              if b.cut then out[#out + 1] = { "your max price falls here", "", color = C.gold, small = true, indent = 12 } end
+            end
+          end
         end
         dh = det:Fill(out)
         det:Show()
@@ -1965,6 +2207,9 @@ local function makeQueue(parent)
     local function label(t) self.craft.label:SetText(t) end -- the button keeps its full width
     if busy then
       label("Crafting " .. busy.name .. "...  " .. busy.left .. " left"); self.craft:Disable()
+      local acc = 0
+      self.craft:SetScript("OnUpdate", function(b, el) acc = acc + (el or 0); if acc >= 0.05 then acc = 0; b:progress() end end)
+      self.craft:progress()
     elseif nx then
       label("Craft next:  " .. nx.name .. "  x" .. nx.n .. (nx.n < nx.count and (" of " .. nx.count) or "") .. (nx.sub and ("  (for " .. nx.forName .. ")") or ""))
       self.craft:Enable()
@@ -1975,8 +2220,9 @@ local function makeQueue(parent)
     local ready = nx and not busy
     self.craft.bg:SetColorTexture((ready and C.gold or C.raise)[1], (ready and C.gold or C.raise)[2], (ready and C.gold or C.raise)[3])
     setEdges(self.craft, ready and C.gold or C.line2)
-    local tc = ready and C.ink or C.muted
+    local tc = ready and C.ink or (busy and C.text or C.muted)
     self.craft.label:SetTextColor(tc[1], tc[2], tc[3])
+    if not busy then self.craft:progress() end
     self.craft.style = ready and "primary" or nil -- its hover colour
     do
       local a, b = nil, nil
@@ -2175,7 +2421,7 @@ local function makeStock(parent)
   v.back:SetHeight(30)
   v.back:SetPoint("LEFT", 14, 0)
   v.make = button(v.foot, "Make Auctionator list", "primary", function()
-    local msg, asked = M.makeList(state.makeArmed)
+    local msg, asked = M.makeList(state.makeArmed, IsShiftKeyDown and IsShiftKeyDown() or nil)
     state.snote = msg
     if asked then state.makeArmed = true; C_Timer.After(5, function() state.makeArmed = nil end) else state.makeArmed = nil end
     if msg then M.say(msg) end
@@ -2501,7 +2747,8 @@ local function save()
   if not win then return end
   local d = db()
   d.x, d.y = win:GetLeft(), win:GetTop()
-  d.w, d.h = win:GetWidth(), win:GetHeight()
+  d.w = win:GetWidth()
+  if not d.min then d.h = win:GetHeight() end -- minimized: keep the full height for the restore
 end
 
 local function makeWindow()
@@ -2560,8 +2807,12 @@ local function makeWindow()
   f.fresh:SetPoint("LEFT", f.prof, "RIGHT", 12, 0)
   f.close = button(bar, "×", "ghost", function() f:Hide() end, 30)
   f.close:SetPoint("RIGHT", -10, 0)
+  -- minimize (2.32, Josh 2026-12-14): BSF folds to its title bar where it is; again = back to full size (remembered)
+  f.min = button(bar, MINUS(), "ghost", function() f:SetMinimized(not db().min) end, 30)
+  f.min:SetPoint("RIGHT", f.close, "LEFT", -2, 0)
+  f.min.tip = function() return { db().min and "Restore" or "Minimize", db().min and "Back to full size." or "Fold BSF to its title bar." } end
   f.gear = button(bar, "Settings", "ghost", function() if f.settings:IsShown() then f.settings:Hide() else f.settings:Update(); f.settings:Show() end end)
-  f.gear:SetPoint("RIGHT", f.close, "LEFT", -4, 0)
+  f.gear:SetPoint("RIGHT", f.min, "LEFT", -4, 0)
     f.blizz = button(bar, "Blizzard window", "ghost", function()
     if not hostOpen() then return end
     BavvbScanDB.bsfHideBlizz = false -- remembered: professions open in Blizzard's window until its BSF button
@@ -2575,6 +2826,7 @@ local function makeWindow()
 
   -- tabs
   local tabs = CreateFrame("Frame", nil, f)
+  f.tabsFrame = tabs
   tabs:SetPoint("TOPLEFT", 0, -44); tabs:SetPoint("TOPRIGHT", 0, -44)
   tabs:SetHeight(34)
   local tl = tex(tabs, "BORDER", C.line)
@@ -2617,6 +2869,35 @@ local function makeWindow()
   grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
   grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
   grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); save(); refresh() end)
+  -- and the bottom-left corner (2.32, Josh 2026-12-14): the grip mirrored
+  local grip2 = CreateFrame("Button", nil, f)
+  grip2:SetSize(16, 16)
+  grip2:SetPoint("BOTTOMLEFT", 2, 2)
+  grip2:SetFrameLevel((f:GetFrameLevel() or 1) + 60)
+  for _, k in ipairs({ "Normal", "Highlight", "Pushed" }) do
+    grip2["Set" .. k .. "Texture"](grip2, "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-" .. (k == "Normal" and "Up" or k == "Pushed" and "Down" or "Highlight"))
+    local t = grip2["Get" .. k .. "Texture"] and grip2["Get" .. k .. "Texture"](grip2)
+    if t and t.SetTexCoord then t:SetTexCoord(1, 0, 0, 1) end
+  end
+  grip2:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMLEFT") end)
+  grip2:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); save(); refresh() end)
+  f.grips = { grip, grip2 }
+  function f.SetMinimized(self, on)
+    local d = db()
+    if on and not d.min then d.h = self:GetHeight() end
+    d.min = on or nil
+    local parts = { self.tabsFrame, self.body, grip, grip2 }
+    for _, x in ipairs(parts) do if on then x:Hide() else x:Show() end end
+    local left, top = self:GetLeft(), self:GetTop()
+    self:SetHeight(on and 44 or (d.h or H))
+    if left and top then -- keep the title bar where it is
+      self:ClearAllPoints(); self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
+    self.min:SetLabel(on and "+" or MINUS())
+    save()
+    if not on then refresh() end
+  end
+  if d.min then f:SetMinimized(true) end
 
   -- BSF is the profession's window while it has one (Josh, 2026-12-13: it should open and close with the profession):
   -- closing BSF closes the profession too, unless it was a swap to Blizzard's window
@@ -2660,7 +2941,7 @@ refresh = function()
   local prof = shownProfession(fav)
   win.prof:SetLabel(prof or "?")
   local view = win.views[t]
-  view:Update(fav)
+  if not db().min then view:Update(fav) end -- minimized: nothing to draw
   -- freshness: scan, hourly data, the other account
   local res = M.prices(fav)
   local parts = {}

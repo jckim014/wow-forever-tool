@@ -350,6 +350,113 @@ local function stockChoice(r)
   return { cost = r.cheapest - saved, saved = saved, per = per }
 end
 
+-- ---------- craft by craft (2.32, Josh 2026-12-14; FavCore.walk) ----------
+-- Each reagent's supply: your units (both accounts, stockCount) at what you paid, cheapest first (units with no record
+-- at today's price), then the AH listings between the cuts; vendor items at the vendor price; an AH price with no
+-- listings to walk (or a custom price) as an unlimited price after your units.
+local function stockSegs(res, id, fallback)
+  local h = stockCount(id)
+  if h <= 0 or not BavvbScanBookCore or not BavvbScanBookCore.heldLots then return {} end
+  local lots = (BavvbScanLots and BavvbScanLots(id, res.faction)) or {}
+  return BavvbScanBookCore.heldLots(lots, h, fallback)
+end
+local function newSupply(res, id, withStock)
+  local p = res.book.price(id)
+  if p.reagentSource == "vendor" then return Core.supply(nil, nil, p.reagent) end
+  local fallback = p.reagent or (res.inter[id] and res.inter[id].best) -- a crafted reagent: what it costs to make
+  local stock = withStock and stockSegs(res, id, fallback) or nil
+  if (p.reagentSource == "scan" or p.reagentSource == "api") and p.fromListings then
+    res.ladders = res.ladders or {}
+    local lad = res.ladders[id]
+    if lad == nil then lad = Core.ladder(res.book.listings(id)) or false; res.ladders[id] = lad end
+    if lad then return Core.supply(stock, lad, nil) end
+  end
+  return Core.supply(stock, nil, p.reagent)
+end
+-- supplies made as they are first asked for; withStock = false: the market (everything bought)
+local function supplies(res, withStock)
+  return setmetatable({}, { __index = function(t, id)
+    local s = newSupply(res, id, withStock)
+    rawset(t, id, s)
+    return s
+  end })
+end
+
+-- One craft's reagents for the walk, in the recipe's order (= the row's lines): a reagent the cheapest path crafts
+-- (source Craft, Use chains on) is your units of it first, the rest made from its maker's reagents (one level, as the
+-- shopping list).
+local function partsOf(fav, res, rid)
+  local r = fav.recipes[rid]
+  local parts = {}
+  for _, g in ipairs(r.reagents) do
+    local maker, irow = fav.inter[g[1]], res.inter[g[1]]
+    if r.chains and maker and irow and irow.source == "Craft" then
+      local mrec = fav.recipes[maker.recipe]
+      local subs = {}
+      for _, s in ipairs(mrec.reagents) do subs[#subs + 1] = { id = s[1], qty = s[2] / (mrec.made or 1) } end
+      parts[#parts + 1] = { id = g[1], qty = g[2], craft = { subs = subs } }
+    else
+      parts[#parts + 1] = { id = g[1], qty = g[2] }
+    end
+  end
+  return parts
+end
+local function pctOf(rid)
+  local shop = BavvbScanShop()
+  return Core.returnOf({ pct = shop.ret, by = shop.retBy })(rid)
+end
+
+-- One recipe on its own (the Crafts tab): the next craft at its cheapest, the market cost (one craft, everything
+-- bought), and with full = true the walk on to where the margin ends (good for N, max prices). Kept per recipe until
+-- prices, your units of its reagents, its exit or its % change. Returns { walk, market, parts, used }.
+local function recipeWalk(fav, res, rid, full)
+  res.walks = res.walks or {}
+  local row = res.row(rid)
+  local used = Core.exitOf(row, BavvbScanShop().exits[rid])
+  local parts = partsOf(fav, res, rid)
+  local sig = { tostring(used and used.name), tostring(pctOf(rid)), tostring(BavvbScanBookVersion), tostring(BavvbScanSyncVersion),
+    tostring(BavvbScanPaidCosts), tostring(BavvbScanDB.wonPending) }
+  for _, p in ipairs(parts) do
+    sig[#sig + 1] = stockCount(p.id)
+    for _, s in ipairs(p.craft and p.craft.subs or {}) do sig[#sig + 1] = stockCount(s.id) end
+  end
+  local key = table.concat(sig, "|")
+  local c = res.walks[rid]
+  if c and c.key == key and (c.full or not full) then return c end
+  local value = used and used.value
+  local w = Core.walk(parts, supplies(res, true), { value = value, pct = pctOf(rid), count = 1, extend = full, max = 1000 })
+  local m = Core.walk(parts, supplies(res, false), { count = 1 })
+  c = { key = key, full = full, walk = w, market = m.next, marketWalk = m, parts = parts, used = used }
+  res.walks[rid] = c
+  return c
+end
+
+-- The whole queue in its order on one set of supplies (a recipe further down gets what the ones above leave): each
+-- recipe's queued crafts (their cost = the Queue's figures, buying at depth) and where its margin ends. Returns
+-- { [rid] = walk (+ parts) }, caps = { [item] = the lowest max price any recipe sets }.
+local function queueWalk(fav, res)
+  local shop = BavvbScanShop()
+  local sup = supplies(res, true)
+  local out, caps = {}, {}
+  for _, e in ipairs(shop.recipes) do
+    local r = fav.recipes[e.id]
+    if r and (e.count or 0) > 0 and not out[e.id] then
+      local used = Core.exitOf(res.row(e.id), shop.exits[e.id])
+      local parts = partsOf(fav, res, e.id)
+      local w = Core.walk(parts, sup, { value = used and used.value, pct = pctOf(e.id), count = e.count, extend = true, max = e.count + 1000 })
+      w.parts, w.used = parts, used
+      out[e.id] = w
+      for id, cap in pairs(w.caps) do if caps[id] == nil or cap < caps[id] then caps[id] = cap end end
+    end
+  end
+  return out, caps
+end
+
+-- A reagent's price bands for a hover (FavCore.bands): your units, then the listings, against its max price.
+local function bandsFor(res, id, cap)
+  return Core.bands(newSupply(res, id, true), cap)
+end
+
 -- The queue's shopping list and profit check (FavCore: shopping, checkList), at the prices the queue's amounts cost
 -- (FavCore.queuePrices, Josh 2026-12-12). Returns list, check, need (toBuy), qprice, depth info.
 -- Where an item's units are (2.27): bags, the rest of this character (bank, mailbox), this account's other characters
@@ -369,24 +476,19 @@ end
 -- stock", and show what to grab): on each AH line, the units held anywhere (both accounts) are used unless they were
 -- paid more than today's price (then buying is cheaper); the rest is bought. Sets l.held (used from stock), l.buy,
 -- l.get (to fetch: used beyond what the bags hold), l.where, l.dearer (held but dearer than buying).
--- Order (Josh, 2026-12-13: Living Essence and Enchanted Leather in the bags were listed to buy, because they had been
--- bought above today's price): units in this character's bags are always used; then units held elsewhere (bank, mail,
--- alts, the other account) only where paid at most today's price, the bag units taking the cheapest lots first; the
--- rest is bought.
+-- Order: units in this character's bags first, then units held elsewhere (bank, mail, alts, the other account); the
+-- rest is bought. 2.32 (Josh, 2026-12-14: his stock is "a cost base", which units he uses is only accounting): every
+-- unit you hold is used, whatever it was paid (2.27-2.31 used stock outside the bags only where paid at most today's
+-- price, so the Queue said "buy" for Dreamfoil bought above a later scan's price).
 local function fromStock(need, res)
   for _, l in ipairs(need.buy) do
     local w = whereHeld(l.item)
     local bags = math.min(l.need, w.bags)
     local other = math.max(0, w.total - w.bags)
-    local p = res.book.price(l.item).reagent
-    if p and BavvbScanLots and BavvbScanBookCore then
-      local cheap = math.floor(BavvbScanBookCore.unitsAtOrBelow(BavvbScanLots(l.item, res.faction), stockCount(l.item), p) + 1e-9)
-      other = math.min(other, math.max(0, cheap - bags))
-    end
     local use = bags + math.min(l.need - bags, other)
     l.held, l.buy = use, l.need - use
     l.get = math.max(0, use - w.bags)
-    l.where, l.dearer = w, math.max(0, math.min(l.need, w.total) - use)
+    l.where, l.dearer = w, 0
   end
 end
 
@@ -462,6 +564,31 @@ local function shopping(fav, res)
     if (e.count or 0) > 0 and (inv.byRecipe[e.id] or 0) > 0 then perCraft[e.id] = inv.byRecipe[e.id] / e.count end
   end
   local check = Core.checkList(fav, res.book.price, res.inter, shop.recipes, { pct = shop.ret, by = shop.retBy }, shop.exits, qprice, perCraft)
+  -- 2.32 (Josh, 2026-12-14): craft by craft. Max prices = the dearest unit the crafts that keep the margin buy
+  -- (FavCore.walk); a recipe is under its margin when not even its next queued craft keeps it.
+  local walks, caps = queueWalk(fav, res)
+  local touched = {}
+  for _, e in ipairs(shop.recipes) do
+    local c, w = check.recipes[e.id], walks[e.id]
+    if c and w then
+      c.walk, c.goodFor = w, w.n
+      c.flagged = (w.n or 0) < 1
+      if not c.flagged then
+        for _, p in ipairs(w.parts) do
+          touched[p.id] = true
+          for _, sub in ipairs(p.craft and p.craft.subs or {}) do touched[sub.id] = true end
+        end
+      end
+    end
+  end
+  -- an item still to buy that the walk never bought (e.g. counted a little differently): at most today's price
+  for _, l in ipairs(need.buy) do
+    if l.buy > 0 and not caps[l.item] and touched[l.item] then
+      local p = res.book.price(l.item).reagent
+      if p then caps[l.item] = math.floor(p) end
+    end
+  end
+  check.caps = caps
   for id, cap in pairs(AH_INSTEAD) do check.caps[id] = cap end
   return list, check, need, qprice, depth, inv
 end
@@ -484,8 +611,10 @@ function BavvbScanShopCheck()
   for _, e in ipairs(shop.recipes) do
     local c = check.recipes[e.id]
     if c and c.flagged then
-      say("queue: " .. color(RED, c.name) .. (c.profit and (" makes " .. money(c.profit + (c.saved or 0)) .. " per craft on " .. (c.exit or "?")) or " can't be priced")
+      say("queue: " .. color(RED, c.name) .. (c.walk and c.walk.next and (": the next craft costs " .. money(c.walk.next)) or " can't be priced")
         .. ", under the " .. pctText(c.pct) .. " return it must keep.")
+    elseif c and c.goodFor and c.goodFor < e.count then
+      say("queue: " .. c.name .. " is good for " .. c.goodFor .. " of " .. e.count .. " at " .. pctText(c.pct) .. ".")
     end
   end
 end
@@ -583,15 +712,21 @@ end
 -- allow, up to the queued count), else nil and why. Going down the queue, a recipe the bags don't allow yet but whose
 -- missing crafted reagent (FavCore.makeFirst) the bags can make here comes back as that reagent's craft instead
 -- (sub = true, forName = the queued recipe), enough to cover the queued count.
-local function nextCraft(fav, prof) -- prof = the open profession (nil: closed)
+local function nextCraft(fav, prof, only) -- prof = the open profession (nil: closed); only = that queued recipe (2.32)
   local shop = BavvbScanShop()
   if #shop.recipes == 0 then return nil, "the queue is empty" end
+  local list = shop.recipes
+  if only then
+    list = {}
+    for _, e in ipairs(shop.recipes) do if e.id == only then list[1] = e end end
+    if #list == 0 then return nil, "that recipe isn't queued" end
+  end
   if not prof then return nil, "open the profession window to craft" end
   local known = knownFor(prof)
   local useKnown = known and known.matched > 0
   local inter = prices(fav).inter
   local here, elsewhere = 0, nil
-  for _, e in ipairs(shop.recipes) do
+  for _, e in ipairs(list) do
     local r = fav.recipes[e.id]
     if r and r.profession == prof and (not useKnown or known.ids[e.id]) then
       here = here + 1
@@ -609,10 +744,10 @@ local function nextCraft(fav, prof) -- prof = the open profession (nil: closed)
       end
     end
   end
-  if here == 0 then return nil, "nothing queued for " .. prof end
+  if here == 0 then return nil, only and ("not known here or not " .. prof) or ("nothing queued for " .. prof) end
   -- bags short, but bags + mail would do (Josh, 2026-12-03: materials sat in the mail unnoticed): name what to pick up
   -- for the first such recipe, as much as its queued count needs
-  for _, e in ipairs(shop.recipes) do
+  for _, e in ipairs(list) do
     local r = fav.recipes[e.id]
     if r and r.profession == prof and (not useKnown or known.ids[e.id]) and Core.canMake(fav, e.id, held) >= 1 then
       local parts = {}
@@ -663,7 +798,12 @@ end
 
 -- Creates (or replaces) the list in Auctionator, through Auctionator's own API, with what is left to buy. Returns the
 -- message, and true when it stopped to ask first (a queued recipe under its return: force = make it anyway).
-local function makeList(force)
+-- full (2.32, Josh 2026-12-14: the cut used old price data, Cured Rugged Hide listed 50 of 65 while 95 were under the
+-- max price): true = every queue line at its full Buy amount (shift-click Make list); an item ID = that reagent at its
+-- full amount (the Queue's "List all n" button), kept until the next plain Make list.
+local fullItems = {}
+local function makeList(force, full)
+  if full == nil or full == false then fullItems = {} elseif full ~= true then fullItems[full] = true end
   local note
   local fav = BavvbScanFavorites
   local shop = BavvbScanShop()
@@ -681,9 +821,9 @@ local function makeList(force)
     -- prices (your /bscan or the hourly data): fewer, or none, when the cheap part is thin. The queue's line comes first;
     -- Stock's line for the same item gets what is left under its own cap.
     local took, cut, none = {}, 0, {}
-    local function add(name, item, want, cap)
+    local function add(name, item, want, cap, queueLine)
       local qty, short = want, false
-      if cap then
+      if cap and not (queueLine and (full == true or fullItems[item])) then
         local listings = res.book.listings and res.book.listings(item) or nil
         local under = Core.unitsUnder(listings, cap)
         if under then
@@ -702,7 +842,7 @@ local function makeList(force)
     local lines = {}
     for _, l in ipairs(need.buy) do if l.buy > 0 then lines[#lines + 1] = l end end
     table.sort(lines, function(a, b) return (a.name or "") < (b.name or "") end)
-    for _, l in ipairs(lines) do add(l.name, l.item, l.buy, check.caps[l.item]) end
+    for _, l in ipairs(lines) do add(l.name, l.item, l.buy, check.caps[l.item], true) end
     -- Stock materials short of their target, at the 7-day price at most (none = not listed); a separate line from the
     -- queue's for the same item, which keeps its own max price. Left out when the bar's Stock switch is off.
     local stocked = 0
@@ -715,7 +855,14 @@ local function makeList(force)
       return color(RED, table.concat(under, ", ") .. " under the margin. Make list again to include anyway."), true
     end
     local tail = ""
-    if cut > 0 then tail = tail .. " " .. cut .. " cut to what's listed under the max price." end
+    if full == true then tail = tail .. " Full amounts (no cut)."
+    elseif next(fullItems) then
+      local names = {}
+      for id in pairs(fullItems) do names[#names + 1] = itemName(id) or ("item " .. id) end
+      table.sort(names)
+      tail = tail .. " Full amount: " .. table.concat(names, ", ") .. "."
+    end
+    if cut > 0 then tail = tail .. " " .. cut .. " cut to what's listed under the max price (shift-click: full amounts)." end
     if #none > 0 then tail = tail .. color(AMBER, " Nothing listed under the max price: " .. table.concat(none, ", ") .. ".") end
     if #terms == 0 then
       note = (#none > 0 and color(AMBER, "Nothing to buy at or under the max prices right now.") or color(GREEN, BavvbScanDB.listStock == false and "Nothing left to buy: you hold everything the queue needs (Stock is off)." or "Nothing left to buy: you hold everything the queue and Stock need (or Stock's short items have no 7-day price).")) .. tail
@@ -740,6 +887,7 @@ end
 -- last. Transmutes are left out (as in the old window).
 local CRAFT_SORTS = {
   name = function(x) return x.name end, cost = function(x) return x.cost end, revenue = function(x) return x.revenue end,
+  market = function(x) return x.mktCost end, vsmkt = function(x) return x.vsMkt end,
   profit = function(x) return x.profit end, ret = function(x) return x.ret end, ours = function(x) return x.ours end,
   exit = function(x) return x.used and x.used.name end,
 }
@@ -747,10 +895,8 @@ local queueTotals -- below
 local function craftRows(fav, prof, opts)
   opts = opts or {}
   local res = prices(fav)
-  -- a queued recipe shows the average over its queued crafts (Josh, 2026-12-13: "the average cost of the whole queued
-  -- amount"; the next craft alone would hide what his own stock does for the batch): its Queue row / the count, i.e. the
-  -- queue's prices for the amounts to buy and its share of what your inventory saves (queueTotals.savedBy)
-  local q = #BavvbScanShop().recipes > 0 and queueTotals(fav) or nil
+  -- 2.32 (Josh, 2026-12-14, reversing 12-13's queued averages): every row is the next craft at its cheapest (your
+  -- units first at what you paid, then the cheapest listings), the same figure as its reagent lines
   local _, _, stars = settings()
   local known = prof and knownFor(prof)
   local useKnown = known and known.matched > 0 and not opts.unknown
@@ -764,20 +910,14 @@ local function craftRows(fav, prof, opts)
         and (not opts.starOnly or star) then
         local row = res.row(rid)
         local used, names = Core.exitOf(row, BavvbScanShop().exits[rid])
-        local choice = used and used.profit and stockChoice(row) or nil
-        local saved = choice and choice.saved or 0
-        local profit = used and used.profit and (used.profit + saved)
-        local cost = row.cheapest and (row.cheapest - saved)
+        local rw = recipeWalk(fav, res, rid, false)
+        local cost = rw.walk.next
         local revenue = used and used.value
-        local mktCost, mktProfit, inv, avg = row.cheapest, used and used.profit, saved > 0.5, nil
-        local n = countOf(rid)
-        local ck = n and n > 0 and q and q.check.recipes[rid]
-        if ck and ck.cost and ck.value then
-          local sv = ((q.savedBy and q.savedBy[rid]) or 0) / n
-          avg, mktCost, mktProfit, inv = n, ck.cost, ck.profit, sv > 0.5
-          cost, revenue = ck.cost - sv, ck.value
-          profit = ck.profit and (ck.profit + sv)
-        end
+        local profit = (revenue and cost) and (revenue - cost) or nil
+        local mktCost = rw.market
+        local mktProfit = (revenue and mktCost) and (revenue - mktCost) or nil
+        local vsMkt = (cost and mktCost and mktCost > 0) and (cost / mktCost - 1) or nil
+        local inv, avg, choice = cost and mktCost and cost < mktCost - 0.5, nil, nil
         -- opts.keep: the recipe selected in the new window stays listed whatever its profit (Josh, 2026-12-13: switching
         -- its exit dropped it from a Profitable list, and the panel with it)
         local exitOk = not opts.exit or rid == opts.keep or (used and used.name == opts.exit) -- the Exit filter (2.30)
@@ -786,7 +926,7 @@ local function craftRows(fav, prof, opts)
           local spike = Core.spike(row, Core.week(BavvbScanApi, res.faction, r.product)) -- the AH price a likely spike
           out[#out + 1] = { rid = rid, name = r.name, product = r.product, row = row, used = used, names = names, choice = choice, spike = spike,
             cost = cost, revenue = revenue, profit = profit, ret = (profit and cost and cost > 0) and profit / cost or nil,
-            mktCost = mktCost, mktProfit = mktProfit, inv = inv, avg = avg,
+            mktCost = mktCost, mktProfit = mktProfit, vsMkt = vsMkt, inv = inv, avg = avg, rw = rw,
             ours = ours, tsm = tsm, star = star, known = isKnown, queued = countOf(rid) }
         end
       end
@@ -816,18 +956,22 @@ queueTotals = function(fav)
   local res = prices(fav)
   local list, check, need, qprice, depth, inv = shopping(fav, res)
   local shop = BavvbScanShop()
-  local revenue, market, unpriced = 0, 0, 0
+  -- 2.32: Your cost = the queued crafts walked one by one (stock at what you paid, the rest at depth), so each recipe
+  -- row is its own crafts and the rows add up to the card; market = everything bought (at depth), for comparison
+  local revenue, market, cost, worst, unpriced = 0, 0, 0, 0, 0
   for _, e in ipairs(shop.recipes) do
     local c = check.recipes[e.id]
-    if c and c.value and c.cost then
+    local w = c and c.walk
+    if c and c.value and c.cost and w and w.cost then
       revenue = revenue + e.count * c.value
       market = market + e.count * c.cost
+      cost = cost + w.cost
+      worst = worst + (w.worst or w.cost)
     else unpriced = unpriced + 1 end
   end
   local saved, byRecipe = inv.saved, inv.byRecipe
-  local sess = Core.session(check, shop.recipes)
-  return { revenue = revenue, market = market, saved = saved, savedBy = byRecipe, cost = market - saved, profit = revenue - market + saved,
-    marketProfit = revenue - market, floor = sess.floor, unpriced = unpriced,
+  return { revenue = revenue, market = market, saved = saved, savedBy = byRecipe, cost = cost, profit = revenue - cost,
+    marketProfit = revenue - market, worst = revenue - worst, floor = revenue - worst, unpriced = unpriced,
     list = list, check = check, need = need, qprice = qprice, depth = depth, res = res }
 end
 
@@ -893,3 +1037,8 @@ M.queueStock = queueStock
 M.makeList = makeList
 M.craftRows = craftRows
 M.queueTotals = queueTotals
+M.recipeWalk = recipeWalk
+M.bandsFor = bandsFor
+M.pctOf = pctOf
+-- the full walk of a Crafts row (good for N, max prices), worked out when first shown
+function M.fullWalk(fav, rid) return recipeWalk(fav, prices(fav), rid, true) end
