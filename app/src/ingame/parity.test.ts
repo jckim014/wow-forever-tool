@@ -793,6 +793,49 @@ describe('Crafting.lua: the queue, Craft next and the batch notice, from BSF (2.
     expect(out.again[0]).toBe(1) // a plain Make list cuts it again
   })
 
+  it('Raw list (2.34): every Stock material short of its target at the full shortfall, no max price, no queue lines, its own list name', () => {
+    const out = runLua(load, `
+      local made = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(caller, name, terms) made[#made + 1] = { name = name, terms = terms } end } } }
+      print = function() end
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end
+      BavvbScanApi.Alliance.week = { [3] = 95, [8] = 300 }
+      local F = BavvbScanFavorites
+      local robe = F.recipes[12].product
+      BavvbScanHeld = function(id) return ({ [3] = 20, [8] = 2, [robe] = 1 })[id] or 0 end
+      BavvbScanDB = BavvbScanDB or {}
+      BavvbScanDB.stockSeedVersion = 2
+      BavvbScanDB.stockTargets = { [3] = { n = 50, k = "m", t = 5 }, [8] = { n = 0, k = "m", t = 5, auto = true },
+        [robe] = { n = 3, k = "c", t = 5, cover = 2 } }
+      BavvbScanDB.listStock = false -- Make list's switch; the raw list ignores it
+      BavvbScanFavCore.unitsUnder = function() return 1 end -- would cut a Make list; the raw list ignores it
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local M = BavvbScanModel
+      BavvbScanShop().recipes = { { id = 10, count = 3 } } -- queue lines must not appear
+      M.resetStock()
+      local want, n = {}, 0
+      for _, l in ipairs(M.stockLines(F, M.queueTotals(F).need).m) do if l.short > 0 then want['"' .. l.name .. '"'] = l.short; n = n + 1 end end
+      local note = BAVVB_PLAIN(M.rawList())
+      local capped, same, count = 0, true, 0
+      for _, t in ipairs(made[#made].terms) do
+        local f = {}
+        for x in (t .. ";"):gmatch("([^;]*);") do f[#f + 1] = x end
+        if f[10] ~= "" then capped = capped + 1 end
+        if want[f[1]] ~= tonumber(f[#f]) then same = false end
+        count = count + 1
+      end
+      return { note = note, name = made[#made].name, list = BavvbScanShop().name, capped = capped, same = same, count = count, n = n }`)
+    expect(out.n).toBeGreaterThan(0)
+    expect(out.count).toBe(out.n)
+    expect(out.same).toBe(true)
+    expect(out.capped).toBe(0)
+    expect(out.name).toBe(out.list + ' raw')
+    expect(out.note).toMatch(/short of target, full amounts, no max prices/)
+  })
+
   it('Stock (2.19/2.20): covers set material targets; held across both accounts; Make list at the cap; Queue shortfall; the target dialog, Add to Stock, Add material', () => {
     const out = runLua(load, `
       local made = {}

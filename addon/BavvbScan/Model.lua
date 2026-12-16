@@ -879,6 +879,28 @@ local function makeList(force, full)
   return note
 end
 
+-- A plain list (2.34, Josh 2026-12-15: "a raw Auctionator shopping list of my reagents so I can manually purchase the
+-- quantity", meaning the Stock tab's raw materials): every Stock material short of its target, at the full shortfall,
+-- no max price, no cut to what's listed, no queue lines. Works whatever Settings' "Add Stock shortfall to the list" says
+-- (that switch is Make list's). Its own list, "<list name> raw", so the Make list one is kept.
+local function rawList()
+  local fav = BavvbScanFavorites
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if not api or not api.CreateShoppingList then return color(RED, "Auctionator isn't loaded: enable it in the AddOns list.") end
+  if not fav or fav.format ~= "bavvbfav" then return color(RED, "No recipe file (Favorites.lua): nothing to list.") end
+  local res = prices(fav)
+  local _, _, need = shopping(fav, res)
+  local terms = {}
+  for _, l in ipairs(stockLines(fav, need).m) do
+    if l.short > 0 then terms[#terms + 1] = Core.searchTerm(l.name, l.short) end
+  end
+  if #terms == 0 then return color(GREEN, "Nothing to buy: every Stock material is at its target.") end
+  local name = BavvbScanShop().name .. " raw"
+  local ok, err = pcall(api.CreateShoppingList, "BavvbScan", name, terms)
+  if not ok then return color(RED, "Auctionator refused the list: " .. tostring(err)) end
+  return color(GREEN, 'Made "' .. name .. '" in Auctionator: ' .. #terms .. (#terms == 1 and " material" or " materials") .. " short of target, full amounts, no max prices.")
+end
+
 -- ---------- the new window's Crafts list (2.30, UI overhaul step 2) ----------
 -- One profession's recipes with the exit used, cost and profit at the cheaper of stock or buying (stockChoice), what one
 -- craft sells for (the exit's value, after the AH cut), return on cost, sold/day, star / known / queued. opts: search
@@ -1054,6 +1076,7 @@ M.nextCraft = nextCraft
 M.stepCover = stepCover
 M.queueStock = queueStock
 M.makeList = makeList
+M.rawList = rawList
 M.craftRows = craftRows
 M.queueTotals = queueTotals
 M.recipeWalk = recipeWalk

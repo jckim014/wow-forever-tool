@@ -2459,6 +2459,15 @@ local function makeStock(parent)
   v.make:SetHeight(30)
   v.make:SetPoint("LEFT", v.back, "RIGHT", 8, 0)
   v.make.tip = function() return { "Make Auctionator list", "What the queue still has to buy, plus what Stock is short of (when that's on in Settings). Queue items at most their max price; Stock items at most their average 7-day price." } end
+  v.raw = button(v.foot, "Raw list", "ghost", function()
+    local msg = M.rawList()
+    state.snote = msg
+    if msg then M.say(msg) end
+    refresh()
+  end)
+  v.raw:SetHeight(30)
+  v.raw:SetPoint("LEFT", v.make, "RIGHT", 8, 0)
+  v.raw.tip = function() return { "Raw Auctionator list", "Every material short of its target, at the full shortfall, with no max prices: you choose what to pay. A separate list from Make list's, named \"" .. BavvbScanShop().name .. " raw\"." } end
   v.addBtn = button(v.foot, "Add material", nil, function() if BavvbScanAskMaterial then BavvbScanAskMaterial() end end)
   v.addBtn:SetHeight(30)
   v.addBtn:SetPoint("RIGHT", -14, 0)
@@ -2468,7 +2477,7 @@ local function makeStock(parent)
   v.queueBtn:SetPoint("RIGHT", v.addBtn, "LEFT", -8, 0)
   v.queueBtn.tip = { "Queue shortfall", "Queues the crafts that cover each crafted good's shortfall (what's already queued counts)." }
   v.note = text(v.foot, 12, "regular", C.muted)
-  v.note:SetPoint("LEFT", v.make, "RIGHT", 12, 0)
+  v.note:SetPoint("LEFT", v.raw, "RIGHT", 12, 0)
   v.note:SetPoint("RIGHT", v.queueBtn, "LEFT", -12, 0)
   v.view = CreateFrame("Frame", nil, v)
   v.view:SetPoint("TOPLEFT"); v.view:SetPoint("BOTTOMRIGHT", v.foot, "TOPRIGHT")
