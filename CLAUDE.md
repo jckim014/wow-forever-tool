@@ -38,6 +38,10 @@ addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> Sav
                                 and live between the two clients: crafts, purchases and stock in one common pool, CraftSync.lua);
                                 crafting book: crafts, auction posts, vendor buys, own listings at the AH (Book.lua) -> the ledger;
                                 recipe check vs the game on window open, big red warning, game's recipes used (RecipeCheck.lua)
+addon/BavvbBuffOrder/           your order and rows (raid / self / consumables) for EllesmereUI's AuraBuff Reminder icons, a
+                                bags-only target per consumable + Auctionator "Consumables" list (/border, movable button);
+                                works through tools/ellesmere-patch (lines of our own in three EllesmereUI files; re-run the
+                                "Apply EllesmereUI patch" shortcut after every EllesmereUI update; originals in data/private)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
 .github/workflows/collect.yml   runs collector/collect.mjs, uploads snapshots as artifacts
 market/                         Forever Market: local app for price trends and faction arbitrage (see Forever Market)
@@ -417,7 +421,17 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-14, late night): a Marefoil check, no code changes. Josh saw ~1,000 Marefoil "in stock" at
+**Where we left off** (2026-12-15): Leatherworking tier legs, BavvbScan 2.34, BavvbBuffOrder (all pushed; details in
+docs/session-log.md). Aisarra Nightmeadow sells 72 tier-set patterns (essence or Seal of Armorcrafting); Josh has the
+9 LW leg patterns and starts crafting them (all same reagents, ~553g; only Wildstalker's Legguards seen selling on 111).
+They are in Favorites.lua as group "LW tier legs", **edited by hand** in the WoW folder: the web app overwrites it if
+he changes favorites or settings there. Josh wants to stop relying on the web app for this; BSF still gets its recipes
+from the app's Favorites.lua (offered: build the list from known recipes in game, when he asks). BavvbScan 2.34: Stock
+tab Raw list. BavvbBuffOrder (new addon + EllesmereUI patch, his choice over building a consumables addon): order and
+rows confirmed in game; the full names, the target boxes and the Consumables shopping list not yet confirmed. The new
+Leatherworking Wowhead page (saved 12-15 13:41) is not parsed yet (offered; recipe check in game covers hotfixes).
+
+Before that (2026-12-14, late night): a Marefoil check, no code changes. Josh saw ~1,000 Marefoil "in stock" at
 ~1.78g (today's spiked price) in the BSF reagent hover and Queue cost. Ledger and CraftSync were fine (John's 9:16 PM
 1,280 @ 1.225g reached Simone); a double count (TSM mail + saved mailbox look) was ruled out by his /run (TSM 87, mail
 look 480, pool 567). Not reproducible after he crafted; his hover was correct afterwards. If it recurs: screenshot the
@@ -637,6 +651,10 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **EllesmereUI patch** (2026-12-15): after an EllesmereUI update BavvbBuffOrder prints a red line at login; the fix is
+  the "Apply EllesmereUI patch" shortcut (tools/ellesmere-patch/apply.mjs; stops with FAILED, changing nothing, if a hook
+  line moved: then look at the new EllesmereUI file). Offered, not taken: an "Add item" box in /border for consumables
+  without a reminder (potions); full names under the on-screen icons (he doesn't show that text).
 - **Price-gap chart** (2026-12-07): after 2-3 raid weeks (from 12-09), offer a rerun of
   `data/private/raid-cycles/gaps.mjs` with fresh data. Possible next steps, not offered as a push: move it into Forever
   Market as a tab; a better quantity measure than the cheapest 15% of listings (Supreme Power showed ~8 crafts).

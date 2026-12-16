@@ -639,3 +639,29 @@ are normal background Node processes; don't stop them).
 - Late: Marefoil shown in stock at ~1.78g (spiked market price) in BSF; records and sync checked fine, double count
   ruled out by Josh's /run; not reproducible after crafting (correct afterwards). Crafts' costs are recomputed by the
   PC hourly. TSM min for 10% after cut + deposits: bscost x 1.17.
+
+## 2026-12-15
+
+- New Wowhead page Aisarra Nightmeadow (Keeper of Knowledge, Guardians of Hyjal): 72 tier-set patterns (36 LW, 20 BS,
+  16 Tailoring), each for Malleable Essence of Nature (8 legs / 6 other) or 1 Seal of Armorcrafting; Friendly + quest
+  "Friendly Advice". All 72 recipes were already in game-data.json. Josh has the leg patterns only.
+- Sales check for the 9 LW leg pieces (all same reagents, ~553g at Alliance prices; break-even ~582g after cut):
+  only Wildstalker's Legguards sold on 111 (~9 probable departures since 12-11, 1,299g -> ~750g); Grovekeeper
+  Legguards never listed on 111 (TSM region 0.11/day); Spiritcaller Leggings 40 h listed, no sales. Thin data.
+- Favorites.lua edited by hand: group "LW tier legs" (the 9 leg recipes). Josh wants to stop relying on the web app for
+  this kind of thing; the addon still takes its recipes from the app's Favorites.lua (offered: BSF building its list
+  from known recipes in game, later).
+- BavvbScan 2.34 (52718c0, pushed): Stock tab "Raw list" = materials short of target, full amounts, no max prices,
+  own list "<name> raw" (first put on the Queue tab by mistake: he meant the Stock tab's raw materials). Explained:
+  the Stock on/off switch for Make list is in BSF Settings ("Add Stock shortfall to the list").
+- Consumables: Josh asked for a consumable addon like EllesmereUI + NovaConsumesHelper; what he lacked was a free order
+  of EllesmereUI's AuraBuff Reminder icons, so we patched EllesmereUI instead (his choice) with a re-apply shortcut:
+  addon/BavvbBuffOrder (/border window + movable flask button: order, rows Raid / Self / Consumables with per-reminder
+  row tags, empty rows close up / keep, full names, a bags-only target per item and an Auctionator "Consumables"
+  shopping list) and tools/ellesmere-patch (apply.mjs + "Apply EllesmereUI patch" shortcut on the Desktop and in
+  Documents\Forever Web App; lines of our own in three EllesmereUI files; originals in data/private/ellesmere-patch).
+  Josh confirmed order and rows work in game. EllesmereUI shows no reminders in rested areas, so the list fills
+  outside cities; it is saved afterwards.
+- Explained: tooltip "Your crafting cost" (BSCost, the held flasks' paid craft cost, newest crafts) vs BSF Crafts cost
+  (next craft: your stock at what you paid, then today's listings); Natural Precision paid avg 15.34g (12-12) ->
+  27.50g (12-15).

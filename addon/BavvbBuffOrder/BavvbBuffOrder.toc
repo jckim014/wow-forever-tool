@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: BavvbBuffOrder
+## Notes: Your own order for EllesmereUI's AuraBuff Reminder icons (/border). Needs the one-line EllesmereUI patch.
+## Author: Bavvb
+## Version: 1.0
+## OptionalDeps: EllesmereUIAuraBuffReminders
+## SavedVariables: BavvbBuffOrderDB
+
+BavvbBuffOrder.lua
