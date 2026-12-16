@@ -676,3 +676,11 @@ are normal background Node processes; don't stop them).
   layer). Cause: queueWalk took the lowest recipe cap; a recipe whose margin ended early (on another reagent) capped
   hides for the whole queue. Fix: lowest recipe cap, but never under the dearest unit the queued crafts buy in the
   walk. Test added (fails on 2.34). Copied to the WoW folder; not yet seen in game.
+
+## 2026-12-16
+
+Talk only, no code changes. Josh asked which reputation level unlocks each tier slot (Aisarra Nightmeadow). The saved
+Wowhead page: legs = Friendly with Guardians of Hyjal + quest "Friendly Advice"; gloves, shoulders and boots =
+"Further progress your reputation ... and choose to specialize in <slot>", with no level given (looks like a choice
+of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction lists both the legs and gloves conditions
+(likely a Wowhead error). Offered: read the "Friendly Advice" quest page if he saves it.

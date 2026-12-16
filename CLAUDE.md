@@ -421,7 +421,9 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-15, late): BavvbScan 2.35 (Queue max price never under the dearest unit the queued crafts
+**Where we left off** (2026-12-16): talk only. Tier slots at Aisarra Nightmeadow (saved Wowhead page): legs at Friendly + quest "Friendly Advice"; gloves / shoulders / boots need "further" Guardians of Hyjal rep and a chosen specialization, level not stated (offered: read the quest page if he saves it).
+
+Before that (2026-12-15, late): BavvbScan 2.35 (Queue max price never under the dearest unit the queued crafts
 buy; fixed Make list asking 11 of 30 Cured Rugged Hide; copied to the WoW folder, not yet seen in game: ask whether the
 hide list now covers the Buy amount). New game data parsed and pushed (Blessed Moonwell Water, Drums of Glory). TSM min
 price: his rule is a gold profit (9g at 100g+ cost, 5g under), given as `(bscost * 1.007 + ifgte(bscost, 100g, 9g, 5g))
