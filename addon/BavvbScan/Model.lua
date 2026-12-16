@@ -433,11 +433,15 @@ end
 
 -- The whole queue in its order on one set of supplies (a recipe further down gets what the ones above leave): each
 -- recipe's queued crafts (their cost = the Queue's figures, buying at depth) and where its margin ends. Returns
--- { [rid] = walk (+ parts) }, caps = { [item] = the lowest max price any recipe sets }.
+-- { [rid] = walk (+ parts) }, caps = { [item] = max price }: the lowest max price any recipe sets (a unit at it keeps
+-- every recipe at its margin), but never under the dearest unit the queued crafts themselves buy in this walk (2.35,
+-- Josh 2026-12-15: a recipe whose margin ends early on another reagent set Cured Rugged Hide's cap at the cheapest
+-- layer, 10.0162g, so Make list asked for 11 of 30 while hundreds sat at 10.0164-10.02g; every unit the walk takes for
+-- the queued crafts already keeps its recipe's margin).
 local function queueWalk(fav, res)
   local shop = BavvbScanShop()
   local sup = supplies(res, true)
-  local out, caps = {}, {}
+  local out, caps, top = {}, {}, {}
   for _, e in ipairs(shop.recipes) do
     local r = fav.recipes[e.id]
     if r and (e.count or 0) > 0 and not out[e.id] then
@@ -447,7 +451,17 @@ local function queueWalk(fav, res)
       w.parts, w.used = parts, used
       out[e.id] = w
       for id, cap in pairs(w.caps) do if caps[id] == nil or cap < caps[id] then caps[id] = cap end end
+      -- the dearest unit bought by the queued crafts that keep the margin
+      for i = 1, math.min(e.count, w.n or 0) do
+        for id, it in pairs(w.crafts[i] and w.crafts[i].items or {}) do
+          if it.b > 0 and it.top and (top[id] == nil or it.top > top[id]) then top[id] = it.top end
+        end
+      end
     end
+  end
+  for id, t in pairs(top) do
+    t = math.floor(t + 1e-6)
+    if caps[id] ~= nil and t > caps[id] then caps[id] = t end
   end
   return out, caps
 end

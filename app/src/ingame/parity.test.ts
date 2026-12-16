@@ -793,6 +793,42 @@ describe('Crafting.lua: the queue, Craft next and the batch notice, from BSF (2.
     expect(out.again[0]).toBe(1) // a plain Make list cuts it again
   })
 
+  it('Queue max prices (2.35): the lowest recipe cap, but never under the dearest unit the queued crafts buy', () => {
+    const out = runLua(load, `
+      C_Timer.After = function(d, fn) if d < 1 then fn() end end
+      -- Cloth in 3-unit steps of 1c from 90c: Bolt (3 Cloth) takes the 90c ones, Bag (2 Bolts = 6 Cloth) the 91c and 92c
+      BavvbScanDB.scan.items[3] = "3:270,3:273,3:276,3:279,3:282,3:285"
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BAVVB_EVENT("TRADE_SKILL_SHOW")
+      local M = BavvbScanModel
+      local function run(keepBolt)
+        local shop = BavvbScanShop()
+        shop.recipes = { { id = 11, count = 1 }, { id = 10, count = 1 } }
+        shop.retBy = { [11] = keepBolt }
+        shop.exits = { [10] = "AH" } -- Bag on its AH price (the fixture's Disenchant is unpriced)
+        M.resetStock()
+        local q = M.queueTotals(BavvbScanFavorites)
+        local wb, wg = q.check.recipes[11].walk, q.check.recipes[10].walk
+        local cloth
+        for _, l in ipairs(q.need.buy) do if l.item == 3 then cloth = l end end
+        return { cap = q.check.caps[3], boltN = wb and wb.n, bolt = wb and wb.caps[3], bag = wg and wg.caps[3], buy = cloth and cloth.buy,
+          under = BavvbScanFavCore.unitsUnder(q.res.book.listings(3), q.check.caps[3]) }
+      end
+      return { tight = run(950), loose = run(10) }`)
+    // Bolt's margin ends after its first craft (the 90c Cloth): its own cap is 90c
+    expect(out.tight.boltN).toBe(1)
+    expect(out.tight.bolt).toBe(90)
+    // the list still covers the 91c and 92c Cloth the queued Bag craft buys (2.34 listed 3 of 9: cap 90c)
+    expect(out.tight.cap).toBe(92)
+    expect(out.tight.buy).toBe(9)
+    expect(out.tight.under).toBeGreaterThanOrEqual(out.tight.buy)
+    // with room on both recipes the lowest recipe cap stands (it is above what the queue buys)
+    expect(out.loose.cap).toBe(Math.min(out.loose.bolt, out.loose.bag))
+    expect(out.loose.cap).toBeGreaterThanOrEqual(92)
+  })
+
   it('Raw list (2.34): every Stock material short of its target at the full shortfall, no max price, no queue lines, its own list name', () => {
     const out = runLua(load, `
       local made = {}

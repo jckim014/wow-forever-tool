@@ -421,15 +421,20 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-15): Leatherworking tier legs, BavvbScan 2.34, BavvbBuffOrder (all pushed; details in
+**Where we left off** (2026-12-15, late): BavvbScan 2.35 (Queue max price never under the dearest unit the queued crafts
+buy; fixed Make list asking 11 of 30 Cured Rugged Hide; copied to the WoW folder, not yet seen in game: ask whether the
+hide list now covers the Buy amount). New game data parsed and pushed (Blessed Moonwell Water, Drums of Glory). TSM min
+price: his rule is a gold profit (9g at 100g+ cost, 5g under), given as `(bscost * 1.007 + ifgte(bscost, 100g, 9g, 5g))
+/ 0.95`, not yet confirmed working in TSM. BavvbBuffOrder fully confirmed in game.
+
+Before that (same day): Leatherworking tier legs, BavvbScan 2.34, BavvbBuffOrder (all pushed; details in
 docs/session-log.md). Aisarra Nightmeadow sells 72 tier-set patterns (essence or Seal of Armorcrafting); Josh has the
 9 LW leg patterns and starts crafting them (all same reagents, ~553g; only Wildstalker's Legguards seen selling on 111).
 They are in Favorites.lua as group "LW tier legs", **edited by hand** in the WoW folder: the web app overwrites it if
 he changes favorites or settings there. Josh wants to stop relying on the web app for this; BSF still gets its recipes
 from the app's Favorites.lua (offered: build the list from known recipes in game, when he asks). BavvbScan 2.34: Stock
 tab Raw list. BavvbBuffOrder (new addon + EllesmereUI patch, his choice over building a consumables addon): order and
-rows confirmed in game; the full names, the target boxes and the Consumables shopping list not yet confirmed. The new
-Leatherworking Wowhead page (saved 12-15 13:41) is not parsed yet (offered; recipe check in game covers hotfixes).
+rows confirmed in game, then names, targets and the shopping list too.
 
 Before that (2026-12-14, late night): a Marefoil check, no code changes. Josh saw ~1,000 Marefoil "in stock" at
 ~1.78g (today's spiked price) in the BSF reagent hover and Queue cost. Ledger and CraftSync were fine (John's 9:16 PM

@@ -665,3 +665,14 @@ are normal background Node processes; don't stop them).
 - Explained: tooltip "Your crafting cost" (BSCost, the held flasks' paid craft cost, newest crafts) vs BSF Crafts cost
   (next craft: your stock at what you paid, then today's listings); Natural Precision paid avg 15.34g (12-12) ->
   27.50g (12-15).
+- Later: Josh confirmed BavvbBuffOrder's full names, targets and shopping list in game. Parsed the new Leatherworking
+  page (12-15) and the unparsed Alchemy page (12-11 20:52) (5a662c9, pushed): Blessed Moonwell Water, Drums of Glory,
+  6 Alchemy skill levels, Lich's Index Finger sell 2.50g -> 50s; the five Wowhead vendor prices removed again; bind
+  types fetched (both new products: none).
+- TSM min price: bscost x 1.17 too high (Timbermaw 1.10x cost all week, Black Dragonscale 1.08x now, Dawn Armor 0.98x).
+  His manual rule is a gold profit: ~9-10g at 100g+ cost, ~5-6g under. Given: `(bscost * 1.007 + ifgte(bscost, 100g,
+  9g, 5g)) / 0.95` (not yet confirmed that TSM reads it as intended).
+- BavvbScan 2.35: Make list asked 11 of 30 Cured Rugged Hide with a fresh scan. His /run: cap 10.0162g (the cheapest
+  layer). Cause: queueWalk took the lowest recipe cap; a recipe whose margin ended early (on another reagent) capped
+  hides for the whole queue. Fix: lowest recipe cap, but never under the dearest unit the queued crafts buy in the
+  walk. Test added (fails on 2.34). Copied to the WoW folder; not yet seen in game.
