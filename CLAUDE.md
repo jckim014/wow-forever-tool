@@ -426,7 +426,9 @@ built, copied to the WoW folder, pushed; not yet seen in game (test steps given:
 at 1g -> 6g less). Choices to confirm when he reports: panel only, and cleared when another recipe opens (alternative
 offered: keep a test price across recipes). Also a desktop shortcut "Claude - Forever" (PowerShell in the repo running
 claude; he pins it to the taskbar himself). Asset clean-up resumed briefly (tally rebuilt 12-17, see Open items),
-then paused again for the addon work.
+then paused again for the addon work. Later the same day (talk, no code): tier-piece sale check on 111 (only legs
+ever listed, ~3 sales/day for the whole set; Wildstalker's departures half his own cancels, his 3 unsold; details in
+docs/session-log.md) and TSM operations lost after updates (Open items).
 
 Before that (2026-12-16): talk only. Tier slots at Aisarra Nightmeadow (saved Wowhead page): legs at Friendly + quest "Friendly Advice"; gloves / shoulders / boots need "further" Guardians of Hyjal rep and a chosen specialization, level not stated (offered: read the quest page if he saves it).
 
@@ -665,6 +667,10 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **TSM operations unassigned after TSM updates** (2026-12-17): Josh works around it by hand and will say if it
+  continues; don't raise it before. Cause not found (TSM keeps bad strings; it drops a group's operation only when the
+  operation is gone; "500+" was gone on both accounts). If he asks: patch re-apply task and/or a groups/operations
+  snapshot with check/restore (details in docs/session-log.md 12-17).
 - **EllesmereUI patch** (2026-12-15): after an EllesmereUI update BavvbBuffOrder prints a red line at login; the fix is
   the "Apply EllesmereUI patch" shortcut (tools/ellesmere-patch/apply.mjs; stops with FAILED, changing nothing, if a hook
   line moved: then look at the new EllesmereUI file). Offered, not taken: an "Add item" box in /border for consumables

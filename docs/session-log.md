@@ -696,3 +696,16 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   cost / Profit cards in amber; Reset what-if; panel only, cleared on another recipe). parseMoney accepts 1g50s,
   72s, 50c, or a bare number in gold. Compiles in fengari, addon tests 89/89; copied to the WoW folder; not yet seen
   in game.
+- Later (talk + private scripts in the session scratchpad, no repo code): tier-piece sale check, Alliance 111, 7 days.
+  Only leg pieces have ever been listed (none of the 54 gloves / shoulders / boots); 9 of 18 legs listed, ~25
+  probable-sale departures in the week (~3/day for the set). Wildstalker's Legguards 9 departures, 5 of which coincide
+  with Josh's own cancels (TSM cancel/expire records), so ~4 real; his 3 crafts (12-12 607g, 12-17 2x 457g) unsold
+  after 57 cancels/expiries; cost now 391g (essence 70g x5 = 351g), break-even 412g. Justice Legguards 5, Legguards of
+  Glory 4, Grovekeeper Legguards 3; Spiritcaller Leggings 0 in 3.5 days listed. TSM region sold/day exists only for
+  Grimstitch Pants 0.42, Wildstalker's 0.16, Grovekeeper Legguards 0.09 of the 36 LW tier patterns.
+- TSM operations "unassigned after every TSM update" (Josh's guess: faulty strings): TSM v4.15.14's code keeps invalid
+  custom strings and drops a group's operation only when the operation no longer exists. The "500+" auctioning
+  operation is gone on both accounts (Leatherwork`500+ / 2LW`500+ on #Default); 2LW`50+ / 2LW`100+ on #Default though
+  their operations exist; nothing changed across that day's update (01:06 vs 12:22 saves). Cause not found. Offered: a
+  task that re-applies the TSM patch at once after an update; a groups/operations snapshot with check/restore. Josh
+  works around it for now and will say if it continues.
