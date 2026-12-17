@@ -50,6 +50,29 @@ local function money(c, sign)
   else t = k .. paint("c", C.copper) end
   return (neg and MINUS() or (sign and "+" or "")) .. t
 end
+-- typed money for the what-if prices: "1g50s", "1g 50s 20c", "72s", "50c", or a bare number = gold ("1.5" = 1g 50s)
+local function parseMoney(t)
+  t = (t or ""):lower():gsub("%s+", "")
+  if t == "" then return nil end
+  local n = tonumber(t)
+  if n then return n >= 0 and math.floor(n * 10000 + 0.5) or nil end
+  local total, rest = 0, t
+  for num, unit in t:gmatch("([%d%.]+)([gsc])") do
+    local v = tonumber(num)
+    if not v then return nil end
+    total = total + v * (unit == "g" and 10000 or unit == "s" and 100 or 1)
+  end
+  rest = rest:gsub("[%d%.]+[gsc]", "")
+  if rest ~= "" then return nil end
+  return math.floor(total + 0.5)
+end
+local function plainMoney(c) -- the what-if box's starting text, in the same form it reads back
+  if not c then return "" end
+  c = math.floor(c + 0.5)
+  local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+  local t = (g > 0 and (g .. "g") or "") .. (s > 0 and (s .. "s") or "") .. ((k > 0 or c == 0) and (k .. "c") or "")
+  return t
+end
 local function profit(c)
   if c == nil then return paint("—", C.faint) end
   return paint(c >= 0 and "+" or MINUS(), c >= 0 and C.pos or C.neg) .. money(math.abs(c))
@@ -1164,6 +1187,13 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
   d.totL = text(d, 13, "semi", C.text)
   d.totR = text(d, 13, "semi", C.text, "RIGHT")
   d.totR:SetWidth(100)
+  -- what-if prices (Josh, 2026-12-17): click a reagent's Each to try another unit price; the bill's total and the
+  -- Your cost / Profit cards show the result in amber. Panel only (the list, Queue, Good for and max prices stay
+  -- real); cleared on Reset or when another recipe is shown.
+  d.wi = { items = {} }
+  d.wiReset = button(d, "Reset what-if", "ghost", function() d.wi.items = {}; refresh() end)
+  d.wiReset:SetHeight(20)
+  d.wiReset:Hide()
   d.lines = {}
   d.week = text(d, 12, "regular", C.muted)
   d.week:SetPoint("RIGHT", d, "RIGHT", -14, 0)
@@ -1224,6 +1254,38 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
     r.cost = text(r, 13, "regular", C.text, "RIGHT")
     r.cost:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, -1)
     r.cost:SetWidth(64)
+    -- Each is clickable: a box in its place for a what-if unit price (Enter = use it, empty = back to the real price,
+    -- Esc = leave it as it was)
+    r.wiBtn = CreateFrame("Button", nil, r)
+    r.wiBtn:SetPoint("TOPRIGHT", r, "TOPRIGHT", -64, 2)
+    r.wiBtn:SetSize(66, 18)
+    r.wiBtn:SetScript("OnEnter", function(self)
+      showTip(self, { { "Try another price" }, "Click to type a unit price for " .. (r.wiName or "this reagent") .. " (e.g. 1g50s, 72s, or 1.5 for 1g 50s).",
+        "The total and the Your cost / Profit cards show what the craft would cost. Empty = the real price again." })
+    end)
+    r.wiBtn:SetScript("OnLeave", hideTip)
+    r.wiEdit = box(r, 72, function() return r.wiStart or "" end, function(t)
+      if not r.wiItem then return end
+      if (t or ""):gsub("%s+", "") == "" then d.wi.items[r.wiItem] = nil
+      else
+        local c = parseMoney(t)
+        if c then d.wi.items[r.wiItem] = c end -- unreadable text: no change
+      end
+      C_Timer.After(0, refresh)
+    end, true)
+    r.wiEdit:SetHeight(20)
+    r.wiEdit:SetPoint("TOPRIGHT", r, "TOPRIGHT", -62, 2)
+    r.wiEdit:HookScript("OnEditFocusLost", function(self) self:Hide(); r.have:Show() end)
+    r.wiEdit:Hide()
+    r.wiBtn:SetScript("OnClick", function()
+      hideTip()
+      r.wiStart = plainMoney(r.wiEach)
+      r.have:Hide()
+      r.wiEdit:Show()
+      r.wiEdit:SetText(r.wiStart)
+      r.wiEdit:SetFocus()
+      r.wiEdit:HighlightText()
+    end)
     local ln = tex(r, "BORDER", C.rowline)
     ln:SetPoint("BOTTOMLEFT"); ln:SetPoint("BOTTOMRIGHT"); ln:SetHeight(1)
     r.sub = text(r, 11, "regular", C.faint) -- a crafted reagent's ingredients
@@ -1235,6 +1297,7 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
 
   function d.Set(self, x)
     self.item = x
+    if self.wi.rid ~= x.rid then self.wi = { rid = x.rid, items = {} } end
     local fav = BavvbScanFavorites
     local row = x.row
     self.icon:SetItem(x.product)
@@ -1345,6 +1408,8 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
     self.rhead3:ClearAllPoints(); self.rhead3:SetPoint("TOPRIGHT", -78, y - 8)
     y = y - 26
     local n = 0
+    local wiOn = next(self.wi.items) ~= nil
+    local wiTotal = 0 -- the next craft with the what-if prices (nil once a line is unpriced)
     for _, l in ipairs(row.lines) do
       n = n + 1
       local r = line(n)
@@ -1372,8 +1437,20 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
       r:EnableMouse(true)
       r:SetScript("OnEnter", function(self) showTip(self, bandLines(fav, res, item, cap, qty)) end)
       r:SetScript("OnLeave", hideTip)
-      r.have:SetText(each and money(each) or paint("unpriced", C.neg)) -- Each
-      r.cost:SetText(lc and money(lc) or paint("—", C.faint))
+      local ov = l.item and self.wi.items[l.item]
+      r.wiItem, r.wiName, r.wiEach = l.item, l.name, ov or each
+      if l.item then r.wiBtn:Show() else r.wiBtn:Hide() end
+      r.wiEdit:Hide(); r.have:Show()
+      if ov then
+        r.have:SetText(money(ov)); r.have:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
+        r.cost:SetText(money(ov * l.qty)); r.cost:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
+      else
+        r.have:SetText(each and money(each) or paint("unpriced", C.neg)) -- Each
+        r.cost:SetText(lc and money(lc) or paint("—", C.faint))
+        r.have:SetTextColor(C.text[1], C.text[2], C.text[3]); r.cost:SetTextColor(C.text[1], C.text[2], C.text[3])
+      end
+      local lineCost = ov and (ov * l.qty) or lc
+      if wiTotal and lineCost then wiTotal = wiTotal + lineCost else wiTotal = nil end
       local h = 34
       if l.craft and l.craft.used and l.craft.lines then
         local sub = {}
@@ -1390,9 +1467,30 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
     self.totRule:ClearAllPoints()
     self.totRule:SetPoint("TOPLEFT", 14, y - 4); self.totRule:SetPoint("TOPRIGHT", -14, y - 4)
     self.totL:ClearAllPoints(); self.totL:SetPoint("TOPRIGHT", -120, y - 12)
-    self.totL:SetText("Next craft")
     self.totR:ClearAllPoints(); self.totR:SetPoint("TOPRIGHT", -14, y - 12)
-    self.totR:SetText(money(x.cost))
+    if wiOn then
+      self.totL:SetText(paint("What-if", C.amber) .. paint("   (real " .. money(x.cost) .. paint(")", C.faint), C.faint))
+      self.totR:SetText(wiTotal and money(wiTotal) or paint("unpriced", C.neg))
+      self.totR:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
+      self.wiReset:ClearAllPoints(); self.wiReset:SetPoint("TOPLEFT", 14, y - 9)
+      self.wiReset:Show()
+      -- the cards follow the what-if total (amber; revenue is unchanged)
+      local wp = (x.revenue and wiTotal) and (x.revenue - wiTotal) or nil
+      local wr = (wp and wiTotal > 0) and wp / wiTotal or nil
+      self.stats[1].k:SetText("Your cost (what-if)")
+      self.stats[1].v:SetText(wiTotal and money(wiTotal) or money(nil))
+      self.stats[1].v:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
+      self.stats[3].k:SetText("Profit (what-if)")
+      self.stats[3].v:SetText(profit(wp))
+      setEdges(self.stats[3], C.amber)
+      self.note:SetText((wr and (paint(pct(wr), wr >= 0 and C.pos or C.neg) .. " return on cost" .. paint("  ·  what-if (real " .. pct(x.ret) .. ")", C.amber)) or paint("what-if", C.amber)))
+    else
+      self.totL:SetText("Next craft")
+      self.totR:SetText(money(x.cost))
+      self.totR:SetTextColor(C.text[1], C.text[2], C.text[3])
+      self.stats[1].v:SetTextColor(C.text[1], C.text[2], C.text[3])
+      self.wiReset:Hide()
+    end
     y = y - 32
     -- the 7-day cost
     local hist = row.cheapest and M.prices(fav).history(x.rid)

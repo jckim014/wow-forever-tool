@@ -684,3 +684,15 @@ Wowhead page: legs = Friendly with Guardians of Hyjal + quest "Friendly Advice";
 "Further progress your reputation ... and choose to specialize in <slot>", with no level given (looks like a choice
 of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction lists both the legs and gloves conditions
 (likely a Wowhead error). Offered: read the "Friendly Advice" quest page if he saves it.
+
+## 2026-12-17
+
+- Desktop shortcut "Claude - Forever" (C:\Users\bavvb\Desktop): powershell -NoExit, cd to the repo, claude; Claude's
+  icon. Josh pins it to the taskbar himself (Windows doesn't allow programs to pin).
+- Asset clean-up resumed: tally rebuilt (24,832g goods, was 30,092g on 12-13, mostly normal trading). Xria Blacksmith
+  done (3,263 Heavy Thorium gone; ledger ~3,700 bars sold since 12-13 for ~925g; 1,200 left on Xria Forever). Fused
+  Wiring 366 moved Misc Bavvb -> Xria Forever, Azerothian Diamond 283 the other way. Paused at Misc Bavvb's tail.
+- BavvbScan 2.36: what-if unit prices in the BSF recipe panel (click Each, type a price; line, total and the Your
+  cost / Profit cards in amber; Reset what-if; panel only, cleared on another recipe). parseMoney accepts 1g50s,
+  72s, 50c, or a bare number in gold. Compiles in fengari, addon tests 89/89; copied to the WoW folder; not yet seen
+  in game.
