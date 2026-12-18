@@ -709,3 +709,8 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   their operations exist; nothing changed across that day's update (01:06 vs 12:22 saves). Cause not found. Offered: a
   task that re-applies the TSM patch at once after an update; a groups/operations snapshot with check/restore. Josh
   works around it for now and will say if it continues.
+- Evening: BavvbBuffOrder 1.1 (18b6f96, pushed; copied to the WoW folder; Josh: "works"). Swiftstrike Shot (274388) is
+  ammo (Bullet, no use spell, no buff), so EllesmereUI's custom consumables (they test the item's buff aura) can never
+  track it. /border got an "Add item" box (item ID, link by shift-click, or name): key "item:<id>", row "(list only)"
+  with held / target for the Shopping list, never an icon; x removes it; shift-click Reset keeps hand-added items.
+  Offered, not taken: a low-ammo icon (one more EllesmereUI patch line).

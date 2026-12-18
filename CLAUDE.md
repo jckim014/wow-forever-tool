@@ -39,7 +39,7 @@ addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> Sav
                                 crafting book: crafts, auction posts, vendor buys, own listings at the AH (Book.lua) -> the ledger;
                                 recipe check vs the game on window open, big red warning, game's recipes used (RecipeCheck.lua)
 addon/BavvbBuffOrder/           your order and rows (raid / self / consumables) for EllesmereUI's AuraBuff Reminder icons, a
-                                bags-only target per consumable + Auctionator "Consumables" list (/border, movable button);
+                                bags-only target per consumable, items added by hand (ammo) + Auctionator "Consumables" list (/border, movable button);
                                 works through tools/ellesmere-patch (lines of our own in three EllesmereUI files; re-run the
                                 "Apply EllesmereUI patch" shortcut after every EllesmereUI update; originals in data/private)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
@@ -421,7 +421,11 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-17): **BavvbScan 2.36** (what-if unit prices in the BSF recipe panel; UI section)
+**Where we left off** (2026-12-17, evening): BavvbBuffOrder 1.1 (18b6f96, pushed, works in game): /border "Add item"
+box for items EllesmereUI can't remind about (Swiftstrike Shot is ammo, no buff): a list-only row with a target for the
+Shopping list. Offered, not taken: a low-ammo icon.
+
+Before that (2026-12-17): **BavvbScan 2.36** (what-if unit prices in the BSF recipe panel; UI section)
 built, copied to the WoW folder, pushed; not yet seen in game (test steps given: Flask of Natural Precision, Marefoil
 at 1g -> 6g less). Choices to confirm when he reports: panel only, and cleared when another recipe opens (alternative
 offered: keep a test price across recipes). Also a desktop shortcut "Claude - Forever" (PowerShell in the repo running
@@ -673,8 +677,7 @@ Open items to raise when relevant:
   snapshot with check/restore (details in docs/session-log.md 12-17).
 - **EllesmereUI patch** (2026-12-15): after an EllesmereUI update BavvbBuffOrder prints a red line at login; the fix is
   the "Apply EllesmereUI patch" shortcut (tools/ellesmere-patch/apply.mjs; stops with FAILED, changing nothing, if a hook
-  line moved: then look at the new EllesmereUI file). Offered, not taken: an "Add item" box in /border for consumables
-  without a reminder (potions); full names under the on-screen icons (he doesn't show that text).
+  line moved: then look at the new EllesmereUI file). Offered, not taken: full names under the on-screen icons (he doesn't show that text).
 - **Price-gap chart** (2026-12-07): after 2-3 raid weeks (from 12-09), offer a rerun of
   `data/private/raid-cycles/gaps.mjs` with fresh data. Possible next steps, not offered as a push: move it into Forever
   Market as a tab; a better quantity measure than the cheapest 15% of listings (Supreme Power showed ~8 crafts).
