@@ -75,6 +75,10 @@ end
 local ROW_NAME = { "Raid", "Self", "Cons." }
 local rowByDk = {} -- EllesmereUI's dismiss key (the icons carry it) -> row
 
+local function itemName(item, fallback)
+  return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)) or fallback
+end
+
 local pos, keys, idx = {}, {}, {}
 function BavvbBuffOrderSort(missing)
   calls = calls + 1
@@ -109,6 +113,29 @@ function BavvbBuffOrderSort(missing)
   end)
   wipe(keys); wipe(idx)
   if refreshWindow then refreshWindow(added) end
+end
+
+-- ---------- items added by hand (Josh, 2026-12-17) ----------
+-- For items EllesmereUI can't remind about (Swiftstrike Shot is ammo: no use spell, no buff): a row in the window
+-- with held / target, so the Shopping list buys it. Key "item:<id>"; it never becomes an icon on screen.
+local function addItem(text)
+  text = (text or ""):match("^%s*(.-)%s*$")
+  if text == "" then return end
+  local id = tonumber(text:match("item:(%d+)") or text:match("^(%d+)$"))
+  if not id and C_Item and C_Item.GetItemInfoInstant then id = C_Item.GetItemInfoInstant(text) end
+  if not id then return "|cffff5050Not an item: type its ID, or shift-click the item into the box.|r" end
+  local d, k = DB(), "item:" .. id
+  if d.seen[k] then return "Already listed." end
+  d.seen[k] = { manual = true, item = id, row = 3, name = itemName(id), tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) }
+  d.order[#d.order + 1] = k
+  if Item and Item.CreateFromItemID then
+    Item:CreateFromItemID(id):ContinueOnItemLoad(function()
+      local s = d.seen[k]
+      if s then s.name = itemName(id) or s.name; s.tex = C_Item.GetItemIconByID(id) or s.tex end
+      if refreshWindow then refreshWindow() end
+    end)
+  end
+  return "|cff60e0b0Added " .. (itemName(id) or ("item " .. id)) .. ": set a target to put it on the Shopping list.|r"
 end
 
 local function redraw()
@@ -173,9 +200,6 @@ local function held(item)
   -- bags only (Josh, 2026-12-15): the bank, mail and other characters don't count
   if C_Item and C_Item.GetItemCount then return C_Item.GetItemCount(item, false) or 0 end
   return GetItemCount and GetItemCount(item, false) or 0
-end
-local function itemName(item, fallback)
-  return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)) or fallback
 end
 -- Auctionator's own separators would break the list
 local function clean(n) return (n:gsub('[%^;"\r\n]', " "):gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -286,7 +310,7 @@ end
 
 local function build()
   win = CreateFrame("Frame", "BavvbBuffOrderFrame", UIParent, "BackdropTemplate")
-  win:SetSize(W, 460)
+  win:SetSize(W, 490)
   win:SetPoint("CENTER")
   win:SetFrameStrata("DIALOG")
   win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
@@ -309,12 +333,42 @@ local function build()
   close:SetPoint("TOPRIGHT", -8, -8)
   -- scroll area
   local view = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
-  view:SetPoint("TOPLEFT", 8, -76); view:SetPoint("BOTTOMRIGHT", -30, 66)
+  view:SetPoint("TOPLEFT", 8, -76); view:SetPoint("BOTTOMRIGHT", -30, 92)
   local content = CreateFrame("Frame", nil, view)
   content:SetSize(W - 40, 10)
   view:SetScrollChild(content)
   win.content = content
   rows = {}
+  -- add an item by hand
+  local addLabel = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  addLabel:SetPoint("BOTTOMLEFT", 12, 68); addLabel:SetText("Add item:")
+  local box = CreateFrame("EditBox", nil, win, "InputBoxTemplate")
+  box:SetSize(190, 18); box:SetPoint("LEFT", addLabel, "RIGHT", 10, 0)
+  box:SetAutoFocus(false); box:SetMaxLetters(300)
+  local function add()
+    local msg = addItem(box:GetText())
+    if msg then win.shopNote = msg; print("|cff0cd29fBavvbBuffOrder|r: " .. msg) end
+    box:SetText(""); box:ClearFocus()
+    refreshWindow(true)
+  end
+  box:SetScript("OnEnterPressed", add)
+  box:SetScript("OnEscapePressed", function(b) b:ClearFocus() end)
+  box:SetScript("OnEnter", function(b)
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Add an item by hand")
+    GameTooltip:AddLine("For items EllesmereUI can't remind about, such as ammo. Type the item ID, or click here and shift-click the item in your bags. It gets a row with a target for the Shopping list; it never shows as an icon.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  win.addBox = box
+  local addBtn = makeButton(win, "Add", 44, add)
+  addBtn:SetPoint("LEFT", box, "RIGHT", 6, 0)
+  -- shift-click an item while the box has focus puts its link there
+  local function took(link)
+    if win:IsShown() and box:HasFocus() and type(link) == "string" then box:SetText(link) end
+  end
+  if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", took) end
+  if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", took) end
   -- switches
   win.rowsBtn = makeButton(win, "", 150, function() DB().rows = not DB().rows; refreshWindow(true); redraw() end)
   win.rowsBtn:SetPoint("BOTTOMLEFT", 10, 36)
@@ -323,7 +377,13 @@ local function build()
   win.emptyBtn:SetPoint("LEFT", win.rowsBtn, "RIGHT", 8, 0)
   win.emptyBtn.tip = { "Empty rows", "Close up: when a row has nothing missing, the rows below move up. Keep in place: each row stays at its own height." }
   local reset = makeButton(win, "Reset to EllesmereUI's order", 190, function()
-    if IsShiftKeyDown() then wipe(DB().order); wipe(DB().seen); wipe(DB().rowOf); refreshWindow(true); redraw()
+    if IsShiftKeyDown() then
+      local d = DB()
+      local kept = {}
+      for _, k in ipairs(d.order) do if d.seen[k] and d.seen[k].manual then kept[#kept + 1] = k end end
+      for k, s in pairs(d.seen) do if not s.manual then d.seen[k] = nil end end
+      wipe(d.order); for i, k in ipairs(kept) do d.order[i] = k end
+      wipe(d.rowOf); refreshWindow(true); redraw()
     else print("|cff0cd29fBavvbBuffOrder|r: shift-click Reset to forget your order and row choices.") end
   end)
   reset:SetPoint("BOTTOMLEFT", 10, 10)
@@ -408,8 +468,9 @@ local function row(i)
   r.del:SetScript("OnEnter", function(s)
     s:SetBackdropColor(0.6, 0.15, 0.15, 1)
     GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-    GameTooltip:SetText("Forget this reminder")
-    GameTooltip:AddLine("It comes back at the end of its row the next time it shows.", 1, 1, 1, true)
+    local man = DB().seen[r.key] and DB().seen[r.key].manual
+    GameTooltip:SetText(man and "Remove this item" or "Forget this reminder")
+    GameTooltip:AddLine(man and "Added by hand: it leaves the list (its target is kept if you add it again)." or "It comes back at the end of its row the next time it shows.", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   r.del:SetScript("OnLeave", function(s) s:SetBackdropColor(0.16, 0.18, 0.22, 1); GameTooltip:Hide() end)
@@ -434,7 +495,7 @@ refreshWindow = function(changed)
       r.tag:Hide()
     end
     r.icon:SetTexture(s.tex or 134400)
-    r.label:SetText(s.name or s.label or k)
+    r.label:SetText((s.name or s.label or k) .. (s.manual and " |cff8c8c8c(list only)|r" or ""))
     r.item = s.item
     if s.item then
       local h, t = held(s.item), d.target[s.item]
