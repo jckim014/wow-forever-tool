@@ -291,9 +291,13 @@ local function myName()
 end
 
 local function partners()
-  local me, out = Core.norm(myName()), {}
-  for _, p in ipairs(PARTNERS) do if Core.norm(p) ~= me then out[#out + 1] = p end end
-  return out
+  -- a character not in PARTNERS (Xria-Forever, a scan or bank character) takes no part: it greets nobody (2.37; it
+  -- used to greet both partners, and John-Johnson, on the same account, made "No player named ..." at every login)
+  local me, out, listed = Core.norm(myName()), {}, false
+  for _, p in ipairs(PARTNERS) do
+    if Core.norm(p) == me then listed = true else out[#out + 1] = p end
+  end
+  return listed and out or {}
 end
 
 local function partnerOf(sender)
