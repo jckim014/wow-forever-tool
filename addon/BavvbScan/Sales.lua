@@ -171,13 +171,16 @@ end
 local function buyParts(r, at)
   local m = r.mail
   local parts = {}
+  -- 2.38: when it was bought (a won mail lasts 30 days from the purchase), for leaving bought units out of older
+  -- listings; never after the visit
+  local bt = m.expiry and math.min(at, m.expiry - 30 * 86400) or nil
   local done = r.before + r.give
   local partPrice = 0
   if r.give > 0 then
     if r.final and done >= m.count then partPrice = m.price - r.beforePrice
     else partPrice = math.floor(m.price * r.give / m.count + 0.5) end
     parts[#parts + 1] = { kind = "buy", t = at, item = m.item, itemID = m.itemID, count = r.give, price = partPrice,
-      status = "ok", mailCount = m.count, mailPrice = m.price }
+      status = "ok", mailCount = m.count, mailPrice = m.price, bt = bt }
   end
   if r.final and done < m.count then
     parts[#parts + 1] = { kind = "buy", t = at, item = m.item, itemID = m.itemID, count = m.count - done,

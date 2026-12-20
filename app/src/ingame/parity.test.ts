@@ -2510,6 +2510,41 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.alone).toBeCloseTo((5 * 90 + 100) / 6, 6)
     expect(out.second).toBeCloseTo(100, 6)
   })
+  it('bought since the listings (2.38): both accounts\' AH buys after the scan time come off the listings; older ones, vendor buys and the other faction don\'t', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local o = {}
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      local C = BavvbScanSyncCore
+      -- the purchase time travels with the record (10th field)
+      local back = C.decodePurchase(C.encodePurchase({ g = "G", i = "x", t = 5000, id = 3, n = 2, price = 200, f = "Alliance", k = "b", bt = 4500 }))
+      o.bt = back.bt
+      o.noBt = tostring(C.decodePurchase("P~G~x~5000~3~2~200~Alliance~b").bt)
+      -- scan time 2000 (scanLua). This account: 2 bought at 2500 (collected later), 4 bought before the scan, 9 on Horde
+      BavvbScanDB.sales = { records = {
+        { kind = "buy", status = "ok", itemID = 3, count = 2, price = 200, t = 9000, bt = 2500, faction = "Alliance" },
+        { kind = "buy", status = "ok", itemID = 3, count = 4, price = 400, t = 9000, bt = 1500, faction = "Alliance" },
+        { kind = "buy", status = "ok", itemID = 3, count = 9, price = 900, t = 9000, bt = 2500, faction = "Horde" },
+        { kind = "buy", status = "noitem", itemID = 3, count = 5, price = 500, t = 9000, bt = 2500, faction = "Alliance" } } }
+      o.own = BavvbScanBoughtSince(3, 2000, "Alliance")
+      -- John's: 3 bought after the scan (a record without bt counts at its visit time), and a vendor buy
+      E("CHAT_MSG_ADDON", "BavvbSync", "P~Player-1-B~j1~3000~3~3~300~Alliance~b", "WHISPER", "John-Johnson")
+      E("CHAT_MSG_ADDON", "BavvbSync", "P~Player-1-B~j2~3000~3~7~300~Alliance~v", "WHISPER", "John-Johnson")
+      o.both = BavvbScanBoughtSince(3, 2000, "Alliance")
+      -- Bolt x2 = 6 of item 3 (5 at 90, 20 at 100): the 5 bought units take the 90s, so the Queue pays 100 each
+      TSM_API = { GetPlayerTotals = function() return 0, 0, 0, 0 end }
+      BavvbScanShop().recipes = { { id = 11, count = 2 } }
+      local M = BavvbScanModel
+      M.resetStock()
+      local _, _, _, _, depth = M.shopping(BavvbScanFavorites, M.prices(BavvbScanFavorites))
+      o.each = depth[3] and depth[3].each
+      return o`)
+    expect(out.bt).toBe(4500)
+    expect(out.noBt).toBe('nil')
+    expect(out.own).toBe(2)
+    expect(out.both).toBe(5)
+    expect(out.each).toBeCloseTo(100, 6)
+  })
   it('purchases: encoded and decoded; the newer records include AH buys and vendor purchases; one received counts in the paid lots', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local C = BavvbScanSyncCore
@@ -2534,9 +2569,9 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
         lot = last.units .. ":" .. string.format("%g", last.unit), sent = BAVVB_TAKE() }`)
     expect(out.same).toBe(true)
     expect(out.junk).toBe('nil') // no units
-    expect(out.newer).toEqual(['P~OWN~s1~30~3~2~80~Alliance~b', 'P~OWN~v1~40~2~5~50~Alliance~v'])
+    expect(out.newer).toEqual(['P~OWN~s1~30~3~2~80~Alliance~b~', 'P~OWN~v1~40~2~5~50~Alliance~v~']) // 2.38: + bought time (none here)
     expect(out.lot).toBe('20:450')
-    expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b'])
+    expect(out.sent).toEqual(['John-Johnson P~Player-1-ABC~Simone-600-1~600~13463~4~2000~Alliance~b~'])
   })
   it('won mails still in the mailbox (2.24): priced at what was paid, oldest first; in the paid lots; to and from the partner', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC, "GetMoney = GetMoney or function() return 0 end; DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME or { AddMessage = function() end }", SALES], `

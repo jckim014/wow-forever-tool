@@ -72,7 +72,7 @@ end
 
 -- one purchase <-> one message: { g, i, t, id (item), n (units), price (paid for them), f, k = "b" AH / "v" vendor }
 function Core.encodePurchase(r)
-  return table.concat({ "P", f(r.g), f(r.i), f(r.t), f(r.id), f(r.n), f(r.price), f(r.f), f(r.k) }, "~")
+  return table.concat({ "P", f(r.g), f(r.i), f(r.t), f(r.id), f(r.n), f(r.price), f(r.f), f(r.k), f(r.bt) }, "~") -- bt: 2.38
 end
 
 function Core.decodePurchase(msg)
@@ -80,7 +80,7 @@ function Core.decodePurchase(msg)
   if parts[1] ~= "P" or #parts < 9 then return nil end
   local n = tonumber
   local r = { g = parts[2], i = parts[3], t = n(parts[4]), id = n(parts[5]), n = n(parts[6]), price = n(parts[7]),
-    f = parts[8] ~= "" and parts[8] or nil, k = parts[9] }
+    f = parts[8] ~= "" and parts[8] or nil, k = parts[9], bt = n(parts[10] or "") }
   if r.g == "" or r.i == "" or not r.t or not r.id or not (r.n and r.n > 0) or not r.price or (r.k ~= "b" and r.k ~= "v") then return nil end
   return r
 end
@@ -97,7 +97,7 @@ function Core.purchaseOf(r)
   if r.kind == "vendor" and r.itemID and (r.count or 0) > 0 and r.price then
     return { g = r.guid, i = r.id, t = r.t, id = r.itemID, n = r.count, price = r.price, f = r.faction, k = "v" }
   elseif r.kind == "buy" and r.status == "ok" and r.itemID and (r.count or 0) > 0 and r.price then
-    return { g = r.guid, i = r.id, t = r.t, id = r.itemID, n = r.count, price = r.price, f = r.faction, k = "b" }
+    return { g = r.guid, i = r.id, t = r.t, id = r.itemID, n = r.count, price = r.price, f = r.faction, k = "b", bt = r.bt }
   end
   return nil
 end
@@ -316,6 +316,37 @@ function BavvbScanPartnerBuysAhead(id)
         or ((x.since or 0) == (mine.since or 0) and Core.norm(p) < me)
       if first then n = n + x.n end
     end
+  end
+  return n
+end
+
+-- 2.38 (Josh, 2026-12-20): AH units of an item both accounts bought after `since` (the time of the listings in use), on
+-- this faction: they are gone from those listings. Purchase records are made at the mailbox; bt = when bought (from
+-- the won mail's expiry), else the visit's time.
+local boughtIndex, boughtKey = {}, nil -- item -> { { t, n, f } }: rebuilt when either account's records change
+function BavvbScanBoughtSince(id, since, faction)
+  if not since then return 0 end
+  local recs = (BavvbScanDB and BavvbScanDB.sales and BavvbScanDB.sales.records) or {}
+  local key = tostring(recs) .. "|" .. #recs .. "|" .. tostring(BavvbScanSyncVersion)
+  if key ~= boughtKey then
+    boughtIndex, boughtKey = {}, key
+    local function add(itemID, count, t, fac)
+      if itemID and (count or 0) > 0 then
+        local l = boughtIndex[itemID]
+        if not l then l = {}; boughtIndex[itemID] = l end
+        l[#l + 1] = { t = t or 0, n = count, f = fac }
+      end
+    end
+    for _, r in ipairs(recs) do
+      if r.kind == "buy" and r.status == "ok" then add(r.itemID, r.count, r.bt or r.t, r.faction) end
+    end
+    for _, r in pairs(db().buys) do
+      if r.k == "b" then add(r.id, r.n, r.bt or r.t, r.f) end
+    end
+  end
+  local n = 0
+  for _, x in ipairs(boughtIndex[id] or {}) do
+    if x.t > since and (x.f == nil or faction == nil or x.f == faction) then n = n + x.n end
   end
   return n
 end

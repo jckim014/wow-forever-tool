@@ -166,9 +166,21 @@ local function aheadOf(id)
   local ok, v = pcall(BavvbScanPartnerBuysAhead, id)
   return ok and v or 0
 end
+-- 2.38: units bought (either account) since the listings in use were taken (your /bscan or the hourly data)
+local function boughtSince(res, id)
+  if not BavvbScanBoughtSince then return 0 end
+  local src = res.book.price(id).reagentSource
+  local t
+  if src == "scan" then t = BavvbScanDB.scan and BavvbScanDB.scan.time
+  elseif src == "api" then t = BavvbScanApi and BavvbScanApi[res.faction] and BavvbScanApi[res.faction].t end
+  if not t then return 0 end
+  local ok, v = pcall(BavvbScanBoughtSince, id, t, res.faction)
+  return ok and v or 0
+end
+local function skipOf(res, id) return boughtSince(res, id) + aheadOf(id) end
 local function listingsFor(res, id)
   local s = res.book.listings and res.book.listings(id) or nil
-  local k = aheadOf(id)
+  local k = skipOf(res, id)
   if s and k > 0 then return Core.skipCheapest(s, k) end
   return s
 end
@@ -387,7 +399,7 @@ local function newSupply(res, id, withStock)
   local stock = withStock and stockSegs(res, id, fallback) or nil
   if (p.reagentSource == "scan" or p.reagentSource == "api") and p.fromListings then
     res.ladders = res.ladders or {}
-    local key = id .. ":" .. aheadOf(id)
+    local key = id .. ":" .. skipOf(res, id)
     local lad = res.ladders[key]
     if lad == nil then lad = Core.ladder(listingsFor(res, id)) or false; res.ladders[key] = lad end
     if lad then return Core.supply(stock, lad, nil) end
