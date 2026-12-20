@@ -160,6 +160,18 @@ local function reserved(id)
   return ok and v or 0
 end
 local function freeCount(id) return math.max(0, stockCount(id) - reserved(id)) end
+-- 2.38 planned buys (CraftSync.lua): the cheapest listings the other account's queue buys first are left out here
+local function aheadOf(id)
+  if not BavvbScanPartnerBuysAhead then return 0 end
+  local ok, v = pcall(BavvbScanPartnerBuysAhead, id)
+  return ok and v or 0
+end
+local function listingsFor(res, id)
+  local s = res.book.listings and res.book.listings(id) or nil
+  local k = aheadOf(id)
+  if s and k > 0 then return Core.skipCheapest(s, k) end
+  return s
+end
 
 local function mailCount(id)
   if BavvbScanMailHeld then return (BavvbScanMailHeld(id)) end
@@ -375,8 +387,9 @@ local function newSupply(res, id, withStock)
   local stock = withStock and stockSegs(res, id, fallback) or nil
   if (p.reagentSource == "scan" or p.reagentSource == "api") and p.fromListings then
     res.ladders = res.ladders or {}
-    local lad = res.ladders[id]
-    if lad == nil then lad = Core.ladder(res.book.listings(id)) or false; res.ladders[id] = lad end
+    local key = id .. ":" .. aheadOf(id)
+    local lad = res.ladders[key]
+    if lad == nil then lad = Core.ladder(listingsFor(res, id)) or false; res.ladders[key] = lad end
     if lad then return Core.supply(stock, lad, nil) end
   end
   return Core.supply(stock, nil, p.reagent)
@@ -584,7 +597,12 @@ local function shopping(fav, res)
     pcall(BavvbScanQueueClaims, claims)
   end
   fromStock(need, res)
-  local qprice, depth = Core.queuePrices(res.book, need)
+  if BavvbScanQueueBuys then -- 2.38: what this queue still has to buy, to the other account
+    local buys = {}
+    for _, l in ipairs(need.buy) do if (l.buy or 0) > 0 then buys[l.item] = (buys[l.item] or 0) + l.buy end end
+    pcall(BavvbScanQueueBuys, buys)
+  end
+  local qprice, depth = Core.queuePrices({ price = res.book.price, listings = function(id) return listingsFor(res, id) end }, need)
   -- the Keep % and the max prices judged with your inventory at what you paid (Josh, 2026-12-13: "use inventory to
   -- match"): each recipe's share of what stock saves, per craft
   local inv = inventorySaved(fav, res, need)
@@ -853,7 +871,7 @@ local function makeList(force, full)
     local function add(name, item, want, cap, queueLine)
       local qty, short = want, false
       if cap and not (queueLine and (full == true or fullItems[item])) then
-        local listings = res.book.listings and res.book.listings(item) or nil
+        local listings = listingsFor(res, item) -- 2.38: less what the other account's queue buys first
         local under = Core.unitsUnder(listings, cap)
         if under then
           local left = math.max(0, under - (took[item] or 0))

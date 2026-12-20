@@ -99,6 +99,32 @@ function C.ladder(s)
   return out, kept
 end
 
+-- The listings ("count:stackBuyout,...") with the cheapest `n` units a buyer would take left out (2.38, Josh
+-- 2026-12-20: the other account's queue buys them first): taken from the listings between the cuts, cheapest first
+-- (a stack partly; cheap outliers under the cut stay, as no buyer's walk takes them). Same string form back.
+function C.skipCheapest(s, n)
+  if not s or not n or n <= 0 then return s end
+  local xs = C.ladder(s)
+  if not xs then return s end
+  local low = xs[1][1]
+  local all = {}
+  for count, buyout in string.gmatch(s, "(%d+):(%d+)") do
+    count, buyout = tonumber(count), tonumber(buyout)
+    if count > 0 and buyout > 0 then all[#all + 1] = { buyout / count, count } end
+  end
+  table.sort(all, function(a, b) return a[1] < b[1] end)
+  local left, out = n, {}
+  for _, x in ipairs(all) do
+    local count = x[2]
+    if left > 0 and x[1] >= low then
+      local k = math.min(count, left)
+      count, left = count - k, left - k
+    end
+    if count > 0 then out[#out + 1] = string.format("%d:%d", count, math.floor(x[1] * count + 0.5)) end
+  end
+  return table.concat(out, ",")
+end
+
 -- Units listed at a unit price of at most `cap` (2.20, Josh 2026-12-12: Auctionator's max price only decides whether
 -- an item shows; buying N units walks up the listings past it). Every listing counts, cheap outliers too (they can be
 -- bought). nil when there are no listings to count.

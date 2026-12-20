@@ -2388,10 +2388,11 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     // reply first, then the crafts he is missing (only after t 100: the craft made while he was offline), then the
     // won mails in the mailbox per faction (none: empty lists, which clear the partner's copy), full stock (none held)
     expect(out.hello[0]).toBe('John-Johnson W~0')
-    expect(out.hello.length).toBe(6)
+    expect(out.hello.length).toBe(7)
     expect(out.hello.slice(2, 4).map((m: string) => m.replace(/~\d+~/, '~t~')).sort()).toEqual(['John-Johnson MF~t~Alliance~', 'John-Johnson MF~t~Horde~'])
     expect(out.hello[4]).toMatch(/^John-Johnson QF~\d+~$/) // 2.38: this queue's claims (none)
-    expect(out.hello[5]).toMatch(/^John-Johnson SF~\d+~$/)
+    expect(out.hello[5]).toMatch(/^John-Johnson UF~\d+~$/) // 2.38: this queue's planned buys (none)
+    expect(out.hello[6]).toMatch(/^John-Johnson SF~\d+~$/)
     expect(out.hello[1]).toMatch(/^John-Johnson C~Player-1-ABC~b-Xria-|^John-Johnson C~Player-1-ABC~b-Simone-/)
     expect(out.beforeSettle).toBe(0)
     expect(out.live.length).toBe(1)
@@ -2448,6 +2449,66 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.replaced).toEqual([0, 1])
     expect(out.bye).toEqual([0, 1])
     expect(out.login).toBe(0)
+  })
+  it('planned buys (2.38): sent with since; the queue that started buying first goes first (same second: name order); dropped at bye', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local o = {}
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      -- Simone's queue starts buying item 8 (since = now) and item 9
+      BavvbScanQueueBuys({ [8] = 10, [9] = 4 })
+      local sent = BAVVB_TAKE()
+      local mySince = BavvbScanDB.myBuys[8].since
+      o.sent = sent[1] and sent[1]:gsub("~%d+~", "~t~", 1):gsub(":" .. mySince, ":S")
+      -- a new amount keeps the since; the same set sends nothing
+      BavvbScanQueueBuys({ [8] = 12, [9] = 4 })
+      BAVVB_TAKE()
+      o.keptSince = BavvbScanDB.myBuys[8].since == mySince
+      BavvbScanQueueBuys({ [8] = 12, [9] = 4 })
+      o.same = #BAVVB_TAKE()
+      -- John: started buying 8 later (his goes second), 9 earlier (his goes first), 10 (Simone buys none: his goes first)
+      E("CHAT_MSG_ADDON", "BavvbSync", "UF~1~8:6:" .. (mySince + 50) .. ",9:3:" .. (mySince - 50) .. ",10:7:" .. (mySince + 50), "WHISPER", "John-Johnson")
+      o.a8, o.a9, o.a10 = BavvbScanPartnerBuysAhead(8), BavvbScanPartnerBuysAhead(9), BavvbScanPartnerBuysAhead(10)
+      -- the same second: "johnjohnson" sorts before "simonesharpe", so his goes first
+      E("CHAT_MSG_ADDON", "BavvbSync", "UF~1~8:6:" .. mySince, "WHISPER", "John-Johnson")
+      o.tie = BavvbScanPartnerBuysAhead(8)
+      E("CHAT_MSG_ADDON", "BavvbSync", "B", "WHISPER", "John-Johnson")
+      o.bye = BavvbScanPartnerBuysAhead(8)
+      return o`)
+    expect(out.sent).toBe('John-Johnson UF~t~8:10:S,9:4:S')
+    expect(out.keptSince).toBe(true)
+    expect(out.same).toBe(0)
+    expect([out.a8, out.a9, out.a10]).toEqual([0, 3, 7])
+    expect(out.tie).toBe(6)
+    expect(out.bye).toBe(0)
+  })
+  it('planned buys (2.38): skipCheapest leaves out the cheapest units between the cuts; the Queue prices its buys without them', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK], `
+      local C = BavvbScanFavCore
+      local o = {}
+      -- 1 cheap outlier at 10, 5 at 90, 20 at 100: skipping 7 takes the 5 at 90 and 2 at 100, the outlier stays
+      o.skip = C.skipCheapest("1:10,5:450,20:2000", 7)
+      o.none = C.skipCheapest("5:450", 0)
+      o.all = C.skipCheapest("5:450", 9)
+      -- Bolt x2 = 6 of item 3 (scan: 5 at 90, 20 at 100, 1 at 5000 over the wall), nothing held
+      TSM_API = { GetPlayerTotals = function() return 0, 0, 0, 0 end }
+      BavvbScanShop().recipes = { { id = 11, count = 2 } }
+      local M = BavvbScanModel
+      local function each()
+        M.resetStock()
+        local _, _, _, _, depth = M.shopping(BavvbScanFavorites, M.prices(BavvbScanFavorites))
+        return depth[3] and depth[3].each
+      end
+      o.alone = each()
+      BavvbScanPartnerBuysAhead = function(id) return id == 3 and 5 or 0 end
+      o.second = each()
+      return o`)
+    expect(out.skip).toBe('1:10,18:1800')
+    expect(out.none).toBe('5:450')
+    expect(out.all).toBe('')
+    expect(out.alone).toBeCloseTo((5 * 90 + 100) / 6, 6)
+    expect(out.second).toBeCloseTo(100, 6)
   })
   it('purchases: encoded and decoded; the newer records include AH buys and vendor purchases; one received counts in the paid lots', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `

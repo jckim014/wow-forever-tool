@@ -20,7 +20,11 @@
 -- S~t~id:n,... (more stock, or changes; n = 0 = none), T~id~n~k~t~cover~auto (a stock target, 2.19: n = 0 = removed;
 -- k = m / c; 2.20: cover = crafts' worth on a crafted good, auto = 1 on a material whose target comes from the covers),
 -- QF~t~id:n,... / Q~t~id:n,... (2.38, queue claims: what this account's Queue needs of each AH reagent, the whole set;
--- QF replaces the partner's set, Q adds to it; an empty QF = an empty queue).
+-- QF replaces the partner's set, Q adds to it; an empty QF = an empty queue), UF~t~id:n:since,... / U~t~... (2.38,
+-- planned buys: what this queue still has to buy of each AH reagent and since when; same full-set rule).
+-- Planned buys (2.38, Josh 2026-12-20: "have the second account skip any reagents that are spoken for"): when both
+-- queues buy the same reagent, the one that started buying it first (its since; same second: the name first in
+-- alphabetical order) prices at the cheapest listings; the other prices without that many of the cheapest units.
 -- Queue claims (2.38, Josh 2026-12-20: both accounts crafting at once from one pool, one ran short): each account's
 -- queue uses its own account's units first; the other account counts only what is left of them (stock - claim) as
 -- available. Symmetric, so no race over who claimed first. A partner's claims are dropped at its bye or when it is
@@ -231,6 +235,7 @@ local function db()
   s.stock = s.stock or {}
   s.pending = s.pending or {} -- partner -> faction -> { [id] = lots } (won mails in its mailboxes, last known)
   s.claims = s.claims or {} -- partner -> { [id] = units its queue needs } (2.38; only while it is online)
+  s.buys2 = s.buys2 or {} -- partner -> { [id] = { n = units it plans to buy, since } } (2.38; only while it is online)
   return s
 end
 
@@ -291,6 +296,25 @@ function BavvbScanPartnerReserved(id)
     if want > 0 then
       local st = s.stock[p]
       n = n + math.min(want, (st and st.items and st.items[id]) or 0)
+    end
+  end
+  return n
+end
+
+-- 2.38: units of an item's cheapest listings the other account's queue buys before this one (its planned buy, when it
+-- started buying that item earlier than this queue did, or this queue buys none)
+function BavvbScanPartnerBuysAhead(id)
+  local s, n = db(), 0
+  local mine = BavvbScanDB and BavvbScanDB.myBuys and BavvbScanDB.myBuys[id]
+  local n1, r1
+  if UnitFullName then n1, r1 = UnitFullName("player") end
+  local me = Core.norm((n1 or "") .. (r1 or "")) -- this character, as Core.norm writes a partner's name
+  for p, b in pairs(s.buys2) do
+    local x = b[id]
+    if x and (x.n or 0) > 0 then
+      local first = not mine or (x.since or 0) < (mine.since or 0)
+        or ((x.since or 0) == (mine.since or 0) and Core.norm(p) < me)
+      if first then n = n + x.n end
     end
   end
   return n
@@ -573,6 +597,38 @@ local function sendClaims(partner, target)
     if partner then enqueue(partner, target, msg) else toOnline(msg) end
   end
 end
+-- planned buys: the whole set ("id:n:since")
+local function sendBuys(partner, target)
+  local set = {}
+  for id, b in pairs((BavvbScanDB and BavvbScanDB.myBuys) or {}) do set[id] = f(b.n) .. ":" .. f(b.since) end
+  local chunks = Core.stockChunks(set)
+  if #chunks == 0 then chunks = { "" } end
+  for i, c in ipairs(chunks) do
+    local msg = (i == 1 and "UF~" or "U~") .. time() .. "~" .. c
+    if partner then enqueue(partner, target, msg) else toOnline(msg) end
+  end
+end
+local buysPending = false
+function BavvbScanQueueBuys(buy)
+  BavvbScanDB = BavvbScanDB or {}
+  local old, new, same = BavvbScanDB.myBuys or {}, {}, true
+  for id, n in pairs(buy or {}) do
+    n = math.ceil(n)
+    if n > 0 then
+      new[id] = { n = n, since = (old[id] and old[id].since) or time() } -- since: when this queue started buying it
+      if not old[id] or old[id].n ~= n then same = false end
+    end
+  end
+  for id in pairs(old) do if not new[id] then same = false end end
+  if same then return end
+  BavvbScanDB.myBuys = new
+  BavvbScanSyncVersion = BavvbScanSyncVersion + 1 -- which queue is first may have changed: walks are worked out again
+  if buysPending or next(online) == nil then return end
+  buysPending = true
+  local function go() buysPending = false; sendBuys() end
+  if C_Timer and C_Timer.After then C_Timer.After(STOCK_WAIT, go) else go() end
+end
+
 local claimsPending = false
 function BavvbScanQueueClaims(need)
   BavvbScanDB = BavvbScanDB or {}
@@ -605,6 +661,7 @@ local function catchUp(partner, since)
   end
   sendPending(partner, online[partner])
   sendClaims(partner, online[partner])
+  sendBuys(partner, online[partner])
   sendFull(partner, online[partner])
 end
 
@@ -645,7 +702,15 @@ local function onMessage(msg, sender)
     catchUp(p, tonumber(rest) or 0)
   elseif kind == "B" then
     online[p] = nil
-    if s.claims[p] then s.claims[p] = nil; changed() end
+    if s.claims[p] or s.buys2[p] then s.claims[p] = nil; s.buys2[p] = nil; changed() end
+  elseif kind == "UF" or kind == "U" then
+    local _, body = string.match(rest, "^(%d*)~?(.*)$")
+    if kind == "UF" or not s.buys2[p] then s.buys2[p] = {} end
+    for id, n, since in string.gmatch(body or "", "(%d+):(%d+):(%d+)") do
+      id, n = tonumber(id), tonumber(n)
+      s.buys2[p][id] = n > 0 and { n = n, since = tonumber(since) } or nil
+    end
+    changed()
   elseif kind == "QF" or kind == "Q" then
     local _, body = string.match(rest, "^(%d*)~?(.*)$")
     if kind == "QF" or not s.claims[p] then s.claims[p] = {} end
@@ -693,8 +758,10 @@ local function onSystem(text)
     for _, name in ipairs({ p, online[p] }) do
       if name and text == string.format(fmt, name) then
         online[p] = nil
-        if BavvbScanDB and BavvbScanDB.sync and BavvbScanDB.sync.claims and BavvbScanDB.sync.claims[p] then
-          BavvbScanDB.sync.claims[p] = nil
+        local sy = BavvbScanDB and BavvbScanDB.sync
+        if sy and ((sy.claims and sy.claims[p]) or (sy.buys2 and sy.buys2[p])) then
+          if sy.claims then sy.claims[p] = nil end
+          if sy.buys2 then sy.buys2[p] = nil end
           changed()
         end
         for i = #queue, 1, -1 do if queue[i].partner == p then table.remove(queue, i) end end
@@ -736,6 +803,7 @@ frame:SetScript("OnEvent", function(_, event, a, b, c, d)
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
     Core.prune(db(), time())
     db().claims = {} -- 2.38: a partner's queue claims count only while it is online; it sends them with its hello
+    db().buys2 = {}
     local function greet() for _, p in ipairs(partners()) do hello(p, p, "H") end end
     if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(REFRESH, refresh) end
     if C_Timer and C_Timer.After then C_Timer.After(5, greet) else greet() end
@@ -784,6 +852,10 @@ function BavvbScanSyncStatus()
   local mineC = 0
   for _ in pairs((BavvbScanDB and BavvbScanDB.myClaims) or {}) do mineC = mineC + 1 end
   print("  Queue claims: the other account's queue needs " .. claimed .. " items; this queue " .. mineC .. ".")
+  local theirs, mineB = 0, 0
+  for _, b in pairs(s.buys2) do for _ in pairs(b) do theirs = theirs + 1 end end
+  for _ in pairs((BavvbScanDB and BavvbScanDB.myBuys) or {}) do mineB = mineB + 1 end
+  print("  Planned buys: the other account's queue " .. theirs .. " items; this queue " .. mineB .. ".")
   print("  Kept from the other account: " .. nc .. " crafts, " .. nb .. " purchases. This session sent " .. sent .. " messages, received " .. received .. " records.")
   local mine = 0
   for _ in pairs(told or {}) do mine = mine + 1 end
