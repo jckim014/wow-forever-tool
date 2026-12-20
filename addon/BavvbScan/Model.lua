@@ -534,7 +534,7 @@ local function inventorySaved(fav, res, need)
     if now and (l.held or 0) > 0 and BavvbScanLots and BavvbScanBookCore then
       local capped = {}
       for i, x in ipairs(BavvbScanLots(l.item, res.faction)) do capped[i] = { units = x.units, unit = x.unit and math.min(x.unit, now) or nil } end
-      local part = BavvbScanBookCore.paidCost(capped, stockCount(l.item), l.held, now)
+      local part = BavvbScanBookCore.paidCost(capped, freeCount(l.item), l.held, now) -- 2.38: the units this queue may use (as the walk)
       if part and l.held * now - part > 0 then
         saved = saved + (l.held * now - part)
         savedItem[l.item] = (savedItem[l.item] or 0) + (l.held * now - part)
