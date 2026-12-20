@@ -2278,6 +2278,9 @@ local function makeQueue(parent)
             end
           end
         end
+        if not sel.vendor and ((l.where or {}).reserved or 0) > 0 then -- 2.38: not counted as yours
+          out[#out + 1] = { "Kept for other account's queue", tostring(l.where.reserved), color = C.muted, small = true }
+        end
         out[#out + 1] = { rule = true, double = true }
         out[#out + 1] = { sel.vendor and "= Buy (vendor)" or "= Buy", tostring(sel.buy), color = sel.buy > 0 and C.neg or C.muted, bold = true }
         local each = sel.vendor and vendorPrice(fav, l.item) or (d and d.each) or now

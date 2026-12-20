@@ -153,6 +153,14 @@ local function stockCount(id)
   return n
 end
 
+-- 2.38 queue claims (CraftSync.lua): the other account's units its own queue needs; this queue counts the pool less these
+local function reserved(id)
+  if not BavvbScanPartnerReserved then return 0 end
+  local ok, v = pcall(BavvbScanPartnerReserved, id)
+  return ok and v or 0
+end
+local function freeCount(id) return math.max(0, stockCount(id) - reserved(id)) end
+
 local function mailCount(id)
   if BavvbScanMailHeld then return (BavvbScanMailHeld(id)) end
   return 0
@@ -355,7 +363,7 @@ end
 -- at today's price), then the AH listings between the cuts; vendor items at the vendor price; an AH price with no
 -- listings to walk (or a custom price) as an unlimited price after your units.
 local function stockSegs(res, id, fallback)
-  local h = stockCount(id)
+  local h = freeCount(id) -- 2.38: less what the other account's queue keeps
   if h <= 0 or not BavvbScanBookCore or not BavvbScanBookCore.heldLots then return {} end
   local lots = (BavvbScanLots and BavvbScanLots(id, res.faction)) or {}
   return BavvbScanBookCore.heldLots(lots, h, fallback)
@@ -417,8 +425,8 @@ local function recipeWalk(fav, res, rid, full)
   local sig = { tostring(used and used.name), tostring(pctOf(rid)), tostring(BavvbScanBookVersion), tostring(BavvbScanSyncVersion),
     tostring(BavvbScanPaidCosts), tostring(BavvbScanDB.wonPending) }
   for _, p in ipairs(parts) do
-    sig[#sig + 1] = stockCount(p.id)
-    for _, s in ipairs(p.craft and p.craft.subs or {}) do sig[#sig + 1] = stockCount(s.id) end
+    sig[#sig + 1] = freeCount(p.id)
+    for _, s in ipairs(p.craft and p.craft.subs or {}) do sig[#sig + 1] = freeCount(s.id) end
   end
   local key = table.concat(sig, "|")
   local c = res.walks[rid]
@@ -483,7 +491,9 @@ local function whereHeld(id)
     if ok then here, alts = math.max(0, (a or 0) - bags), b or 0 end
   end
   local partner = BavvbScanPartnerStock and BavvbScanPartnerStock(id) or 0
-  return { bags = bags, here = here, alts = alts, partner = partner, total = bags + here + alts + partner }
+  local keep = math.min(partner, reserved(id)) -- 2.38: the other account's queue uses these
+  partner = partner - keep
+  return { bags = bags, here = here, alts = alts, partner = partner, reserved = keep, total = bags + here + alts + partner }
 end
 
 -- The queue's reagents from your stock (Josh, 2026-12-12: buy "because I am missing them or they are cheaper than my
@@ -567,6 +577,11 @@ local function shopping(fav, res)
   local need = Core.toBuy(list, held)
   for i = #need.vendor, 1, -1 do
     if AH_INSTEAD[need.vendor[i].item] then table.insert(need.buy, table.remove(need.vendor, i)) end
+  end
+  if BavvbScanQueueClaims then -- 2.38: what this queue needs of each AH reagent, to the other account
+    local claims = {}
+    for _, l in ipairs(need.buy) do claims[l.item] = (claims[l.item] or 0) + (l.need or 0) end
+    pcall(BavvbScanQueueClaims, claims)
   end
   fromStock(need, res)
   local qprice, depth = Core.queuePrices(res.book, need)
@@ -1061,6 +1076,7 @@ M.queueMove = queueMove
 M.queueRemove = queueRemove
 M.bagCount = bagCount
 M.stockCount = stockCount
+M.reserved = reserved
 M.mailCount = mailCount
 M.held = held
 M.professionName = professionName

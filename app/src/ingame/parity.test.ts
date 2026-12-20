@@ -1737,6 +1737,22 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       BAVVB_BAGS[8] = 4
       l = herb()
       o.bagsCover = { l.need, l.where.bags, l.get, l.buy }
+      -- 2.38 queue claims: the other account holds 5 and its own queue needs 3 of them: 2 are left for this queue
+      BAVVB_BAGS[8] = 1
+      BavvbScanPartnerStock = function(id) return id == 8 and 5 or 0 end
+      BavvbScanPartnerReserved = function(id) return id == 8 and 3 or 0 end
+      l = herb()
+      o.claimed = { l.need, l.where.bags, l.get, l.buy, l.where.partner, l.where.reserved }
+      -- its queue needs all 5 and this character holds only 1 in the bags + 1 bank + 3 alts: still covered here
+      BavvbScanPartnerReserved = function(id) return id == 8 and 5 or 0 end
+      l = herb()
+      o.allClaimed = { l.need, l.where.bags, l.get, l.buy, l.where.partner, l.where.reserved }
+      -- the alts hold none now: this queue buys what the other account's queue keeps
+      TSM_API = { GetPlayerTotals = function(s) if s == "i:8" then return 2, 0, 0, 0 end return 0, 0, 0, 0 end }
+      l = herb()
+      o.short = { l.need, l.where.bags, l.get, l.buy, l.where.partner, l.where.reserved }
+      -- the walk (Good for, Crafts costs) counts the pool less the claim too
+      o.free = M.reserved(8)
       return o`)
     // need, bags, get, buy
     expect(out.cheap).toEqual([4, 1, 3, 0])
@@ -1744,6 +1760,11 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
     expect(out.allDear).toEqual([4, 1, 3, 0])
     expect(out.bagsCover).toEqual([4, 4, 0, 0])
     expect(out.where).toEqual({ held: 4, bags: 1, here: 1, alts: 3, partner: 1, dearer: 0 })
+    // need, bags, get, buy, partner (free), reserved
+    expect(out.claimed).toEqual([4, 1, 3, 0, 2, 3])
+    expect(out.allClaimed).toEqual([4, 1, 3, 0, 0, 5])
+    expect(out.short).toEqual([4, 1, 1, 2, 0, 5])
+    expect(out.free).toBe(5)
   })
 })
 
@@ -2367,9 +2388,10 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     // reply first, then the crafts he is missing (only after t 100: the craft made while he was offline), then the
     // won mails in the mailbox per faction (none: empty lists, which clear the partner's copy), full stock (none held)
     expect(out.hello[0]).toBe('John-Johnson W~0')
-    expect(out.hello.length).toBe(5)
+    expect(out.hello.length).toBe(6)
     expect(out.hello.slice(2, 4).map((m: string) => m.replace(/~\d+~/, '~t~')).sort()).toEqual(['John-Johnson MF~t~Alliance~', 'John-Johnson MF~t~Horde~'])
-    expect(out.hello[4]).toMatch(/^John-Johnson SF~\d+~$/)
+    expect(out.hello[4]).toMatch(/^John-Johnson QF~\d+~$/) // 2.38: this queue's claims (none)
+    expect(out.hello[5]).toMatch(/^John-Johnson SF~\d+~$/)
     expect(out.hello[1]).toMatch(/^John-Johnson C~Player-1-ABC~b-Xria-|^John-Johnson C~Player-1-ABC~b-Simone-/)
     expect(out.beforeSettle).toBe(0)
     expect(out.live.length).toBe(1)
@@ -2380,6 +2402,52 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
     expect(out.kept).toBe(1)
     expect(out.newest).toBe(2000000000)
     expect(out.afterBye).toEqual([])
+  })
+  it('queue claims (2.38): sent once per change and with the hello; the partner keeps min(claim, its stock); dropped at its bye and at login', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local o = {}
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      -- offline partner: the claims are kept for the hello, nothing sent
+      BavvbScanQueueClaims({ [8] = 4, [9] = 2.5 })
+      o.offline = BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local hello = BAVVB_TAKE()
+      for _, m in ipairs(hello) do if m:find(" QF~") then o.helloQ = m:gsub("~%d+~", "~t~", 1) end end
+      -- the same needs again: nothing; a change: the whole set
+      BavvbScanQueueClaims({ [8] = 4, [9] = 3 })
+      o.same = BAVVB_TAKE()
+      BavvbScanQueueClaims({ [8] = 1 })
+      o.changed = BAVVB_TAKE()
+      BavvbScanQueueClaims({})
+      o.empty = BAVVB_TAKE()
+      -- John: holds 5 of item 8, 1 of item 9; his queue needs 3 of 8 and 4 of 9
+      E("CHAT_MSG_ADDON", "BavvbSync", "SF~1~8:5,9:1", "WHISPER", "John-Johnson")
+      E("CHAT_MSG_ADDON", "BavvbSync", "QF~1~8:3,9:4", "WHISPER", "John-Johnson")
+      o.r8, o.r9, o.r10 = BavvbScanPartnerReserved(8), BavvbScanPartnerReserved(9), BavvbScanPartnerReserved(10)
+      -- more claims (Q adds), then a new full set (QF replaces)
+      E("CHAT_MSG_ADDON", "BavvbSync", "Q~1~10:2", "WHISPER", "John-Johnson")
+      o.added = BavvbScanPartnerReserved(10)
+      E("CHAT_MSG_ADDON", "BavvbSync", "QF~1~9:1", "WHISPER", "John-Johnson")
+      o.replaced = { BavvbScanPartnerReserved(8), BavvbScanPartnerReserved(9) }
+      -- his bye drops them; his stock stays (last known)
+      E("CHAT_MSG_ADDON", "BavvbSync", "B", "WHISPER", "John-Johnson")
+      o.bye = { BavvbScanPartnerReserved(9), BavvbScanPartnerStock(9) }
+      -- claims kept from before a /reload don't count until he sends them again
+      E("CHAT_MSG_ADDON", "BavvbSync", "QF~1~9:1", "WHISPER", "John-Johnson")
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      o.login = BavvbScanPartnerReserved(9)
+      return o`)
+    expect(out.offline).toEqual([])
+    expect(out.helloQ).toBe('John-Johnson QF~t~8:4,9:3')
+    expect(out.same).toEqual([])
+    expect(out.changed.map((m: string) => m.replace(/~\d+~/, '~t~'))).toEqual(['John-Johnson QF~t~8:1'])
+    expect(out.empty.map((m: string) => m.replace(/~\d+~/, '~t~'))).toEqual(['John-Johnson QF~t~'])
+    expect([out.r8, out.r9, out.r10]).toEqual([3, 1, 0])
+    expect(out.added).toBe(0) // he holds none of item 10: nothing of the pool is his queue's
+    expect(out.replaced).toEqual([0, 1])
+    expect(out.bye).toEqual([0, 1])
+    expect(out.login).toBe(0)
   })
   it('purchases: encoded and decoded; the newer records include AH buys and vendor purchases; one received counts in the paid lots', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
