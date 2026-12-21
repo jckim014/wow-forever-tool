@@ -714,3 +714,23 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   track it. /border got an "Add item" box (item ID, link by shift-click, or name): key "item:<id>", row "(list only)"
   with held / target for the Shopping list, never an icon; x removes it; shift-click Reset keeps hand-added items.
   Offered, not taken: a low-ammo icon (one more EllesmereUI patch line).
+
+## 2026-12-20
+
+- Josh: crafting and buying on both accounts at the same time from the shared pool, one account ran short (Queue said
+  he had reagents the other account was using). Built BavvbScan 2.38 in three steps, each on his yes:
+  1. Queue claims (CraftSync QF/Q): each queue sends what it needs; each counts the other account's stock only less
+     what that account's queue needs (own account's units first; I had first proposed "first queued wins", replaced
+     by this symmetric rule, which can't race). Applies to Get/Buy, Make list, Good for, Crafts costs; "(n)" and Stock
+     keep the full pool. Fix found while answering his question: Queue cards priced this queue's stock at the
+     cheapest paid lots while the walk used the dearer ones; both now use the units this queue may use.
+  2. Planned buys (UF/U, Josh: "skip any reagents that are spoken for"): where both queues buy a reagent, the one that
+     started buying it first (since time; ties by name, John first) prices at the cheapest listings, the other
+     without that many (FavCore.skipCheapest).
+  3. Bought since the scan (Josh chose option 1, the mailbox purchase records, over an AH purchase hook): units
+     either account bought after the listings' time come off them; records now carry bt = won mail expiry - 30 days
+     (P message 10th field).
+  Tests 251/251; copied to the WoW folder; pushed (Josh ran the push himself after regenerating the push token
+  "wow-forever-tool-push"; git's store had erased the old one). Checkpoint before it: local tag
+  checkpoint-pre-queue-claims, addon folder copy data/private/addon-backups/BavvbScan-pre-2.38. Not yet seen in game.
+- 2026-12-19 (no entry then): 2.37, characters outside PARTNERS greet nobody (Xria-Forever whispered John-Johnson).

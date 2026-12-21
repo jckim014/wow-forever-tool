@@ -421,7 +421,17 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-17, evening): BavvbBuffOrder 1.1 (18b6f96, pushed, works in game): /border "Add item"
+**Where we left off** (2026-12-20): **BavvbScan 2.38, queue claims + planned buys** (87cbd7b, aeb3e09, 1f05c47,
+b881acb, pushed; copied to the WoW folder; not yet seen in game). Josh crafts and buys on both accounts at once from
+the shared pool and one ran short. Now each Queue uses its own account's units first and counts the other's only less
+what that queue needs; where both buy a reagent, the one that started first prices at the cheapest listings and the
+other skips them; units bought since the scan (purchase records, made at the mailbox) come off the listings (UI
+section). Test steps given (Queue hover "Kept for other account's queue", /bsf sync lines). Rollback: local tag
+`checkpoint-pre-queue-claims` + data/private/addon-backups/BavvbScan-pre-2.38 (say "roll back"). Josh regenerated the
+push token "wow-forever-tool-push" (git saved it on his own push; the sync and timer tokens are separate and fine).
+Before that (2026-12-19): 2.37, characters outside the sync pair greet nobody.
+
+Before that (2026-12-17, evening): BavvbBuffOrder 1.1 (18b6f96, pushed, works in game): /border "Add item"
 box for items EllesmereUI can't remind about (Swiftstrike Shot is ammo, no buff): a list-only row with a target for the
 Shopping list. Offered, not taken: a low-ammo icon.
 
@@ -671,6 +681,11 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **2.38 in-game report** (2026-12-20): ask how crafting on both accounts went (Buy counts, "Kept for other account's
+  queue", Planned buys in /bsf sync). Known limits: claims update when the Queue is worked out (stale = buys a bit
+  more); this account's own purchases count off the listings only after the mailbox; purchase time assumes won mails
+  last 30 days. If buggy: roll back to the checkpoint tag. Offered, not built: an AH purchase hook (Josh chose the
+  mailbox records).
 - **TSM operations unassigned after TSM updates** (2026-12-17): Josh works around it by hand and will say if it
   continues; don't raise it before. Cause not found (TSM keeps bad strings; it drops a group's operation only when the
   operation is gone; "500+" was gone on both accounts). If he asks: patch re-apply task and/or a groups/operations
