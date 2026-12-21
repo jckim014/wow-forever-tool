@@ -734,3 +734,10 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   "wow-forever-tool-push"; git's store had erased the old one). Checkpoint before it: local tag
   checkpoint-pre-queue-claims, addon folder copy data/private/addon-backups/BavvbScan-pre-2.38. Not yet seen in game.
 - 2026-12-19 (no entry then): 2.37, characters outside PARTNERS greet nobody (Xria-Forever whispered John-Johnson).
+- 2026-12-20 (late): Stormshroud Shoulders cost check. Market cost ~20g/craft (Essence of Water 3 x ~4.8g is most of it);
+  the ~9g came from two John crafts saved "made 2" (18:00:20, a shoulder posted the same second: posted() lowers the
+  start count while the unit is still in the bags; 18:09:34, cause not found), so 197,280c / 2 per unit. BavvbScan 2.39
+  (fc36461, pushed): made per craft capped at GetRecipeSchematic's quantityMax (kept in book.maxMade), old records
+  corrected at login / TRADE_SKILL_SHOW (madeSrc "capped", madeBags), re-sent to the other client. Josh: build it in
+  the addon, not from the web app. The ledger is append-only by id, so the two lines in ledger/2026-12.jsonl were fixed
+  by hand (backup .pre-made-fix-2026-12-20.bak). Tests 252/252. Checkpoint: tag checkpoint-pre-2.39.

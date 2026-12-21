@@ -421,7 +421,13 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-20): **BavvbScan 2.38, queue claims + planned buys** (87cbd7b, aeb3e09, 1f05c47,
+**Where we left off** (2026-12-20, late): **BavvbScan 2.39** (fc36461, pushed; copied to the WoW folder; not yet seen
+in game): Josh saw Stormshroud Shoulders at ~9g cost; two of John's crafts (18:00, 18:09) were saved as x2 (a product
+posted in the moment the craft finished counted twice; the 18:09 cause not found), halving BSCost. Now a craft is never
+saved over the game's most for the recipe (Book.lua, GetRecipeSchematic; built in the addon only, Josh's choice over the
+web app); old records corrected at login / profession open; the two ledger lines on F: fixed by hand (backup beside
+them). Rollback: tag checkpoint-pre-2.39 + data/private/addon-backups/BavvbScan-pre-2.39.
+Earlier the same day: **BavvbScan 2.38, queue claims + planned buys** (87cbd7b, aeb3e09, 1f05c47,
 b881acb, pushed; copied to the WoW folder; not yet seen in game). Josh crafts and buys on both accounts at once from
 the shared pool and one ran short. Now each Queue uses its own account's units first and counts the other's only less
 what that queue needs; where both buy a reagent, the one that started first prices at the cheapest listings and the
@@ -681,6 +687,8 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **2.39 check** (2026-12-20): ask whether John's /reload printed "2 crafts corrected ... Stormshroud Shoulders x2 -> x1"
+  and the shoulders' BSCost reads ~19.7g. If "capped" crafts keep appearing, find the second cause (the 18:09 one).
 - **2.38 in-game report** (2026-12-20): ask how crafting on both accounts went (Buy counts, "Kept for other account's
   queue", Planned buys in /bsf sync). Known limits: claims update when the Queue is worked out (stale = buys a bit
   more); this account's own purchases count off the listings only after the mailbox; purchase time assumes won mails
