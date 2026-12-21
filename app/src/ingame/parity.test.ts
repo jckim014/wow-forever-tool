@@ -1432,6 +1432,35 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       return o`)
     expect(out).toEqual([...Array(10).fill([1, 'bags']), [1, 'recipe'], [1, 'recipe']])
   })
+  it("craft: never more than the game's most for the recipe; old records over it corrected at login (2.39)", () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local E = BAVVB_EVENT
+      BAVVB_SCHEM = true
+      C_TradeSkillUI.GetRecipeSchematic = function(id)
+        if not BAVVB_SCHEM then return nil end
+        if id == 11 then return { outputItemID = 2, quantityMin = 1, quantityMax = 1 } end
+        if id == 13 then return { outputItemID = 7, quantityMin = 1, quantityMax = 3 } end
+      end
+      BAVVB_BAGS = { [2] = 5, [7] = 0 }
+      -- Stormshroud's case: the product posted in the moment the craft finished, still in the bags: 6 - (5 - 1) = 2
+      E("UNIT_SPELLCAST_START", "player", "c1", 11); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 11)
+      C_AuctionHouse.PostItem({ id = 2 }, 1, 1, nil, 50000)
+      BAVVB_BAGS[2] = 6; E("BAG_UPDATE_DELAYED")
+      -- a recipe making up to 3: 3 is kept
+      E("UNIT_SPELLCAST_START", "player", "c2", 13); E("UNIT_SPELLCAST_SUCCEEDED", "player", "c2", 13)
+      BAVVB_BAGS[7] = 3; E("BAG_UPDATE_DELAYED")
+      -- old records saved before 2.39 (one of another product with the same recipe id is left alone)
+      local b = BavvbScanDB.book.records
+      b[#b + 1] = { kind = "craft", recipe = 11, product = 2, made = 2, madeSrc = "bags", cost = 200, name = "Shoulders" }
+      b[#b + 1] = { kind = "craft", recipe = 13, product = 7, made = 3, madeSrc = "bags" }
+      b[#b + 1] = { kind = "craft", recipe = 99, product = 5, made = 4, madeSrc = "bags" } -- never read: unknown
+      BAVVB_SCHEM = false -- at login the game may not answer: the most read before is kept
+      E("PLAYER_LOGIN")
+      local o = {}
+      for _, r in ipairs(b) do if r.kind == "craft" then o[#o + 1] = { r.made, r.madeSrc, r.madeBags or "-", r.cost or "-" } end end
+      return o`)
+    expect(out).toEqual([[1, 'capped', 2, '-'], [3, 'bags', '-', '-'], [1, 'capped', 2, 200], [3, 'bags', '-', '-'], [4, 'bags', '-', '-']])
+  })
   it('post: deposit from the game, "ok" on auction created, "unconfirmed" without; vendor: units that arrived x unit price', () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
       local E = BAVVB_EVENT

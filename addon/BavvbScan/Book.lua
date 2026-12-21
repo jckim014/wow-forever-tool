@@ -2,7 +2,8 @@
 -- product from herbs to sale (cost first-in first-out per item and faction, Forever Market). Only watches; never acts.
 --   craft   a finished craft: recipe, product, units made, reagents used (UNIT_SPELLCAST_SUCCEEDED for a recipe in
 --           Favorites.lua; reagents from the recipe, x1 per craft). made = the product units that reached the bags
---           (madeSrc "bags"), else the recipe's amount (madeSrc "recipe": nothing arrived in time, e.g. bags moved).
+--           (madeSrc "bags"), else the recipe's amount (madeSrc "recipe": nothing arrived in time, e.g. bags moved);
+--           never more than the game's most for the recipe (2.39: madeSrc "capped", madeBags = what the bags said).
 --           cost = what the craft's reagents were paid (2.11, Josh 2026-12-11: BSCost is his purchase cost): each
 --           reagent from its oldest lots held (PaidCosts.lua, written by the PC from the ledger, plus this account's
 --           own purchases and crafts since; Core.paidCost), units with no record at the price /bsf shows today;
@@ -42,6 +43,25 @@ function Core.share(delta, n)
   local each = delta / n
   if each < 1 then return nil end
   return each
+end
+
+-- 2.39 (Josh, 2026-12-20: two Stormshroud Shoulders crafts saved as x2, so BSCost showed half the cost): a craft never
+-- makes more than the recipe's most (the game's own recipe data, GetRecipeSchematic quantityMax). A product posted in
+-- the same moment a craft finished was counted twice by the bag count. `maxOf(recipe, product)` gives the most or nil.
+-- Corrects the craft records over it in place (made = the most, madeBags = what the bags said, madeSrc = "capped") and
+-- returns the corrected records.
+function Core.capMade(records, maxOf)
+  local fixed = {}
+  for _, r in ipairs(records or {}) do
+    if r.kind == "craft" and r.recipe and (r.made or 0) > 0 then
+      local most = maxOf(r.recipe, r.product)
+      if most and most > 0 and r.made > most + 1e-9 then
+        r.madeBags, r.made, r.madeSrc = r.made, most, "capped"
+        fixed[#fixed + 1] = r
+      end
+    end
+  end
+  return fixed
 end
 
 -- What the units of `id` held now cost to craft (BSCost; Josh, 2026-12-06: a floor near breakeven for the batch he
@@ -422,13 +442,50 @@ local function crafted(spellID)
   if last[r.product] == nil then last[r.product] = count(r.product) end -- no start seen: counted now (may miss this craft)
 end
 
+-- The most one craft of `recipe` makes, from the game (kept in BavvbScanDB.book.maxMade, so it is known at login and
+-- when the game can't answer); nil when never read. Only a schematic for the same product counts.
+local function maxMade(recipe, product)
+  local b = db()
+  b.maxMade = b.maxMade or {}
+  if C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
+    local ok, s = pcall(C_TradeSkillUI.GetRecipeSchematic, recipe, false)
+    if ok and type(s) == "table" and type(s.quantityMax) == "number" and s.quantityMax > 0
+      and (not product or s.outputItemID == product) then
+      local lo = (type(s.quantityMin) == "number" and s.quantityMin > 0) and s.quantityMin or 1
+      b.maxMade[recipe] = math.max(lo, s.quantityMax)
+    end
+  end
+  return b.maxMade[recipe]
+end
+
+-- Corrects saved crafts over the recipe's most (Core.capMade), tells the other account's client, says so in chat.
+local function fixMade()
+  local b = BavvbScanDB and BavvbScanDB.book
+  if not b or not b.records then return end
+  local fixed = Core.capMade(b.records, maxMade)
+  if #fixed == 0 then return end
+  BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1
+  local names = {}
+  for _, r in ipairs(fixed) do
+    names[#names + 1] = (r.name or "?") .. " x" .. tostring(r.madeBags) .. " -> x" .. tostring(r.made)
+    if BavvbScanCraftSettled then pcall(BavvbScanCraftSettled, r) end
+  end
+  print("|cffffd100BavvbScan|r: " .. #fixed .. (#fixed == 1 and " craft" or " crafts") .. " corrected to the recipe's amount: "
+    .. table.concat(names, ", "))
+  if BavvbScanCostChanged then BavvbScanCostChanged() end
+end
+
 local function settleCrafts(force)
   for product, w in pairs(waiting) do
     local cur = count(product)
     local each = Core.share(cur - (last[product] or cur), #w.records)
     local done
     if each then
-      for _, rec in ipairs(w.records) do rec.made, rec.madeSrc = each, "bags" end
+      for _, rec in ipairs(w.records) do
+        local most = rec.recipe and maxMade(rec.recipe, product)
+        if most and each > most + 1e-9 then rec.made, rec.madeSrc, rec.madeBags = most, "capped", each
+        else rec.made, rec.madeSrc = each, "bags" end
+      end
       BavvbScanBookVersion = (BavvbScanBookVersion or 0) + 1
       waiting[product], last[product] = nil, nil
       done = true
@@ -576,6 +633,10 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
     listed.open = false
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     listedChanged()
+  elseif event == "PLAYER_LOGIN" then
+    if C_Timer then C_Timer.After(5, fixMade) else fixMade() end -- 2.39: crafts over the recipe's most
+  elseif event == "TRADE_SKILL_SHOW" then
+    if C_Timer then C_Timer.After(2, fixMade) end -- the game's recipe data is surely there now
   elseif event == "PLAYER_LOGOUT" then
     settleCrafts(true)
     settleBuys(true)
@@ -584,7 +645,7 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
   end
 end)
 for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_AUCTION_CREATED",
-  "MERCHANT_CLOSED", "PLAYER_LOGOUT", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED" }) do
+  "MERCHANT_CLOSED", "PLAYER_LOGOUT", "PLAYER_LOGIN", "TRADE_SKILL_SHOW", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED" }) do
   pcall(f.RegisterEvent, f, e)
 end
 -- posts waiting for confirmation, crafts and purchases waiting for their items: checked every few seconds
