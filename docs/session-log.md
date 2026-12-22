@@ -759,3 +759,8 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   always last, so a click doesn't cancel eating) showed. No key mix-up: the food reminder is "forever:wellfed", the
   ammo "item:274388" (list-only). All three hook points were still there once each; saved the 10.2.2 originals
   (data/private/ellesmere-patch/*.v10.2.2.orig) and ran tools/ellesmere-patch/apply.mjs. Not yet seen in game after /reload.
+- Night (2026-12-21, 11:42 PM PT): Josh got a GitHub failure email. Run 51002516991 (07:40 UTC 12-22) stopped with
+  "house list: HTTP 403" from Blizzard; the only failed run since 11-24. From the PC at 07:42 UTC, token, house list
+  and house 111 (auctions + commodities, Last-Modified 07:32) all answered 200. Cause not known: a brief refusal or a
+  block on that GitHub machine. Next run due 08:10 UTC, before the next refresh (~08:32), so no data lost if it works;
+  not yet seen at sign off. PC sync healthy (07:55 UTC, 0 problems; it also showed the failed-run toast). No code changed.

@@ -421,7 +421,11 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-21, late): the Well Fed (food) icon was out of place because EllesmereUI 10.2.2
+**Where we left off** (2026-12-21, 11:55 PM PT): one failure email from the auction collector (11:40 PM run: Blizzard
+answered HTTP 403 to the house list; the ~60 runs before it fine). The same requests from the PC worked minutes later, so
+the API key is fine and that hour's data was still there to collect; the next run (12:10 AM) had not happened yet. No
+code changed.
+Before that (2026-12-21, late): the Well Fed (food) icon was out of place because EllesmereUI 10.2.2
 (auto-updated 12-20) had dropped the patch; re-applied with apply.mjs (hooks unchanged; originals *.v10.2.2.orig in
 data/private/ellesmere-patch). Not yet confirmed in game after /reload (expected: food between Rumsey Rum and Greater
 Mageblood, rows back). Swiftstrike Steak (food) and Swiftstrike Shot (ammo row) are separate keys, no mix-up.
@@ -696,6 +700,9 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **Collector 403** (2026-12-21): check that the runs from 12-22 08:10 UTC on succeeded (command under Working notes, Deploy
+  status). Repeated 403s = Blizzard refusing GitHub's machines: needs a fix. Offered, not built: one retry after a
+  pause on a 403 (only 5xx and network errors are retried now); my advice was to leave it unless it recurs.
 - **EllesmereUI patch re-applied** (2026-12-21): ask whether the food icon and rows are right after /reload; if
   not, ask for a screenshot of the icons and /border.
 - **BavvbBuffOrder 1.2** (2026-12-21): ask whether the new spacing looks right and the Mail / Buy numbers match his
