@@ -34,7 +34,8 @@
 local PREFIX = "BavvbSync"
 local PARTNERS = { "Simone-Sharpe", "John-Johnson" }
 local KEEP_DAYS = 60
-local SEND_GAP = 0.2   -- seconds between messages (5 a second, well under the game's limit)
+local SEND_GAP = 0.2   -- seconds between messages (5 a second; the game refuses some of a long run, see send)
+local RETRY_GAP = 1.5  -- seconds before a refused message is tried again
 local STOCK_WAIT = 3   -- seconds after a bag, mail, bank or AH change before the stock changes go out
 local CHUNK = 220      -- characters of stock per message (the game allows 255)
 
@@ -386,18 +387,31 @@ local online = {} -- partner -> the name to whisper (as the game reported it)
 local queue = {}
 local sent, received = 0, 0
 
+local refused = 0
+-- false when the game refused the message for going out too fast (2.40: such messages were lost, and since the item
+-- then counted as told, the other account kept the old number until the next login)
 local function send(target, msg)
-  if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
-  pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, "WHISPER", target)
+  if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return true end
+  local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, "WHISPER", target)
+  local E = Enum and Enum.SendAddonMessageResult
+  if ok and res ~= nil and (res == (E and E.AddonMessageThrottle or 3) or res == (E and E.ChannelThrottle or 8)) then
+    refused = refused + 1
+    return false
+  end
   sent = sent + 1
+  return true
 end
 
 local pumping = false
 local function pump()
   local q = table.remove(queue, 1)
   if not q then pumping = false; return end
-  if online[q.partner] or q.hello then send(q.target, q.msg) end
-  if C_Timer and C_Timer.After then C_Timer.After(SEND_GAP, pump) else pump() end
+  local gap = SEND_GAP
+  if (online[q.partner] or q.hello) and not send(q.target, q.msg) then
+    table.insert(queue, 1, q) -- refused: the same message again, still in order
+    gap = RETRY_GAP
+  end
+  if C_Timer and C_Timer.After then C_Timer.After(gap, pump) else pump() end
 end
 local function enqueue(partner, target, msg, hello)
   queue[#queue + 1] = { partner = partner, target = target, msg = msg, hello = hello }
@@ -484,6 +498,30 @@ local function mailItems()
   return out
 end
 
+-- This account's auctions (2.40): posting changes the bags at once, but TSM counts the auction only after its own look
+-- at the owned list. Counted in between, a posted item read 0, and nothing looked again until the 5-minute refresh. So
+-- a change in the owned list makes an item a candidate too, and items that move while the AH is open are counted
+-- again RECHECK seconds later, twice.
+local RECHECK, RECHECKS = 10, 2
+local ahOpen, ownedDirty = false, false
+local seenOwned = {}  -- id -> units listed at the last look
+local recheck = {}    -- id -> looks left
+local rechecking = false
+
+local function ownedItems()
+  local A = C_AuctionHouse
+  if not (A and A.GetNumOwnedAuctions and A.GetOwnedAuctionInfo) then return nil end
+  local ok, n = pcall(A.GetNumOwnedAuctions)
+  if not ok then return nil end
+  local out = {}
+  for i = 1, n or 0 do
+    local ok2, a = pcall(A.GetOwnedAuctionInfo, i)
+    local id = ok2 and type(a) == "table" and a.status ~= 1 and a.itemKey and a.itemKey.itemID -- status 1 = sold
+    if id then out[id] = (out[id] or 0) + (a.quantity or 1) end
+  end
+  return out
+end
+
 -- the items whose count may have changed since the last look
 local function candidates()
   local set = items()
@@ -494,6 +532,15 @@ local function candidates()
     for id in pairs(seenSlots) do if set[id] and now[id] == nil then out[id] = true end end
   end
   seenSlots = now
+  if ownedDirty then
+    ownedDirty = false
+    local owned = ownedItems()
+    if owned then
+      for id in pairs(Core.diff(seenOwned, owned)) do if set[id] then out[id] = true; recheck[id] = RECHECKS end end
+      seenOwned = owned
+    end
+  end
+  if ahOpen then for id in pairs(out) do recheck[id] = RECHECKS end end
   local mail = mailItems()
   for id in pairs(mail) do if set[id] then out[id] = true end end
   for id in pairs(seenMail) do if set[id] then out[id] = true end end
@@ -517,18 +564,35 @@ local function sendChanges(d)
 end
 
 -- the items that changed since the last look, counted afresh; changes against what the partners were told go out
-local function checkChanges()
-  if told == nil then return end
+local function countAndSend(ids)
   local d = {}
-  for id in pairs(candidates()) do
+  for id in pairs(ids) do
     local n = countOf(id)
     if n ~= nil and (told[id] or 0) ~= n then d[id] = n; told[id] = n > 0 and n or nil end
   end
   sendChanges(d)
 end
+local function recheckSoon()
+  if rechecking or next(recheck) == nil or not (C_Timer and C_Timer.After) then return end
+  rechecking = true
+  C_Timer.After(RECHECK, function()
+    rechecking = false
+    local ids = {}
+    for id, left in pairs(recheck) do ids[id] = left end
+    for id, left in pairs(ids) do recheck[id] = left > 1 and left - 1 or nil end
+    if told ~= nil and next(online) ~= nil then countAndSend(ids) end
+    recheckSoon()
+  end)
+end
+local function checkChanges()
+  if told == nil then return end
+  countAndSend(candidates())
+  recheckSoon()
+end
 
 -- the whole list, counted a few items at a time; done(counts) when finished
 local recounting = false
+local fullFor, fullWanted = nil, nil -- the partner a running full list is for; one asked for during another count (2.40)
 local function recount(done)
   if recounting then return end
   recounting = true
@@ -545,17 +609,27 @@ local function recount(done)
     if i <= #ids and C_Timer and C_Timer.After then C_Timer.After(BATCH_GAP, step); return end
     if i <= #ids then return step() end
     recounting = false
-    if failed then return end -- TSM didn't answer: no full list this time (the next one, or the 5-minute refresh, sends it)
-    done(counts)
+    if not failed then done(counts) end -- TSM didn't answer: no full list this time (the next one, or the 5-minute refresh, sends it)
+    fullFor = nil
+    local w = fullWanted
+    fullWanted = nil
+    if w then w() end
   end
   step()
 end
 
 -- after hello: the full list to that partner (counted afresh; it becomes what the partners were told)
-local function sendFull(partner, target)
+local sendFull
+sendFull = function(partner, target)
+  if recounting then
+    -- a hello during the 5-minute count used to get no full list at all
+    if fullFor ~= partner then fullWanted = function() sendFull(partner, target) end end
+    return
+  end
+  fullFor = partner
   -- the bags and mailbox as the count starts: what changes while it runs (a craft, looting) is checked again at the end
   -- (2026-12-12: a Fire Oil crafted during the first count was never sent)
-  if not recounting then candidates() end
+  candidates()
   recount(function(counts)
     local chunks = Core.stockChunks(counts)
     if #chunks == 0 then chunks = { "" } end
@@ -827,7 +901,13 @@ frame:SetScript("OnEvent", function(_, event, a, b, c, d)
     stockChanged() -- "a buyer has been found": TSM takes the auction off
   elseif STOCK_EVENTS[event] then
     if event == "BANKFRAME_CLOSED" then bankOpen = false end
+    if event == "OWNED_AUCTIONS_UPDATED" then ownedDirty = true end
     stockChanged()
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    ahOpen = true
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    stockChanged()
+    ahOpen = false
   elseif event == "BANKFRAME_OPENED" then
     bankOpen = true
   elseif event == "PLAYER_LOGIN" then
@@ -851,7 +931,8 @@ frame:SetScript("OnEvent", function(_, event, a, b, c, d)
   end
 end)
 for _, e in ipairs({ "CHAT_MSG_ADDON", "CHAT_MSG_SYSTEM", "PLAYER_LOGIN", "PLAYER_LOGOUT", "LOGOUT_CANCEL", "QUIT_CANCEL", "BAG_UPDATE_DELAYED", "MAIL_INBOX_UPDATE", "BANKFRAME_OPENED",
-  "MAIL_CLOSED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED" }) do
+  "MAIL_CLOSED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "OWNED_AUCTIONS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED",
+  "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
   pcall(frame.RegisterEvent, frame, e)
 end
 
@@ -887,7 +968,7 @@ function BavvbScanSyncStatus()
   for _, b in pairs(s.buys2) do for _ in pairs(b) do theirs = theirs + 1 end end
   for _ in pairs((BavvbScanDB and BavvbScanDB.myBuys) or {}) do mineB = mineB + 1 end
   print("  Planned buys: the other account's queue " .. theirs .. " items; this queue " .. mineB .. ".")
-  print("  Kept from the other account: " .. nc .. " crafts, " .. nb .. " purchases. This session sent " .. sent .. " messages, received " .. received .. " records.")
+  print("  Kept from the other account: " .. nc .. " crafts, " .. nb .. " purchases. This session sent " .. sent .. " messages (" .. refused .. " refused by the game and sent again), received " .. received .. " records.")
   local mine = 0
   for _ in pairs(told or {}) do mine = mine + 1 end
   print("  This account's stock: " .. (recounting and "being counted" or (told and (mine .. " items counted") or "not counted yet (counted after hello)"))

@@ -2800,6 +2800,77 @@ describe('CraftSync.lua shares crafts with the other account\'s client', () => {
       return { last = last }`)
     expect(out.last).toBe(8)
   })
+  it('a posted item TSM has not counted yet is corrected: by the owned-auctions change, or by the look 10 s later', () => {
+    const run = (ownedEvent: boolean) => runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      local item = BavvbScanFavorites.recipes[13].product
+      BAVVB_OWN = { [item] = 1 }
+      BAVVB_SLOTS = { { item, 1 } }
+      TSM_API = { GetPlayerTotals = function(s) return BAVVB_OWN[tonumber(s:match("%d+"))] or 0, 0, 0, 0 end }
+      local owned = {}
+      C_AuctionHouse = { GetNumOwnedAuctions = function() return #owned end, GetOwnedAuctionInfo = function(i) return owned[i] end }
+      E("PLAYER_LOGIN")
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      E("AUCTION_HOUSE_SHOW"); BAVVB_TAKE()
+      local later = {}
+      C_Timer.After = function(d, fn) if d < 10 then fn() elseif d == 10 then later[#later + 1] = fn end end
+      BAVVB_SLOTS = {}; BAVVB_OWN = {} -- posted: out of the bags, TSM has not looked at the auctions yet
+      E("BAG_UPDATE_DELAYED")
+      local o = { item = item, first = BAVVB_TAKE() }
+      BAVVB_OWN = { [item] = 1 } -- now it has
+      if ${ownedEvent} then
+        owned = { { itemKey = { itemID = item }, quantity = 1, status = 0 } }
+        E("OWNED_AUCTIONS_UPDATED")
+        o.fixed = BAVVB_TAKE()
+      end
+      local looks = 0
+      local asked = false -- the harness sends every event to every file, so other files' 10 s timers are here too
+      local totals = TSM_API.GetPlayerTotals
+      TSM_API.GetPlayerTotals = function(s) asked = true; return totals(s) end
+      while #later > 0 do asked = false; table.remove(later, 1)(); if asked then looks = looks + 1 end end
+      o.looks, o.after = looks, BAVVB_TAKE()
+      return o`)
+    const a = run(true)
+    expect(a.first).toEqual([`John-Johnson S~1795480000~${a.item}:0`])
+    expect(a.fixed).toEqual([`John-Johnson S~1795480000~${a.item}:1`])
+    expect(a.after).toEqual([])
+    expect(a.looks).toBe(2)
+    const b = run(false)
+    expect(b.after).toEqual([`John-Johnson S~1795480000~${b.item}:1`])
+    expect(b.looks).toBe(2) // then it stops
+  })
+  it('a message the game refuses for going out too fast is sent again, in order', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      TSM_API = { GetPlayerTotals = function(s) return s == "i:8" and 4 or 0, 0, 0, 0 end }
+      E("PLAYER_LOGIN"); BAVVB_TAKE()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      local plain = BAVVB_TAKE()
+      local ok, tries = C_ChatInfo.SendAddonMessage, 0
+      C_ChatInfo.SendAddonMessage = function(...) tries = tries + 1; if tries % 3 ~= 0 then return 3 end ok(...); return 0 end
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      return { plain = plain, throttled = BAVVB_TAKE(), tries = tries }`)
+    expect(out.throttled).toEqual(out.plain)
+    expect(out.tries).toBe(out.plain.length * 3)
+  })
+  it('a hello during the 5-minute count still gets the full list', () => {
+    const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
+      local E = BAVVB_EVENT
+      TSM_API = { GetPlayerTotals = function(s) return s == "i:8" and 4 or 0, 0, 0, 0 end }
+      local tick
+      C_Timer.NewTicker = function(_, fn) tick = fn end
+      E("PLAYER_LOGIN")
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson"); BAVVB_TAKE()
+      local waiting = {}
+      C_Timer.After = function(_, fn) waiting[#waiting + 1] = fn end
+      tick()
+      E("CHAT_MSG_ADDON", "BavvbSync", "H~0", "WHISPER", "John-Johnson")
+      while #waiting > 0 do table.remove(waiting, 1)() end
+      local full = 0
+      for _, m in ipairs(BAVVB_TAKE()) do if m:find("SF~", 1, true) then full = full + 1 end end
+      return { full = full }`)
+    expect(out.full).toBe(1)
+  })
   it('when TSM does not answer, nothing is sent (no bags-only guess that would empty the mail items)', () => {
     const out = runLua([WOW_STUBS, STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, PRICESRC, BOOK, SYNC], `
       local E = BAVVB_EVENT
