@@ -201,10 +201,25 @@ local function held(item)
   if C_Item and C_Item.GetItemCount then return C_Item.GetItemCount(item, false) or 0 end
   return GetItemCount and GetItemCount(item, false) or 0
 end
+-- This character's mailbox (Josh, 2026-12-21: "items in my mail vs if I need to buy"): the larger of TSM's mail count
+-- (it logs AH purchases when they are won, before you visit) and BavvbScan's look at the last mailbox visit (mail from
+-- your other characters TSM may not know yet). The bank and other characters still don't count.
+local function mailHeld(item)
+  local n = 0
+  if TSM_API and TSM_API.GetMailQuantity then
+    local ok, v = pcall(TSM_API.GetMailQuantity, "i:" .. item)
+    if ok and type(v) == "number" then n = v end
+  end
+  if BavvbScanMailHeld then
+    local ok, v = pcall(BavvbScanMailHeld, item)
+    if ok and type(v) == "number" and v > n then n = v end
+  end
+  return n
+end
 -- Auctionator's own separators would break the list
 local function clean(n) return (n:gsub('[%^;"\r\n]', " "):gsub("^%s+", ""):gsub("%s+$", "")) end
 
--- What to buy: every item with a target, the shortfall (target - bags), once per item, in the window's order.
+-- What to buy: every item with a target, the shortfall (target - bags - mail), once per item, in the window's order.
 local function shortfalls()
   local d, out, done = DB(), {}, {}
   local keys = {}
@@ -215,7 +230,7 @@ local function shortfalls()
     local t = item and d.target[item]
     if t and not done[item] then
       done[item] = true
-      local need = t - held(item)
+      local need = t - held(item) - mailHeld(item)
       if need > 0 then out[#out + 1] = { item = item, name = itemName(item, s.name or s.label), qty = need } end
     end
   end
@@ -241,7 +256,7 @@ end
 -- ---------- the window ----------
 -- The list is grouped by row (Raid, Self, Cons.) when rows are on; Up / Dn move a reminder within its row (your order
 -- is one list underneath: moving past a reminder of another row would change nothing on screen).
-local ROW, W = 26, 470
+local ROW, W = 26, 560
 local win, rows
 
 local ROW_COLOR = { { 1, 0.82, 0.25 }, { 0.45, 0.75, 1 }, { 0.6, 1, 0.6 } }
@@ -250,10 +265,15 @@ local function effRow(k)
   return d.rowOf[k] or (d.seen[k] and d.seen[k].row) or 3
 end
 
--- the keys in the window's order: by row (when rows are on), then your order
+-- Tabs (Josh, 2026-12-21): Buffs = the Raid and Self rows, Consumables = the Cons. row (items added by hand included).
+-- A reminder's tab follows its row, so the row tag moves it between tabs.
+local function tabOf(k) return effRow(k) == 3 and 2 or 1 end
+
+-- the keys in the window's order, on the open tab: by row (when rows are on), then your order
 local function listed()
   local d, out, at = DB(), {}, {}
-  for i, k in ipairs(d.order) do out[i] = k; at[k] = i end
+  local tab = d.tab or 1
+  for i, k in ipairs(d.order) do at[k] = i; if tabOf(k) == tab then out[#out + 1] = k end end
   if d.rows then
     table.sort(out, function(a, b)
       local ra, rb = effRow(a), effRow(b)
@@ -264,13 +284,13 @@ local function listed()
   return out
 end
 
--- dir -1 up / +1 down, far = to the top / bottom of its row (of the whole list when rows are off)
+-- dir -1 up / +1 down, far = to the top / bottom of its row (of its tab when rows are off: past what you can see)
 local function moveKey(k, dir, far)
   local d = DB()
   local o = d.order
   local same, my = {}, nil
   for i, x in ipairs(o) do
-    if not d.rows or effRow(x) == effRow(k) then
+    if (d.rows and effRow(x) == effRow(k)) or (not d.rows and tabOf(x) == tabOf(k)) then
       same[#same + 1] = i
       if x == k then my = #same end
     end
@@ -310,7 +330,7 @@ end
 
 local function build()
   win = CreateFrame("Frame", "BavvbBuffOrderFrame", UIParent, "BackdropTemplate")
-  win:SetSize(W, 490)
+  win:SetSize(W, 510)
   win:SetPoint("CENTER")
   win:SetFrameStrata("DIALOG")
   win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
@@ -326,14 +346,42 @@ local function build()
   t:SetText("Reminder order")
   local sub = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   sub:SetPoint("TOPLEFT", 12, -28); sub:SetPoint("RIGHT", -12, 0); sub:SetJustifyH("LEFT")
-  sub:SetText("Top = leftmost. Green = showing now. Shift-click an arrow: to the top / bottom. Click a row tag to move it to another row.")
+  sub:SetText("Top = leftmost. Green = showing now. Shift-click an arrow: to the top / bottom. Click a row tag to move it to another row (Cons. = the Consumables tab).")
+  -- tabs (the selected one: white text and a green border; makeButton's hover only changes the fill)
+  win.tabs = {}
+  for i, name in ipairs({ "Buffs", "Consumables" }) do
+    local b = makeButton(win, name, 96, function() DB().tab = i; refreshWindow(true) end)
+    b:SetPoint("TOPLEFT", 130 + (i - 1) * 102, -7)
+    win.tabs[i] = b
+  end
+  win.tabs[1].tip = { "Buffs", "The Raid and Self rows." }
+  win.tabs[2].tip = { "Consumables", "The Cons. row and the items you added by hand, with bags, mail, target and what to buy." }
+  -- column heads, lined up with the rows' columns
+  local head = CreateFrame("Frame", nil, win)
+  head:SetSize(W - 40, 16); head:SetPoint("TOPLEFT", 8, -78)
+  local function colHead(text, right, w, tipTitle, tip)
+    local f = CreateFrame("Frame", nil, head)
+    f:SetSize(w, 16); f:SetPoint("RIGHT", right, 0)
+    local fs = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    fs:SetAllPoints(); fs:SetJustifyH(text == "Target" and "CENTER" or "RIGHT"); fs:SetText(text)
+    f:EnableMouse(true)
+    f:SetScript("OnEnter", function(s)
+      GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:SetText(tipTitle)
+      GameTooltip:AddLine(tip, 1, 1, 1, true); GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end
+  colHead("Bags", -224, 40, "Bags", "In this character's bags. Green: at the target. Amber: short, but the mail covers it (go to the mailbox). Red: you need to buy.")
+  colHead("Mail", -184, 36, "Mail", "In this character's mailbox: the larger of TSM's count (it logs AH purchases as you win them) and what BavvbScan saw at your last mailbox visit. The bank and other characters don't count.")
+  colHead("Target", -144, 34, "Target", "How many to hold. Blank or 0: not on the Shopping list.")
+  colHead("Buy", -98, 40, "Buy", "Target minus bags minus mail: what the Shopping list buys.")
   win.status = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   win.status:SetPoint("TOPLEFT", 12, -56); win.status:SetPoint("RIGHT", -12, 0); win.status:SetJustifyH("LEFT")
   local close = makeButton(win, "x", 20, function() win:Hide() end)
   close:SetPoint("TOPRIGHT", -8, -8)
   -- scroll area
   local view = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
-  view:SetPoint("TOPLEFT", 8, -76); view:SetPoint("BOTTOMRIGHT", -30, 92)
+  view:SetPoint("TOPLEFT", 8, -96); view:SetPoint("BOTTOMRIGHT", -30, 92)
   local content = CreateFrame("Frame", nil, view)
   content:SetSize(W - 40, 10)
   view:SetScrollChild(content)
@@ -429,12 +477,16 @@ local function row(i)
   r.icon = r:CreateTexture(nil, "ARTWORK")
   r.icon:SetSize(20, 20); r.icon:SetPoint("LEFT", 48, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   r.label = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.label:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.label:SetPoint("RIGHT", -184, 0); r.label:SetJustifyH("LEFT")
-  -- held (bags only) and the target box, for reminders that use an item
+  r.label:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.label:SetPoint("RIGHT", -268, 0); r.label:SetJustifyH("LEFT")
+  -- bags, mail, the target box and what to buy, for reminders that use an item
   r.held = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.held:SetPoint("RIGHT", -140, 0); r.held:SetWidth(40); r.held:SetJustifyH("RIGHT")
+  r.held:SetPoint("RIGHT", -224, 0); r.held:SetWidth(40); r.held:SetJustifyH("RIGHT")
+  r.mail = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.mail:SetPoint("RIGHT", -184, 0); r.mail:SetWidth(36); r.mail:SetJustifyH("RIGHT")
+  r.buy = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.buy:SetPoint("RIGHT", -98, 0); r.buy:SetWidth(40); r.buy:SetJustifyH("RIGHT")
   r.target = CreateFrame("EditBox", nil, r, "InputBoxTemplate")
-  r.target:SetSize(34, 18); r.target:SetPoint("RIGHT", -100, 0)
+  r.target:SetSize(34, 18); r.target:SetPoint("RIGHT", -144, 0)
   r.target:SetAutoFocus(false); r.target:SetNumeric(true); r.target:SetMaxLetters(4); r.target:SetJustifyH("CENTER")
   local function save(box)
     local item = r.item
@@ -450,7 +502,7 @@ local function row(i)
   r.target:SetScript("OnEnter", function(box)
     GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
     GameTooltip:SetText("Target")
-    GameTooltip:AddLine("How many to hold. The Shopping list buys the rest (target minus what's in your bags; the bank doesn't count). Blank or 0: not on the list.", 1, 1, 1, true)
+    GameTooltip:AddLine("How many to hold. The Shopping list buys the rest (target minus bags minus mail; the bank doesn't count). Blank or 0: not on the list.", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   r.target:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -498,15 +550,22 @@ refreshWindow = function(changed)
     r.label:SetText((s.name or s.label or k) .. (s.manual and " |cff8c8c8c(list only)|r" or ""))
     r.item = s.item
     if s.item then
-      local h, t = held(s.item), d.target[s.item]
-      r.held:SetText(t and (h .. "/") or tostring(h))
+      local h, m, t = held(s.item), mailHeld(s.item), d.target[s.item]
+      r.held:SetText(tostring(h))
       if t and h >= t then r.held:SetTextColor(0.4, 1, 0.5)
+      elseif t and h + m >= t then r.held:SetTextColor(1, 0.75, 0.25)
       elseif t then r.held:SetTextColor(1, 0.45, 0.4)
       else r.held:SetTextColor(0.7, 0.7, 0.7) end
+      r.mail:SetText(tostring(m))
+      if m > 0 then r.mail:SetTextColor(0.9, 0.9, 0.9) else r.mail:SetTextColor(0.45, 0.45, 0.45) end
+      local need = t and (t - h - m)
+      if need and need > 0 then r.buy:SetText(tostring(need)); r.buy:SetTextColor(1, 0.45, 0.4)
+      elseif need then r.buy:SetText("-"); r.buy:SetTextColor(0.4, 1, 0.5)
+      else r.buy:SetText("") end
       if not r.target:HasFocus() then r.target:SetText(t and tostring(t) or "") end
-      r.held:Show(); r.target:Show()
+      r.held:Show(); r.mail:Show(); r.buy:Show(); r.target:Show()
     else
-      r.held:Hide(); r.target:Hide()
+      r.held:Hide(); r.mail:Hide(); r.buy:Hide(); r.target:Hide()
     end
     if showing[k] then
       r:SetBackdropColor(0.05, 0.35, 0.28, 0.55); r.label:SetTextColor(0.6, 1, 0.85)
@@ -517,10 +576,14 @@ refreshWindow = function(changed)
   end
   for i = #list + 1, #rows do rows[i]:Hide() end
   win.content:SetHeight(math.max(10, #list * ROW))
+  for i, b in ipairs(win.tabs) do
+    if i == (d.tab or 1) then b.text:SetTextColor(1, 1, 1); b:SetBackdropBorderColor(0.05, 0.82, 0.62, 1)
+    else b.text:SetTextColor(0.6, 0.6, 0.6); b:SetBackdropBorderColor(0.28, 0.30, 0.35, 1) end
+  end
   win.rowsBtn.text:SetText(d.rows and "Rows: on" or "Rows: off (one row)")
   win.emptyBtn.text:SetText(d.keepEmpty and "Empty rows: keep in place" or "Empty rows: close up")
   if d.rows then win.emptyBtn:Show() else win.emptyBtn:Hide() end
-  win.note:SetText(win.shopNote or (#list .. (#list == 1 and " reminder" or " reminders")))
+  win.note:SetText(win.shopNote or (#list .. " on this tab"))
   -- what's going on, in one line (Josh 2026-12-15: an empty window with no reason)
   local st
   if not (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("EllesmereUIAuraBuffReminders")) then
@@ -529,7 +592,7 @@ refreshWindow = function(changed)
     st = "|cffff5050Patch missing or old: run the Apply EllesmereUI patch shortcut, then /reload.|r"
   elseif IsResting() or UnitIsDeadOrGhost("player") or (IsMounted() and IsFlying()) then
     st = "|cffffc040EllesmereUI shows no reminders here (rested area, dead or flying): leave it to see them.|r"
-  elseif #list == 0 then
+  elseif #d.order == 0 then
     st = "Patch active. Nothing seen yet: a reminder is listed once EllesmereUI shows it."
   else
     st = "|cff60e0b0Patch active|r (" .. calls .. " updates this session)."
@@ -615,8 +678,15 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("BAG_UPDATE_DELAYED")
+ev:RegisterEvent("MAIL_INBOX_UPDATE")
+ev:RegisterEvent("MAIL_CLOSED")
 ev:SetScript("OnEvent", function(_, event)
   if event == "BAG_UPDATE_DELAYED" then if win and win:IsShown() then refreshWindow() end; return end
+  if event == "MAIL_INBOX_UPDATE" or event == "MAIL_CLOSED" then
+    -- after BavvbScan and TSM have read the mailbox
+    if win and win:IsShown() then C_Timer.After(0.5, function() refreshWindow() end) end
+    return
+  end
   DB()
   makeLauncher()
   local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("EllesmereUIAuraBuffReminders")

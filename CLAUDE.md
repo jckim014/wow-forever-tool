@@ -38,8 +38,8 @@ addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> Sav
                                 and live between the two clients: crafts, purchases and stock in one common pool, CraftSync.lua);
                                 crafting book: crafts, auction posts, vendor buys, own listings at the AH (Book.lua) -> the ledger;
                                 recipe check vs the game on window open, big red warning, game's recipes used (RecipeCheck.lua)
-addon/BavvbBuffOrder/           your order and rows (raid / self / consumables) for EllesmereUI's AuraBuff Reminder icons, a
-                                bags-only target per consumable, items added by hand (ammo) + Auctionator "Consumables" list (/border, movable button);
+addon/BavvbBuffOrder/           your order and rows (raid / self / consumables; tabs Buffs / Consumables) for EllesmereUI's AuraBuff Reminder icons, a
+                                target per consumable (buys target - bags - this character's mail), items added by hand (ammo) + Auctionator "Consumables" list (/border, movable button);
                                 works through tools/ellesmere-patch (lines of our own in three EllesmereUI files; re-run the
                                 "Apply EllesmereUI patch" shortcut after every EllesmereUI update; originals in data/private)
 collector/                      auction collector: cloud fetch (GitHub Actions) + PC sync to F:\ForeverAuctionData (see Collector)
