@@ -741,3 +741,15 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   corrected at login / TRADE_SKILL_SHOW (madeSrc "capped", madeBags), re-sent to the other client. Josh: build it in
   the addon, not from the web app. The ledger is append-only by id, so the two lines in ledger/2026-12.jsonl were fixed
   by hand (backup .pre-made-fix-2026-12-20.bak). Tests 252/252. Checkpoint: tag checkpoint-pre-2.39.
+
+## 2026-12-21
+
+- BavvbBuffOrder 1.2 (182d6ce, 1dcee0f; copied to the WoW folder by hand; not yet seen in game after the layout fix).
+  Josh asked for a column showing items in the mail vs to buy, and consumables in a separate tab from buffs. Built
+  after his yes: tabs Buffs (Raid + Self rows) / Consumables (Cons. row + items added by hand; a reminder's tab
+  follows its row tag); columns Bags · Mail · Buy · Target (his order, more space between them after his screenshot;
+  window 600 wide). Mail = this character's mailbox, the larger of TSM_API.GetMailQuantity (logs AH purchases when
+  won) and BavvbScanMailHeld (last mailbox visit); bank and other characters still don't count. Buy = target - bags -
+  mail, which is what the Shopping list now buys (was target - bags). Bags amber = short but the mail covers it.
+  Window redraws 0.5 s after mailbox changes. With rows off, Up/Dn move within the tab. Tested in fengari with mocked
+  game calls. Rollback: tag checkpoint-pre-border-1.2 + data/private/addon-backups/BavvbBuffOrder-pre-1.2.

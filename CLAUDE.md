@@ -421,7 +421,12 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-20, late): **BavvbScan 2.39** (fc36461, pushed; copied to the WoW folder; not yet seen
+**Where we left off** (2026-12-21): **BavvbBuffOrder 1.2** (182d6ce, 1dcee0f, pushed; copied to the WoW folder):
+/border window has tabs Buffs / Consumables and columns Bags · Mail · Buy · Target; the Shopping list buys target -
+bags - this character's mail (TSM mail count or BavvbScan's mailbox look, the larger). Josh saw the first layout in
+game and asked for the column order and spacing; the fixed layout is not yet seen. Rollback: tag
+checkpoint-pre-border-1.2 + data/private/addon-backups/BavvbBuffOrder-pre-1.2.
+Before that (2026-12-20, late): **BavvbScan 2.39** (fc36461, pushed; copied to the WoW folder; not yet seen
 in game): Josh saw Stormshroud Shoulders at ~9g cost; two of John's crafts (18:00, 18:09) were saved as x2 (a product
 posted in the moment the craft finished counted twice; the 18:09 cause not found), halving BSCost. Now a craft is never
 saved over the game's most for the recipe (Book.lua, GetRecipeSchematic; built in the addon only, Josh's choice over the
@@ -687,6 +692,8 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **BavvbBuffOrder 1.2** (2026-12-21): ask whether the new spacing looks right and the Mail / Buy numbers match his
+  mailbox (amber Bags = the mail covers it).
 - **2.39 check** (2026-12-20): ask whether John's /reload printed "2 crafts corrected ... Stormshroud Shoulders x2 -> x1"
   and the shoulders' BSCost reads ~19.7g. If "capped" crafts keep appearing, find the second cause (the 18:09 one).
 - **2.38 in-game report** (2026-12-20): ask how crafting on both accounts went (Buy counts, "Kept for other account's
