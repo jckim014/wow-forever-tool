@@ -256,7 +256,7 @@ end
 -- ---------- the window ----------
 -- The list is grouped by row (Raid, Self, Cons.) when rows are on; Up / Dn move a reminder within its row (your order
 -- is one list underneath: moving past a reminder of another row would change nothing on screen).
-local ROW, W = 26, 560
+local ROW, W = 26, 600
 local win, rows
 
 local ROW_COLOR = { { 1, 0.82, 0.25 }, { 0.45, 0.75, 1 }, { 0.6, 1, 0.6 } }
@@ -371,10 +371,10 @@ local function build()
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
   end
-  colHead("Bags", -224, 40, "Bags", "In this character's bags. Green: at the target. Amber: short, but the mail covers it (go to the mailbox). Red: you need to buy.")
-  colHead("Mail", -184, 36, "Mail", "In this character's mailbox: the larger of TSM's count (it logs AH purchases as you win them) and what BavvbScan saw at your last mailbox visit. The bank and other characters don't count.")
-  colHead("Target", -144, 34, "Target", "How many to hold. Blank or 0: not on the Shopping list.")
-  colHead("Buy", -98, 40, "Buy", "Target minus bags minus mail: what the Shopping list buys.")
+  colHead("Bags", -250, 40, "Bags", "In this character's bags. Green: at the target. Amber: short, but the mail covers it (go to the mailbox). Red: you need to buy.")
+  colHead("Mail", -200, 40, "Mail", "In this character's mailbox: the larger of TSM's count (it logs AH purchases as you win them) and what BavvbScan saw at your last mailbox visit. The bank and other characters don't count.")
+  colHead("Target", -104, 34, "Target", "How many to hold. Blank or 0: not on the Shopping list.")
+  colHead("Buy", -150, 40, "Buy", "Target minus bags minus mail: what the Shopping list buys.")
   win.status = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   win.status:SetPoint("TOPLEFT", 12, -56); win.status:SetPoint("RIGHT", -12, 0); win.status:SetJustifyH("LEFT")
   local close = makeButton(win, "x", 20, function() win:Hide() end)
@@ -477,16 +477,16 @@ local function row(i)
   r.icon = r:CreateTexture(nil, "ARTWORK")
   r.icon:SetSize(20, 20); r.icon:SetPoint("LEFT", 48, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   r.label = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.label:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.label:SetPoint("RIGHT", -268, 0); r.label:SetJustifyH("LEFT")
+  r.label:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.label:SetPoint("RIGHT", -296, 0); r.label:SetJustifyH("LEFT")
   -- bags, mail, the target box and what to buy, for reminders that use an item
   r.held = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.held:SetPoint("RIGHT", -224, 0); r.held:SetWidth(40); r.held:SetJustifyH("RIGHT")
+  r.held:SetPoint("RIGHT", -250, 0); r.held:SetWidth(40); r.held:SetJustifyH("RIGHT")
   r.mail = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.mail:SetPoint("RIGHT", -184, 0); r.mail:SetWidth(36); r.mail:SetJustifyH("RIGHT")
+  r.mail:SetPoint("RIGHT", -200, 0); r.mail:SetWidth(40); r.mail:SetJustifyH("RIGHT")
   r.buy = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  r.buy:SetPoint("RIGHT", -98, 0); r.buy:SetWidth(40); r.buy:SetJustifyH("RIGHT")
+  r.buy:SetPoint("RIGHT", -150, 0); r.buy:SetWidth(40); r.buy:SetJustifyH("RIGHT")
   r.target = CreateFrame("EditBox", nil, r, "InputBoxTemplate")
-  r.target:SetSize(34, 18); r.target:SetPoint("RIGHT", -144, 0)
+  r.target:SetSize(34, 18); r.target:SetPoint("RIGHT", -104, 0)
   r.target:SetAutoFocus(false); r.target:SetNumeric(true); r.target:SetMaxLetters(4); r.target:SetJustifyH("CENTER")
   local function save(box)
     local item = r.item
