@@ -753,3 +753,9 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   mail, which is what the Shopping list now buys (was target - bags). Bags amber = short but the mail covers it.
   Window redraws 0.5 s after mailbox changes. With rows off, Up/Dn move within the tab. Tested in fengari with mocked
   game calls. Rollback: tag checkpoint-pre-border-1.2 + data/private/addon-backups/BavvbBuffOrder-pre-1.2.
+- Later (2026-12-21): Josh saw the Well Fed icon (his food reminder, showing Swiftstrike Steak 250072) out of place
+  and wondered about a mix-up with Swiftstrike Shot. Cause: EllesmereUI updated itself to 10.2.2 on 12-20 20:46 and
+  replaced the three patched files, so BavvbBuffOrder's order and rows were off and EllesmereUI's own FvOrder (food
+  always last, so a click doesn't cancel eating) showed. No key mix-up: the food reminder is "forever:wellfed", the
+  ammo "item:274388" (list-only). All three hook points were still there once each; saved the 10.2.2 originals
+  (data/private/ellesmere-patch/*.v10.2.2.orig) and ran tools/ellesmere-patch/apply.mjs. Not yet seen in game after /reload.

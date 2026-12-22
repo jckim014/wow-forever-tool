@@ -421,7 +421,11 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-21): **BavvbBuffOrder 1.2** (182d6ce, 1dcee0f, pushed; copied to the WoW folder):
+**Where we left off** (2026-12-21, late): the Well Fed (food) icon was out of place because EllesmereUI 10.2.2
+(auto-updated 12-20) had dropped the patch; re-applied with apply.mjs (hooks unchanged; originals *.v10.2.2.orig in
+data/private/ellesmere-patch). Not yet confirmed in game after /reload (expected: food between Rumsey Rum and Greater
+Mageblood, rows back). Swiftstrike Steak (food) and Swiftstrike Shot (ammo row) are separate keys, no mix-up.
+Earlier the same day: **BavvbBuffOrder 1.2** (182d6ce, 1dcee0f, pushed; copied to the WoW folder):
 /border window has tabs Buffs / Consumables and columns Bags · Mail · Buy · Target; the Shopping list buys target -
 bags - this character's mail (TSM mail count or BavvbScan's mailbox look, the larger). Josh saw the first layout in
 game and asked for the column order and spacing; the fixed layout is not yet seen. Rollback: tag
@@ -692,6 +696,8 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **EllesmereUI patch re-applied** (2026-12-21): ask whether the food icon and rows are right after /reload; if
+  not, ask for a screenshot of the icons and /border.
 - **BavvbBuffOrder 1.2** (2026-12-21): ask whether the new spacing looks right and the Mail / Buy numbers match his
   mailbox (amber Bags = the mail covers it).
 - **2.39 check** (2026-12-20): ask whether John's /reload printed "2 crafts corrected ... Stormshroud Shoulders x2 -> x1"
