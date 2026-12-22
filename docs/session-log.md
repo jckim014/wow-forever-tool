@@ -764,3 +764,18 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   and house 111 (auctions + commodities, Last-Modified 07:32) all answered 200. Cause not known: a brief refusal or a
   block on that GitHub machine. Next run due 08:10 UTC, before the next refresh (~08:32), so no data lost if it works;
   not yet seen at sign off. PC sync healthy (07:55 UTC, 0 problems; it also showed the failed-run toast). No code changed.
+
+## 2026-12-22
+
+- BavvbScan 2.40 (e38e83a, pushed; toc + CraftSync.lua copied to the WoW folder). Josh: Simone's Crafts list showed only
+  Wildstalker's Legguards held, though John had one each of three tier legs posted. The files saved at 11:03 had all
+  three right on both accounts, so the count was lost in play. Three faults found by reading the code (details in
+  docs/bavvbscan.md, Common pool): a post counted before TSM's own look at the auctions, refused addon messages lost
+  but taken as told, no full list for a hello during the 5-minute count. Which one hit him is not proven. Three new
+  tests; all pass (one unrelated live-files test hit its 5 s limit when four jobs ran at once, passed alone).
+  Rollback: tag checkpoint-pre-2.40 + data/private/addon-backups/BavvbScan-pre-2.40.
+- "Font in my TSM mailbox is too big": TSM 4.15.15 (installed 11:03 that day) made table rows taller and text larger;
+  no setting found. Told him: Shift-drag the resize handle scales the window; right-click resets. Offered smaller text
+  in the private patch. The update also removed the TSM patch (BSCost etc.); apply.mjs works unchanged on 4.15.15
+  (tried on a copy first), and Josh has since run the shortcut (price sources and Activity Log fix both in the files).
+- Collector: the 12-21 403 was a one-off; 56 of 57 runs from 12-21 20:10 to 12-22 22:10 UTC succeeded.

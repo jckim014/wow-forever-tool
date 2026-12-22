@@ -421,10 +421,14 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-21, 11:55 PM PT): one failure email from the auction collector (11:40 PM run: Blizzard
-answered HTTP 403 to the house list; the ~60 runs before it fine). The same requests from the PC worked minutes later, so
-the API key is fine and that hour's data was still there to collect; the next run (12:10 AM) had not happened yet. No
-code changed.
+**Where we left off** (2026-12-22, afternoon): **BavvbScan 2.40** (e38e83a, pushed; copied to the WoW folder; not yet
+confirmed in game): legs posted on John were missing from Simone's held counts. Fixed in CraftSync.lua: owned-auction
+changes trigger a recount (plus rechecks at 10 s and 20 s while the AH is open), messages the game refuses are sent again, a
+hello during the 5-minute count still gets the full list. Which fault hit him isn't proven. Rollback: tag
+checkpoint-pre-2.40 + data/private/addon-backups/BavvbScan-pre-2.40. Same day TSM updated itself to 4.15.15: larger
+text and taller rows in all its tables (his "mailbox font too big"; no setting; Shift-drag the window's resize handle
+scales it), and it wiped the TSM patch, since re-applied (seen in the files at sign off).
+Before that (2026-12-21, night): one collector run failed on a Blizzard 403; every run since succeeded.
 Before that (2026-12-21, late): the Well Fed (food) icon was out of place because EllesmereUI 10.2.2
 (auto-updated 12-20) had dropped the patch; re-applied with apply.mjs (hooks unchanged; originals *.v10.2.2.orig in
 data/private/ellesmere-patch). Not yet confirmed in game after /reload (expected: food between Rumsey Rum and Greater
@@ -700,9 +704,12 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
-- **Collector 403** (2026-12-21): check that the runs from 12-22 08:10 UTC on succeeded (command under Working notes, Deploy
-  status). Repeated 403s = Blizzard refusing GitHub's machines: needs a fix. Offered, not built: one retry after a
-  pause on a 403 (only 5xx and network errors are retried now); my advice was to leave it unless it recurs.
+- **2.40 check** (2026-12-22): ask whether Simone shows items posted on John (test: cancel, collect, repost with the AH
+  open ~30 s). If one stays missing, compare TSM's own tooltip on John, then `/bsf sync` on both. Known TSM limits: posting
+  and closing the AH at once, and cancelled auctions until the mailbox is opened.
+- **TSM table text** (2026-12-22): offered, not taken yet: smaller table text as part of the private TSM patch.
+- **Collector 403** (2026-12-21): a single failure; runs were clean through 12-22 22:10 UTC. Only if it recurs: one
+  retry after a pause on a 403 (offered, not built).
 - **EllesmereUI patch re-applied** (2026-12-21): ask whether the food icon and rows are right after /reload; if
   not, ask for a screenshot of the icons and /border.
 - **BavvbBuffOrder 1.2** (2026-12-21): ask whether the new spacing looks right and the Mail / Buy numbers match his
