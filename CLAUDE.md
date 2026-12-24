@@ -421,7 +421,13 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-22, afternoon): **BavvbScan 2.40** (e38e83a, pushed; copied to the WoW folder; not yet
+**Where we left off** (2026-12-23): **purchase cost fix + BavvbScan 2.41** (8e89133, pushed; copied to the WoW folder; not
+yet seen in game). TSM tooltip showed 80.11g for 40 Malleable Essences bought at 70.02g: 16 paid to Aisarra for patterns had
+no record, and the PC dropped 13 of the new ones instead of the old. Now units missing from TSM for 7 days are dropped when
+they left (paidCosts.mjs), and items handed to a merchant are recorded ("spent"). BSCost up ~32g each on the held
+Grovekeeper Legguards and Outlaw's Collar. Offered, not taken: the addon tracking used lots live between PC writes. Rollback:
+tag checkpoint-pre-2.41 + data/private/addon-backups/BavvbScan-pre-2.41. Details: docs/bavvbscan.md.
+Before that (2026-12-22, afternoon): **BavvbScan 2.40** (e38e83a, pushed; copied to the WoW folder; not yet
 confirmed in game): legs posted on John were missing from Simone's held counts. Fixed in CraftSync.lua: owned-auction
 changes trigger a recount (plus rechecks at 10 s and 20 s while the AH is open), messages the game refuses are sent again, a
 hello during the 5-minute count still gets the full list. Which fault hit him isn't proven. Rollback: tag

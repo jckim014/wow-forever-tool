@@ -779,3 +779,12 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   in the private patch. The update also removed the TSM patch (BSCost etc.); apply.mjs works unchanged on 4.15.15
   (tried on a copy first), and Josh has since run the shortcut (price sources and Activity Log fix both in the files).
 - Collector: the 12-21 403 was a one-off; 56 of 57 runs from 12-21 20:10 to 12-22 22:10 UTC succeeded.
+- 2026-12-23: Purchase cost on the TSM tooltip (Josh: "doesn't seem to be accurate", Malleable Essence on John). BSPaid
+  80.11g for 40 bought that morning at 70.02g: 16 essences left the ledger's view on 12-17 and 12-19 (8 each; Josh
+  confirmed: paid for recipes), and the end matching to TSM's count dropped the cheapest, i.e. the new ones. Also 3 more
+  used on 12-22 than recorded, not explained (net 13). Built with his yes after a before/after list: the replay matches
+  TSM's count through the history (7-day window), and BavvbScan 2.41 records items handed to a merchant ("spent", also in
+  the ledger and Market's Crafting queues). 18 held items and 64 crafts changed (+293g). Hourly sync ran clean with it at
+  16:55. The Greatest Race of Hunters' figure is a guess either way (21 left without a record). His model, confirmed:
+  paid cost moves into the crafted item until it sells; reagent stock always current. Offered: live tracking in the addon.
+  Rollback: tag checkpoint-pre-2.41 + data/private/addon-backups/BavvbScan-pre-2.41. Details: docs/bavvbscan.md.
