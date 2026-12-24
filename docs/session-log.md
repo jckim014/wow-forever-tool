@@ -788,3 +788,10 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   16:55. The Greatest Race of Hunters' figure is a guess either way (21 left without a record). His model, confirmed:
   paid cost moves into the crafted item until it sells; reagent stock always current. Offered: live tracking in the addon.
   Rollback: tag checkpoint-pre-2.41 + data/private/addon-backups/BavvbScan-pre-2.41. Details: docs/bavvbscan.md.
+- 2026-12-23, evening: the essence's purchase cost still read ~89g (on Simone). Cause: the 40 bought on John were mailed to
+  Simone after John's TSM file was last saved (13:17), so both accounts counted them (70 held); the doubled reading also
+  undid the morning's 7-day matching. Fix: `mailedBetween` in paidCosts.mjs (two new tests, collector + market 167/167).
+  Essence 25 @ 70.02g; 8 held items and 21 crafts changed (Grovekeeper Legguards 517.22, Outlaw's Collar 330.73 again,
+  Hide of the Wild 149.63). The 19:55 sync had started with the old code, so the files were rewritten by hand at 19:56.
+  Josh: "looks fixed". He asked why TSM's Smart Avg Buy differs: it averages that account's newest purchases up to the
+  units held (Simone 67.95g; John's 40 unknown to it), BSPaid pools both accounts, cheapest used first.

@@ -36,6 +36,7 @@ export const FACTIONS = { Alliance: 111, Horde: 114 };
 // record, so the replay uses the market price when used and the addon today's price (PaidCosts.lua's `market`).
 export const MARKET_PRICED = new Set([248822]); // Death Lotus
 export const GONE_DAYS = 7; // units missing from TSM this long left without a record
+const BACK_DAYS = 1; // units an account lost this recently that show again are its own (mailedBetween)
 const BOOK = new Set(['craft', 'post', 'vendor']);
 
 export const craftKey = (e) => `${e.guid ?? ''}|${e.id}`;
@@ -116,6 +117,68 @@ function movesOf(e) {
 }
 
 /**
+ * Units mailed from one account to the other before the sender's TSM file was saved again: the sender's old count still
+ * has them while the receiver's new one has them too (Josh, 2026-12-23: 40 Malleable Essences counted twice). A reading
+ * showing more units than the account's last one moved on by its own ledger lines takes that gain off the other
+ * accounts' older counts, up to what they had. Not off them: units the account itself lost without a record in the last
+ * BACK_DAYS (e.g. cancelled auctions TSM counts again once the mail is opened), or that the sender's count lost since the
+ * receiver's last reading (already off it).
+ * lines: one faction's ledger lines. Returns { taken: Map(reading -> [[account, itemID, units]]), held: Map(itemID ->
+ * units now): each account's newest reading less what was taken off it since }.
+ */
+export function mailedBetween({ lines, readings, faction, start = -Infinity }) {
+  const steps = [...readings.map((r) => ({ t: r.t, r })), ...lines.map((e) => ({ t: e.t, e }))]
+    .sort((a, b) => a.t - b.t || (a.e ? 0 : 1) - (b.e ? 0 : 1));
+  const accounts = new Map(); // account -> { run: newest reading moved on, held: newest reading, t: its time, lost: item -> { n, t } }
+  const taken = new Map();
+  const add = (m, id, n) => m.set(id, (m.get(id) ?? 0) + n);
+  for (const { t, r, e } of steps) {
+    if (e) {
+      const a = accounts.get(e.account);
+      if (a) for (const [id, n] of movesOf(e)) add(a.run, id, n);
+      continue;
+    }
+    const held = heldAt([r], faction).held;
+    const a = accounts.get(r.account);
+    const list = [];
+    const lost = a?.lost ?? new Map();
+    if (a && t >= start) {
+      const useLost = (m, id, gain, since) => {
+        const l = m.get(id);
+        if (!l || l.t < since) return 0;
+        const k = Math.min(gain, l.n);
+        l.n -= k;
+        return k;
+      };
+      for (const id of new Set([...held.keys(), ...a.run.keys()])) {
+        let gain = (held.get(id) ?? 0) - (a.run.get(id) ?? 0); // below 0: units used after they came
+        if (gain < 0) {
+          const l = lost.get(id);
+          lost.set(id, { n: -gain + (l && t - l.t <= BACK_DAYS * 86400 ? l.n : 0), t });
+          continue;
+        }
+        if (gain > 0) gain -= useLost(lost, id, gain, t - BACK_DAYS * 86400);
+        for (const [name, o] of accounts) {
+          if (name === r.account || !(gain > 0)) continue;
+          gain -= useLost(o.lost, id, gain, a.t);
+          const k = Math.min(gain, Math.max(0, o.run.get(id) ?? 0), Math.max(0, o.held.get(id) ?? 0));
+          if (!(k > 0)) continue;
+          add(o.run, id, -k);
+          add(o.held, id, -k);
+          list.push([name, id, k]);
+          gain -= k;
+        }
+      }
+    }
+    if (list.length) taken.set(r, list);
+    accounts.set(r.account, { run: new Map(held), held: new Map(held), lost, t });
+  }
+  const now = new Map();
+  for (const a of accounts.values()) for (const [id, n] of a.held) if (n > 0) add(now, id, n);
+  return { taken, held: now };
+}
+
+/**
  * The ledger against TSM at every reading from `start` on. lines: one faction's ledger lines from start, oldest first.
  * Each account counts at its newest reading moved on by its own ledger lines since; nothing until every account has
  * been read. Returns [{ t, items: Map(itemID -> { held, later }) }], oldest first: held = TSM's units then, later = the
@@ -124,6 +187,7 @@ function movesOf(e) {
  */
 export function missingUnits({ lines, readings, faction, start, days = GONE_DAYS }) {
   const names = new Set(readings.map((r) => r.account));
+  const { taken } = mailedBetween({ lines, readings, faction, start });
   const steps = [...readings.map((r) => ({ t: r.t, r })), ...lines.map((e) => ({ t: e.t, e }))]
     .sort((a, b) => a.t - b.t || (a.e ? 0 : 1) - (b.e ? 0 : 1));
   const stock = new Map(); // account -> Map(item -> units)
@@ -141,6 +205,7 @@ export function missingUnits({ lines, readings, faction, start, days = GONE_DAYS
       continue;
     }
     stock.set(r.account, heldAt([r], faction).held);
+    for (const [name, id, n] of taken.get(r) ?? []) stock.get(name).set(id, (stock.get(name).get(id) ?? 0) - n);
     if (t < start || stock.size < names.size) continue;
     const items = new Map();
     for (const id of ids) {
@@ -162,7 +227,7 @@ export function missingUnits({ lines, readings, faction, start, days = GONE_DAYS
 
 /**
  * One faction's replay. entries: ledger lines (any faction); readings: holdings log; heldNow: Map(itemID -> units TSM
- * holds now on this faction); priceAt(id, t) -> copper or null (market price when used).
+ * holds now on this faction); left out, worked out from the readings (mailedBetween); priceAt(id, t) -> copper or null (market price when used).
  * Returns { start, paid: Map(craftKey -> copper per craft, or null when a reagent had no price), lots: Map(itemID ->
  * [{ units, unit }] oldest first; unit null = no record) }.
  */
@@ -197,6 +262,7 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt, marke
 
   const lines = entries.filter((e) => e.faction === faction && (e.t ?? 0) >= start).sort((a, b) => a.t - b.t);
   const points = missingUnits({ lines, readings, faction, start });
+  const holds = heldNow ?? mailedBetween({ lines, readings, faction, start }).held;
   let next = 0;
   const matchUpTo = (t) => { // TSM's readings before t: drop what left without a record
     for (; next < points.length && points[next].t < t; next++) {
@@ -232,7 +298,7 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt, marke
   // TSM's counts are the truth: match every queue to the units held now (units used without a record: the cheapest)
   const end = lines.length ? lines[lines.length - 1].t : start;
   for (const [id, list] of lots) {
-    const want = heldNow.get(id) ?? 0;
+    const want = holds.get(id) ?? 0;
     const have = list.reduce((s, l) => s + l.units, 0);
     if (have - want > 1e-9) takeCheapest(list, have - want, () => priceAt(id, end));
     if (want - have > 1e-9) list.unshift({ units: want - have, unit: null });
@@ -325,7 +391,7 @@ export function writePaidFiles({ ledgerDir, holdingsDir, wtfAccountDir, getDb, d
       if (!cache.has(k)) cache.set(k, qp.get(id, house, t, t - 3 * 86400)?.c ?? null);
       return cache.get(k);
     };
-    const r = paidReplay({ entries, readings: all, heldNow: heldAt(all, faction).held, faction, priceAt });
+    const r = paidReplay({ entries, readings: all, faction, priceAt });
     for (const [k, v] of r.paid) paid.set(k, v);
     lots[faction] = r.lots;
     items += r.lots.size;

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { takeCheapest, heldAt, missingUnits, paidReplay, upToOf, paidCostsLua, writePaidFiles } from './paidCosts.mjs';
+import { takeCheapest, heldAt, mailedBetween, missingUnits, paidReplay, upToOf, paidCostsLua, writePaidFiles } from './paidCosts.mjs';
 import { parseSavedVariables } from './ledger.mjs';
 
 const A = 'Alliance';
@@ -165,4 +165,22 @@ test('missingUnits: nothing is judged until every account has been read', () => 
   const lines = [buyOf(2, 10, 100)];
   const at = (readings) => missingUnits({ lines, readings, faction: A, start: D }).map((p) => p.t / D);
   assert.deepEqual(at([rd('a', 3, 0), rd('b', 5, 10), rd('a', 6, 0)]), [5, 6]);
+});
+
+// Josh, 2026-12-23: 40 essences bought on John and mailed to Simone counted on both until John's TSM file was saved again
+test('mailedBetween: units mailed to the other account count once while the sender\'s count is old', () => {
+  const craft = { kind: 'craft', faction: A, guid: 'b', id: 'c1', t: 13.5 * D, product: 4, made: 1, reagents: [[1, 10]], account: 'b' };
+  const lines = [bookStart, buyOf(2, 13, 100), buyOf(12, 40, 70), craft];
+  const readings = [rd('a', 1.5, 0), rd('b', 1.5, 0), rd('a', 3, 13), rd('a', 4, 0), rd('b', 11, 0), rd('a', 13, 40), rd('b', 14, 30)];
+  assert.equal(mailedBetween({ lines, readings, faction: A }).held.get(1), 30);
+  // and the units gone at day 4 stay gone, before and after the sender's file is saved again
+  for (const rs of [readings, [...readings, rd('a', 15, 0)]]) {
+    assert.deepEqual(paidReplay({ entries: lines, readings: rs, faction: A, priceAt: () => 80 }).lots.get(1), [{ units: 30, unit: 70 }]);
+  }
+});
+
+test('mailedBetween: a sender already read without the units, or the account\'s own units back from the mail, take nothing off', () => {
+  const now = (readings) => mailedBetween({ lines: [], readings, faction: A }).held.get(1);
+  assert.equal(now([rd('a', 1, 100), rd('b', 1, 0), rd('a', 2, 80), rd('b', 3, 20)]), 100);
+  assert.equal(now([rd('a', 1, 100), rd('b', 1, 20), rd('b', 2, 0), rd('b', 2.5, 20)]), 120);
 });
