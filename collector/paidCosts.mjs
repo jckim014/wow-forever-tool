@@ -161,10 +161,10 @@ export function mailedBetween({ lines, readings, faction, start = -Infinity }) {
         for (const [name, o] of accounts) {
           if (name === r.account || !(gain > 0)) continue;
           gain -= useLost(o.lost, id, gain, a.t);
-          const k = Math.min(gain, Math.max(0, o.run.get(id) ?? 0), Math.max(0, o.held.get(id) ?? 0));
+          const k = Math.min(gain, Math.max(0, o.run.get(id) ?? 0)); // incl. units bought since the sender's reading
           if (!(k > 0)) continue;
           add(o.run, id, -k);
-          add(o.held, id, -k);
+          add(o.held, id, -Math.min(k, Math.max(0, o.held.get(id) ?? 0)));
           list.push([name, id, k]);
           gain -= k;
         }

@@ -421,7 +421,11 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-23, evening): **mailed units counted twice, fixed** (collector/paidCosts.mjs `mailedBetween`,
+**Where we left off** (2026-12-24, just after midnight): **second hole in the mailed-units fix closed** (`mailedBetween`,
+pushed; no addon change; 72.57g not yet confirmed in game). The essence read ~86g: 21 bought on John after John's last TSM
+save and mailed on were still counted twice, which brought the 13 old lots back. Now 28 @ 72.57g, checked by hand; 419
+crafts' paid costs changed (+142g in all).
+Before that (2026-12-23, evening): **mailed units counted twice, fixed** (collector/paidCosts.mjs `mailedBetween`,
 pushed; no addon change; Josh: "looks fixed"). The essence read ~89g on Simone: John's TSM file was from before 40 were
 mailed, so both accounts counted them. Units that turn up on one account now come off the other's older count. Known gap:
 sender saved first, receiver not yet = missing until the receiver's /reload and the next sync. Also explained: TSM's Smart
@@ -715,8 +719,9 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
-- **2.41 check** (2026-12-23, BSPaid fix; docs/bavvbscan.md "Units that left without a record"): the tooltip cost is
-  confirmed right (12-23 evening); still ask whether his next pattern bought with essences shows in `/bscan book` ("spent").
+- **2.41 check** (2026-12-23, BSPaid fix; docs/bavvbscan.md "Units that left without a record"): ask whether the essence
+  reads ~72.57g on Simone (28 held, 12-24; went wrong twice after mailing between accounts: if again, compare paidCosts.mjs
+  `mailedBetween` / `missingUnits` with a hand count first), and whether his next pattern bought with essences shows in `/bscan book` ("spent").
 - **2.40 check** (2026-12-22): ask whether Simone shows items posted on John (test: cancel, collect, repost with the AH
   open ~30 s). If one stays missing, compare TSM's own tooltip on John, then `/bsf sync` on both. Known TSM limits: posting
   and closing the AH at once, and cancelled auctions until the mailbox is opened.

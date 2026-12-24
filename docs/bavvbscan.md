@@ -703,6 +703,8 @@ Same evening: the tooltip read 89g. John's 40 had been mailed to Simone while Jo
 counted them (70 held), which added 27 no-record units and kept the 13 old lots after all (a /reload on John alone would
 not have cleared it: the doubled reading stays in the history). `mailedBetween` takes units that turn up on one account
 off the other's older count. Essence 25 @ 70.02g; 8 held items and 21 crafts changed. No addon change.
+2026-12-24: 86g again: units bought on John after John's last TSM save and mailed on (21) still counted twice; they now come
+off the sender's moved-on count too. Essence 28 @ 72.57g (checked by hand from the purchases); 8 items, 419 crafts changed.
 Switch to cheapest first (2.25, 2026-12-12, dry run on the real ledger): 1,155 of 2,423 crafts' paid cost changed;
 all crafts together 48,806g -> 48,540g (Flask of Natural Precision 455 crafts -152.7g, Wildstalker's Legguards -62g,
 Flask of Supreme Power -25.3g). Crafts already recorded are recalculated at the next hourly sync.

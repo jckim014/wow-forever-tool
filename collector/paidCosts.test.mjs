@@ -184,3 +184,13 @@ test('mailedBetween: a sender already read without the units, or the account\'s 
   assert.equal(now([rd('a', 1, 100), rd('b', 1, 0), rd('a', 2, 80), rd('b', 3, 20)]), 100);
   assert.equal(now([rd('a', 1, 100), rd('b', 1, 20), rd('b', 2, 0), rd('b', 2.5, 20)]), 120);
 });
+
+// Josh, 2026-12-24: the next 21 were bought on John and mailed on before John's file was saved at all
+test('mailedBetween: units bought after the sender\'s last reading and mailed on count once too', () => {
+  const lines = [bookStart, buyOf(2, 13, 100), buyOf(12, 40, 70), buyOf(14.5, 21, 72)];
+  const readings = [rd('a', 1.5, 0), rd('b', 1.5, 0), rd('a', 3, 13), rd('a', 10, 0), rd('b', 11, 0), rd('a', 13, 40), rd('b', 14, 40), rd('b', 15, 61)];
+  for (const rs of [readings, [...readings, rd('a', 16, 0)]]) {
+    assert.equal(mailedBetween({ lines, readings: rs, faction: A }).held.get(1), 61);
+    assert.deepEqual(paidReplay({ entries: lines, readings: rs, faction: A, priceAt: () => 80 }).lots.get(1), [{ units: 40, unit: 70 }, { units: 21, unit: 72 }]);
+  }
+});

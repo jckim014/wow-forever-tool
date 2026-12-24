@@ -795,3 +795,8 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   Hide of the Wild 149.63). The 19:55 sync had started with the old code, so the files were rewritten by hand at 19:56.
   Josh: "looks fixed". He asked why TSM's Smart Avg Buy differs: it averages that account's newest purchases up to the
   units held (Simone 67.95g; John's 40 unknown to it), BSPaid pools both accounts, cheapest used first.
+- 2026-12-24, 00:30: Josh asked to double check the essence again: ~86g. The 23:55 sync had revived the 13 old lots, because
+  21 essences bought on John after its last TSM save (13:17) and mailed to Simone counted twice: `mailedBetween` capped what
+  it takes off at the sender's last saved count. Now capped at that count moved on by the ledger. Essence 28 @ 72.57g (1 @
+  70.02, 18 @ 72, 9 @ 74; matches a hand count); 8 held items and 419 crafts changed (+142g). New test fails on the old code,
+  passes on the new. Cross-check tried and not adopted: judging missing units by the window's last reading, not its lowest.
