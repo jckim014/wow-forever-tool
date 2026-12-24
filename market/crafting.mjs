@@ -119,6 +119,8 @@ export function craftingBook({ entries, faction, start, opening = new Map(), bou
       q(e.itemID).push({ units: e.count, unit: e.price / e.count, src: 'vendor' });
       lastVendor.set(e.itemID, e.price / e.count);
       counts.vendor++;
+    } else if (e.kind === 'spent' && e.itemID && e.count > 0) {
+      takeFrom(q(e.itemID), e.count, () => null); // handed to a merchant as a price (2026-12-23): only the queue moves
     } else if (e.kind === 'craft' && e.product && e.made > 0) {
       // BavvbScan 2.4 read units made from the bags; posting the product mid-batch gave impossible shares (0.1 a craft,
       // 2026-12-05). Every recipe makes at least 1 (fixed in the addon 2.5).

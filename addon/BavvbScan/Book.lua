@@ -17,6 +17,9 @@
 --           so lost deposits = posted - returned.
 --   vendor  a merchant purchase (BuyMerchantItem, by hand or Buy for queue): itemID, item (name), count = units that reached the bags,
 --           price = count x the merchant's price per unit.
+--   spent   (2.41, Josh 2026-12-23: 16 Malleable Essences paid for two patterns had no record) items handed to a merchant
+--           as the price of something: itemID, item, count = units that left the bags, on / onName = what was bought.
+--           Only takes the units out of the stock; their cost goes to no product.
 --   listed  (2.33, Josh 2026-12-14: how long his goods are on the AH, for stock targets by sales while listed) this
 --           character's active auctions while the AH is open: items = "itemID:units,..." (sorted; "" = nothing listed),
 --           from C_AuctionHouse.GetOwnedAuctionInfo after the game's owned-auctions update (asked for when the AH
@@ -531,6 +534,35 @@ end
 -- ---------- vendor purchases ----------
 
 local buys = {} -- item -> { base, unit, at }
+local spends = {} -- cost item -> { base = bag count before, at, list = { { n, on } } } oldest first
+
+-- what a purchase costs in items (not currencies): remembered until those units have left the bags
+local function spending(index, id, quantity, stack)
+  if not (GetMerchantItemCostInfo and GetMerchantItemCostItem) then return end
+  local times = math.max(1, math.ceil((quantity or 1) / math.max(1, stack or 1)))
+  for i = 1, (GetMerchantItemCostInfo(index) or 0) do
+    local _, value, link = GetMerchantItemCostItem(index, i)
+    local cost = type(link) == "string" and tonumber(string.match(link, "item:(%d+)"))
+    if cost and (value or 0) > 0 then
+      local s = spends[cost]
+      if not s then s = { base = count(cost), list = {} }; spends[cost] = s end
+      s.at = now()
+      s.list[#s.list + 1] = { n = value * times, on = id }
+    end
+  end
+end
+
+-- a purchase is recorded once its whole price has left the bags; one the merchant refused is forgotten
+local function settleSpends(force)
+  for id, s in pairs(spends) do
+    while s.list[1] and s.base - count(id) >= s.list[1].n do
+      local p = table.remove(s.list, 1)
+      add({ kind = "spent", itemID = id, item = nameOf(id), count = p.n, on = p.on, onName = nameOf(p.on) })
+      s.base = s.base - p.n
+    end
+    if not s.list[1] or force or now() - s.at > BAG_WAIT then spends[id] = nil end
+  end
+end
 
 local function bought(index, quantity)
   local id = GetMerchantItemID and GetMerchantItemID(index)
@@ -543,6 +575,7 @@ local function bought(index, quantity)
     local _, _, p, s, _, _, _, e = GetMerchantItemInfo(index)
     price, stack, ext = p, s, e
   end
+  if ext then spending(index, id, quantity, stack) end
   if not price or price <= 0 or ext then return end -- tokens and the like: not a gold purchase
   local b = buys[id]
   if b then b.unit, b.at = price / math.max(1, stack or 1), now()
@@ -622,10 +655,12 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
   elseif event == "BAG_UPDATE_DELAYED" then
     settleCrafts(false)
     settleBuys(false)
+    settleSpends(false)
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
     postCreated()
   elseif event == "MERCHANT_CLOSED" then
     settleBuys(false)
+    settleSpends(false)
   elseif event == "AUCTION_HOUSE_SHOW" then
     listed.open = true
     if C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
@@ -640,6 +675,7 @@ f:SetScript("OnEvent", function(_, event, a, b, c)
   elseif event == "PLAYER_LOGOUT" then
     settleCrafts(true)
     settleBuys(true)
+    settleSpends(true)
     settlePosts(true)
     if BavvbScanDB and BavvbScanDB.book then Core.prune(BavvbScanDB.book, time()) end
   end
@@ -650,7 +686,7 @@ for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "BAG_UP
 end
 -- posts waiting for confirmation, crafts and purchases waiting for their items: checked every few seconds
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(5, function() settlePosts(false); settleCrafts(false); settleBuys(false) end)
+  C_Timer.NewTicker(5, function() settlePosts(false); settleCrafts(false); settleBuys(false); settleSpends(false) end)
   -- while the AH is open, the list again every LISTED_GAP (a record even when nothing changed: proof it was still listed)
   C_Timer.NewTicker(LISTED_GAP, function()
     if listed.open and C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
@@ -677,11 +713,13 @@ end
 function BavvbScanBookStatus()
   local b = db()
   local n = #b.records
-  print("|cffffd100BavvbScan|r: crafting book: " .. n .. " records (crafts, auction posts, vendor purchases).")
+  print("|cffffd100BavvbScan|r: crafting book: " .. n .. " records (crafts, auction posts, vendor purchases, items spent at vendors).")
   for i = n, math.max(1, n - 4), -1 do
     local r = b.records[i]
     local what = r.kind == "craft" and ((r.name or "?") .. " x" .. tostring(r.made))
       or r.kind == "post" and ("post " .. tostring(r.item or r.itemID) .. " x" .. tostring(r.count) .. ", deposit " .. tostring(r.deposit) .. "c, " .. tostring(r.status))
+      or r.kind == "spent" and (tostring(r.item or r.itemID) .. " x" .. tostring(r.count) .. " on " .. tostring(r.onName or r.on))
+      or r.kind == "listed" and "own auctions"
       or ("vendor " .. tostring(r.item or r.itemID) .. " x" .. tostring(r.count) .. " for " .. tostring(r.price) .. "c")
     print("  " .. date("%m-%d %H:%M", r.t) .. "  " .. r.kind .. ": " .. what)
   end

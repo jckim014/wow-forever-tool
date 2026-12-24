@@ -17,7 +17,12 @@
 // - Items in MARKET_PRICED (Death Lotus) always cost today's price: their purchases count as no record (2026-12-12).
 // - TSM's counts are the truth (Josh, 2026-12-11): at the end each queue is matched to the units TSM says are held,
 //   dropping the cheapest lots (used without a record) or adding a no-record lot.
-// - A sale takes the cheapest units too. A lot with no record ranks at the market price when used (none: last).
+// - The same matching runs through the history (Josh, 2026-12-23: 13 Malleable Essences spent without a record, on
+//   patterns, stayed as old dear lots because only the end was matched and that dropped the cheapest, just bought):
+//   at each TSM reading, units the queue has over TSM's count that stay missing in every reading of the next
+//   GONE_DAYS days are dropped then (missingUnits). Units in the mail between accounts, or sold with the sale mail
+//   unopened, come back into line within that time, so they are kept.
+// - A sale takes the cheapest units too, and so do items handed to a merchant as a price ("spent", BavvbScan 2.41). A lot with no record ranks at the market price when used (none: last).
 // Never imported by the cloud collector (collect.mjs); runs in the PC sync and Forever Market's Crafting Refresh.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,6 +35,7 @@ export const FACTIONS = { Alliance: 111, Horde: 114 };
 // loss and its paid price would hold up the price of everything made from it). Purchases of these add lots with no
 // record, so the replay uses the market price when used and the addon today's price (PaidCosts.lua's `market`).
 export const MARKET_PRICED = new Set([248822]); // Death Lotus
+export const GONE_DAYS = 7; // units missing from TSM this long left without a record
 const BOOK = new Set(['craft', 'post', 'vendor']);
 
 export const craftKey = (e) => `${e.guid ?? ''}|${e.id}`;
@@ -97,6 +103,63 @@ function openingAt(readings, entries, faction, start) {
   return out;
 }
 
+/** What a ledger line adds to (+) or takes from (-) the stock: [[itemID, units], ...]. */
+function movesOf(e) {
+  if (e.kind === 'craft') {
+    if (!e.product || !(e.made > 0)) return [];
+    return [...(e.reagents ?? []).map(([id, n]) => [Number(id), -Number(n)]), [Number(e.product), Math.max(1, e.made)]];
+  }
+  if (!e.itemID || !(e.count > 0)) return [];
+  if ((e.kind === 'buy' && e.status === 'ok') || e.kind === 'vendor') return [[Number(e.itemID), e.count]];
+  if ((e.kind === 'sale' && e.status === 'ok') || e.kind === 'spent') return [[Number(e.itemID), -e.count]];
+  return [];
+}
+
+/**
+ * The ledger against TSM at every reading from `start` on. lines: one faction's ledger lines from start, oldest first.
+ * Each account counts at its newest reading moved on by its own ledger lines since; nothing until every account has
+ * been read. Returns [{ t, items: Map(itemID -> { held, later }) }], oldest first: held = TSM's units then, later = the
+ * lowest the ledger-minus-TSM gap gets within GONE_DAYS, less the gap then (0 or below). Units over held by more than
+ * -later are gone for good.
+ */
+export function missingUnits({ lines, readings, faction, start, days = GONE_DAYS }) {
+  const names = new Set(readings.map((r) => r.account));
+  const steps = [...readings.map((r) => ({ t: r.t, r })), ...lines.map((e) => ({ t: e.t, e }))]
+    .sort((a, b) => a.t - b.t || (a.e ? 0 : 1) - (b.e ? 0 : 1));
+  const stock = new Map(); // account -> Map(item -> units)
+  const ledger = new Map(); // item -> units moved since start
+  const ids = new Set();
+  const points = [];
+  for (const { t, r, e } of steps) {
+    if (e) {
+      for (const [id, n] of movesOf(e)) {
+        ids.add(id);
+        ledger.set(id, (ledger.get(id) ?? 0) + n);
+        const s = stock.get(e.account);
+        if (s) s.set(id, (s.get(id) ?? 0) + n);
+      }
+      continue;
+    }
+    stock.set(r.account, heldAt([r], faction).held);
+    if (t < start || stock.size < names.size) continue;
+    const items = new Map();
+    for (const id of ids) {
+      let held = 0;
+      for (const s of stock.values()) held += Math.max(0, s.get(id) ?? 0);
+      items.set(id, { held, gap: (ledger.get(id) ?? 0) - held });
+    }
+    points.push({ t, items });
+  }
+  for (let i = 0; i < points.length; i++) {
+    for (const [id, p] of points[i].items) {
+      let low = p.gap;
+      for (let j = i + 1; j < points.length && points[j].t <= points[i].t + days * 86400; j++) low = Math.min(low, points[j].items.get(id).gap);
+      p.later = low - p.gap;
+    }
+  }
+  return points;
+}
+
 /**
  * One faction's replay. entries: ledger lines (any faction); readings: holdings log; heldNow: Map(itemID -> units TSM
  * holds now on this faction); priceAt(id, t) -> copper or null (market price when used).
@@ -133,7 +196,20 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt, marke
   }
 
   const lines = entries.filter((e) => e.faction === faction && (e.t ?? 0) >= start).sort((a, b) => a.t - b.t);
+  const points = missingUnits({ lines, readings, faction, start });
+  let next = 0;
+  const matchUpTo = (t) => { // TSM's readings before t: drop what left without a record
+    for (; next < points.length && points[next].t < t; next++) {
+      for (const [id, { held, later }] of points[next].items) {
+        const list = lots.get(id);
+        if (!list) continue;
+        const gone = list.reduce((s, l) => s + l.units, 0) - held + later;
+        if (gone > 1e-9) takeCheapest(list, gone, () => priceAt(id, points[next].t));
+      }
+    }
+  };
   for (const e of lines) {
+    matchUpTo(e.t);
     if ((e.kind === 'buy' && e.status === 'ok' || e.kind === 'vendor') && e.itemID && e.count > 0) {
       const id = Number(e.itemID);
       q(id).push({ units: e.count, unit: marketPriced.has(id) ? null : e.price / e.count });
@@ -146,10 +222,12 @@ export function paidReplay({ entries, readings, heldNow, faction, priceAt, marke
       }
       paid.set(craftKey(e), unknown > 0 ? null : cost);
       q(Number(e.product)).push({ units: made, unit: unknown > 0 ? null : cost / made });
-    } else if (e.kind === 'sale' && e.status === 'ok' && e.itemID && e.count > 0) {
+    } else if ((e.kind === 'sale' && e.status === 'ok' || e.kind === 'spent') && e.itemID && e.count > 0) {
       takeCheapest(q(Number(e.itemID)), e.count, () => priceAt(Number(e.itemID), e.t));
     }
   }
+
+  matchUpTo(Infinity);
 
   // TSM's counts are the truth: match every queue to the units held now (units used without a record: the cheapest)
   const end = lines.length ? lines[lines.length - 1].t : start;

@@ -1484,6 +1484,30 @@ describe('Book.lua records crafts, posts and vendor purchases', () => {
       ['post', 4444, 1, 50000, 99, 'unconfirmed', '-', 1],
     ])
   })
+  it('spent: items paid to a merchant recorded once they left the bags; a refused purchase and currencies are not (2.41)', () => {
+    const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
+      local E = BAVVB_EVENT
+      BAVVB_MERCHANT[3] = BAVVB_MERCHANT[1]
+      GetMerchantItemID = function(i) return 100 + i end
+      C_MerchantFrame = { GetItemInfo = function() return { price = 0, stackCount = 1, hasExtendedCost = true } end }
+      GetMerchantItemCostInfo = function(i) return i == 3 and 2 or 1 end
+      GetMerchantItemCostItem = function(i, k)
+        if i == 3 and k == 2 then return 1, 50, nil, "Favor" end
+        return 1, i == 2 and 6 or 8, "|cffa335ee|Hitem:274030::::|h[Essence]|h|r"
+      end
+      BAVVB_BAGS = { [274030] = 30 }
+      BuyMerchantItem(1); BuyMerchantItem(2)                    -- 8 and 6, one after the other
+      BAVVB_BAGS[274030] = 22; E("BAG_UPDATE_DELAYED")
+      BAVVB_BAGS[274030] = 16; E("BAG_UPDATE_DELAYED")
+      BuyMerchantItem(1); E("BAG_UPDATE_DELAYED")               -- refused: nothing leaves
+      BAVVB_T = BAVVB_T + 31; E("BAG_UPDATE_DELAYED")
+      BAVVB_BAGS[274030] = 8; E("BAG_UPDATE_DELAYED")           -- used later some other way: not this purchase
+      BuyMerchantItem(3); BAVVB_BAGS[274030] = 0; E("PLAYER_LOGOUT")
+      local o = {}
+      for _, r in ipairs(BavvbScanDB.book.records) do o[#o + 1] = { r.kind, r.itemID, r.count, r.on } end
+      return o`)
+    expect(out).toEqual([['spent', 274030, 8, 101], ['spent', 274030, 6, 102], ['spent', 274030, 8, 103]])
+  })
   it("heldCost: newest crafts cover the units held, the rest at today's cost; other faction and other items ignored", () => {
     const out = runLua([WOW_STUBS, HOOKS, CORE, favLua, BOOK], `
       local H = BavvbScanBookCore.heldCost

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { takeCheapest, heldAt, paidReplay, upToOf, paidCostsLua, writePaidFiles } from './paidCosts.mjs';
+import { takeCheapest, heldAt, missingUnits, paidReplay, upToOf, paidCostsLua, writePaidFiles } from './paidCosts.mjs';
 import { parseSavedVariables } from './ledger.mjs';
 
 const A = 'Alliance';
@@ -133,4 +133,36 @@ test('paidReplay: a market-priced item\'s purchases count as no record, so a cra
   assert.equal(r.paid.get('G|c1'), 400 + 5);
   assert.equal(r.lots.has(9), false); // nothing paid left: the addon uses today's price
   assert.match(paidCostsLua({ lots: { Alliance: r.lots }, upTo: {}, marketPriced: new Set([9]) }), /market = \{\n {4}\[9\] = true,/);
+});
+
+// Josh, 2026-12-23: 13 Malleable Essences spent on patterns (no record) stayed as old dear lots after TSM had shown 0
+const D = 86400;
+const rd = (account, day, n) => ({ account, t: day * D, items: n ? { 'Alliance:1': { 'X|bag': n } } : {} });
+const buyOf = (day, count, each, account = 'a') => ({ kind: 'buy', status: 'ok', faction: A, itemID: 1, count, price: count * each, t: day * D, account, guid: account });
+const bookStart = { kind: 'vendor', faction: A, itemID: 2, count: 1, price: 5, t: D, account: 'a', guid: 'a' };
+
+test('paidReplay: units TSM shows gone without a record are dropped then, not kept in place of a later purchase', () => {
+  const entries = [bookStart, buyOf(2, 13, 100), buyOf(12, 40, 70)];
+  const readings = [rd('a', 1.5, 0), rd('b', 1.5, 0), rd('a', 3, 13), rd('a', 4, 0), rd('a', 11, 0), rd('a', 13, 40)];
+  const r = paidReplay({ entries, readings, heldNow: held({ 1: 40, 2: 1 }), faction: A, priceAt: () => 80 });
+  assert.deepEqual(r.lots.get(1), [{ units: 40, unit: 70 }]);
+});
+
+test('paidReplay: units in the mail between the accounts (missing for a few days, then back) keep what was paid', () => {
+  const entries = [bookStart, buyOf(2, 10, 100), buyOf(6, 5, 70)];
+  const readings = [rd('a', 1.5, 0), rd('b', 1.5, 0), rd('a', 3, 10), rd('a', 4, 0), rd('b', 5, 10), rd('a', 7, 5)];
+  const r = paidReplay({ entries, readings, heldNow: held({ 1: 15, 2: 1 }), faction: A, priceAt: () => 80 });
+  assert.deepEqual(r.lots.get(1), [{ units: 10, unit: 100 }, { units: 5, unit: 70 }]);
+});
+
+test('paidReplay: items handed to a merchant ("spent") leave the lots, cheapest first', () => {
+  const entries = [bookStart, buyOf(2, 8, 100), buyOf(3, 8, 70), { kind: 'spent', faction: A, itemID: 1, count: 8, on: 9, t: 4 * D, account: 'a', guid: 'a' }];
+  const r = paidReplay({ entries, readings: [], heldNow: held({ 1: 8, 2: 1 }), faction: A, priceAt: () => 80 });
+  assert.deepEqual(r.lots.get(1), [{ units: 8, unit: 100 }]);
+});
+
+test('missingUnits: nothing is judged until every account has been read', () => {
+  const lines = [buyOf(2, 10, 100)];
+  const at = (readings) => missingUnits({ lines, readings, faction: A, start: D }).map((p) => p.t / D);
+  assert.deepEqual(at([rd('a', 3, 0), rd('b', 5, 10), rd('a', 6, 0)]), [5, 6]);
 });

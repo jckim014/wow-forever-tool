@@ -130,7 +130,7 @@ export function entriesFrom(saved, account) {
   return out;
 }
 
-export const BOOK_KINDS = new Set(['craft', 'post', 'vendor', 'listed']);
+export const BOOK_KINDS = new Set(['craft', 'post', 'vendor', 'spent', 'listed']);
 
 /** The recipe check's log (addon/BavvbScan/RecipeCheck.lua, 2026-12-08): recipes the game says differ from the app. */
 export function recipeChangesFrom(saved, account) {
@@ -204,6 +204,7 @@ kind "post": an auction posted (any addon or Blizzard's window); itemID, item, c
   item for gear), duration (1/2/3), deposit (the game's figure), status "ok" (auction created) or "unconfirmed".
   Deposits come back with a sale (the sale's deposit field), so lost deposits = posted - returned.
 kind "vendor": a merchant purchase; itemID, item, count (units that reached the bags), unit, price (paid).
+kind "spent" (2026-12-23): items handed to a merchant as a price; itemID, item, count, on / onName = what was bought.
 kind "listed" (2026-12-14): one character's active auctions while at the AH; items = "itemID:units,..." ("" = none);
 written when the list changes (at most every 2 minutes) and every 2 minutes while the AH stays open.
 All entries: char (first word of the name), full (name as shown), guid, faction, realm, account (WoW account folder).

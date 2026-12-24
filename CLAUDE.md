@@ -704,6 +704,8 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **2.41 check** (2026-12-23, BSPaid fix; docs/bavvbscan.md "Units that left without a record"): ask whether the essence
+  reads ~70g on John after /reload, and whether his next pattern bought with essences shows in `/bscan book` ("spent").
 - **2.40 check** (2026-12-22): ask whether Simone shows items posted on John (test: cancel, collect, repost with the AH
   open ~30 s). If one stays missing, compare TSM's own tooltip on John, then `/bsf sync` on both. Known TSM limits: posting
   and closing the AH at once, and cancelled auctions until the mailbox is opened.
