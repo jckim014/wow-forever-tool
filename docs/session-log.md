@@ -800,3 +800,11 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   it takes off at the sender's last saved count. Now capped at that count moved on by the ledger. Essence 28 @ 72.57g (1 @
   70.02, 18 @ 72, 9 @ 74; matches a hand count); 8 held items and 419 crafts changed (+142g). New test fails on the old code,
   passes on the new. Cross-check tried and not adopted: judging missing units by the window's last reading, not its lowest.
+- 2026-12-25: talk only, no code changes. Flask of Natural Precision vs Natural Aggression in the Christmas lull. Figures
+  (Alliance, 00:15 snapshot): material cost 20.0g / 30.3g, cheapest 15% price 24.3g / 32.6g. Ledger: Aggression sold 124 on
+  the evening of 12-23 (all he had, avg 38.9g, median 1 min after the latest post at that price); Precision's median is
+  42 min over two weeks, best day 228. The hourly sale estimate had them about equal (148 / 163 a day): it misses fast
+  sales, as Josh said, but Aggression has only one evening of records. Direction: lean to Aggression, a small Precision
+  buffer, how much depends on the herb price. Sale times come from the ledger: t - (30 - mailDaysLeft) days. BavvbScan.lua
+  scan prices are per stack, not per unit (use the raw snapshots for depth). Also a sounding-board talk. Offered,
+  declined: a herb supply watch.

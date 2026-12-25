@@ -421,7 +421,10 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-24, just after midnight): **second hole in the mailed-units fix closed** (`mailedBetween`,
+**Where we left off** (2026-12-25): talk only, no code or addon changes. Flask planning over the Christmas lull:
+judge stock at today's cost, not what was paid; lean toward Natural Aggression, material price decides (details in
+docs/session-log.md).
+Before that (2026-12-24, just after midnight): **second hole in the mailed-units fix closed** (`mailedBetween`,
 pushed; no addon change; 72.57g not yet confirmed in game). The essence read ~86g: 21 bought on John after John's last TSM
 save and mailed on were still counted twice, which brought the 13 old lots back. Now 28 @ 72.57g, checked by hand; 419
 crafts' paid costs changed (+142g in all).
