@@ -421,7 +421,10 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-25): talk only, no code or addon changes. Flask planning over the Christmas lull:
+**Where we left off** (2026-12-25, afternoon): **BavvbScan 2.42** (5bd780c, pushed; copied to the WoW folder; Josh: "it
+works"): click Sells for in the BSF recipe panel, type an AH listing price before the cut, see it after the cut with the
+profit (UI section). Rollback: tag checkpoint-pre-2.42 + data/private/addon-backups/BavvbScan-pre-2.42.
+Earlier the same day: talk only. Flask planning over the Christmas lull:
 judge stock at today's cost, not what was paid; lean toward Natural Aggression, material price decides (details in
 docs/session-log.md).
 Before that (2026-12-24, just after midnight): **second hole in the mailed-units fix closed** (`mailedBetween`,
@@ -722,6 +725,10 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **Half-typed reagent what-if** (2026-12-25, read in the code, not seen in game or told to Josh): a reagent's Each box
+  still open when another recipe is clicked, or when the window redraws, may save its text by itself, onto the new
+  recipe's reagent. The listing-price box (2.42) guards against this; give the reagent box the same guard with the next
+  Window.lua change.
 - **2.41 check** (2026-12-23, BSPaid fix; docs/bavvbscan.md "Units that left without a record"): ask whether the essence
   reads ~72.57g on Simone (28 held, 12-24; went wrong twice after mailing between accounts: if again, compare paidCosts.mjs
   `mailedBetween` / `missingUnits` with a hand count first), and whether his next pattern bought with essences shows in `/bscan book` ("spent").

@@ -808,3 +808,8 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   buffer, how much depends on the herb price. Sale times come from the ledger: t - (30 - mailDaysLeft) days. BavvbScan.lua
   scan prices are per stack, not per unit (use the raw snapshots for depth). Also a sounding-board talk. Offered,
   declined: a herb supply watch.
+- 2026-12-25, afternoon: BavvbScan 2.42 (5bd780c, pushed, copied to the WoW folder). Josh asked to edit the AH price in the
+  recipe panel like the material prices (2.36): type the listed price before the 5% cut, see the sale after it and the
+  profit. Click the Sells for card; works together with reagent what-ifs; always an AH sale; panel only; no box for BoP.
+  New test in parity.test.ts; full suite passes. Josh checked it in game: "it works". Noted for later: the reagent box may
+  save half-typed text when another recipe opens (CLAUDE.md, Open items).
