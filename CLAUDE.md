@@ -421,7 +421,9 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-26): **BavvbScan 2.44** (pushed; copied to the WoW folder; not yet confirmed in game):
+**Where we left off** (2026-12-26, end of day): a sale-rate comparison of the Leatherworking epic shoulders that need
+Malleable Essence (talk only; figures in docs/session-log.md): Grimstitch and Wildstalker's Spaulders lead on both measures.
+Earlier the same day: **BavvbScan 2.44** (pushed; copied to the WoW folder; not yet confirmed in game):
 Rarity filter on BSF's Crafts tab, beside the Exit filter (one rarity at a time, read from the game).
 Earlier the same day: **BavvbScan 2.43** (pushed; copied to the WoW folder; not yet confirmed in game): a
 recipe with no exit picked is now judged on its most profitable exit (was Disenchant first); his own picks are kept.
@@ -731,6 +733,7 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **2.44 check** (2026-12-26): ask whether the Rarity filter works and whether the buttons and count fit in a narrow window.
 - **2.43 check** (2026-12-26): ask whether BSF's default exits look right. Two recipes on account 1120039#2 are still set to
   DE by an earlier click (Prowler's Leather Shoes, Wisdom's Leather Helm); he was told. Make list can ask for fewer units
   where a recipe now has a max price.

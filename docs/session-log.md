@@ -821,3 +821,9 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
 - 2026-12-26, later: BavvbScan 2.44 (copied to the WoW folder, not yet confirmed in game). Josh asked for a rarity filter: a
   menu beside Exit on Crafts; `M.quality` reads the product's rarity from the game and asks once for items not loaded yet.
   Recipes without a product (enchants) show only under All rarities. New test in parity.test.ts; all 258 tests pass.
+- 2026-12-26, end of day: talk only. Sale rates per day (TSM all realms / our estimate on 111 / his own, 7 days to 12:55) for
+  the 10 Leatherworking epic shoulders that need Malleable Essence: Grimstitch Spaulders 0.58 / 1.73; Wildstalker's Spaulders
+  0.52 / 2.31 / 2.14 (15 sold since his first post on 12-23 20:28, about 5.6 a day since, mostly 366-410g); Spiritcaller
+  Spaulders 0.29 / 0.87; Grovekeeper Pauldrons 0.25 / 1.16; Eternity Pauldrons 0.04 / 0.72; Grovekeeper Spaulders - / 0.43;
+  the other four no sales seen. Stormshroud Shoulders (rare): 1.22 / 4.34 / 5.00, so he alone (35) sold more than the estimate
+  for the whole house (~30). Slot 3 (shoulder) can be read from the saved Wowhead page ("slot":3); game-data.json has no slot.
