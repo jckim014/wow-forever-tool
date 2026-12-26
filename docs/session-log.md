@@ -813,3 +813,8 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   profit. Click the Sells for card; works together with reagent what-ifs; always an AH sale; panel only; no box for BoP.
   New test in parity.test.ts; full suite passes. Josh checked it in game: "it works". Noted for later: the reagent box may
   save half-typed text when another recipe opens (CLAUDE.md, Open items).
+- 2026-12-26: BavvbScan 2.43 (copied to the WoW folder, not yet confirmed in game). Josh: the addon's default exit was DE;
+  now the most profitable priced exit (`Core.exitOf`), his picks in `shop.exits` kept. Seven tests held the old rule: six
+  updated, the Make list one now pins Disenchant (on the AH exit the recipe gets a max price, so the list asks only for units
+  under it). All 257 tests pass. Talk: sharing scans between accounts through the PC offered, dropped ("nevermind"); a live
+  transfer would be far too slow for a full scan (about 2 MB).

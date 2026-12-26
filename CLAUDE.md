@@ -322,7 +322,7 @@ The core is a clean, fast way to view and filter everything the Recipes tab show
   deliberately do not write back to Allow crafting (that switch only permits crafting; it can't force it, so a
   two-way link would disagree with the model). An item on several ticked lines is listed once with the total. Stored in `edits.shopping` (recipes + counts,
   ticks that differ from the default, list name); no effect on any calculation.
-- **In-game crafting window** (BavvbScan 2.x, Josh, 2026-12-03; was `CraftPanel.lua`, BSF since 2.31: `Window.lua`, `Crafting.lua`, `Model.lua`, `MailStock.lua`,
+- **In-game crafting window** (default exit = the most profitable, 2.43; BavvbScan 2.x, Josh, 2026-12-03; was `CraftPanel.lua`, BSF since 2.31: `Window.lua`, `Crafting.lua`, `Model.lua`, `MailStock.lua`,
   `VendorBuy.lua`, pure logic in `FavCore.lua`): `/bsf` or docked beside the profession window. Tabs Crafts / Queue /
   Shopping, Craft next (makes a missing crafted reagent first, 2026-12-05), Buy for queue at merchants, Auctionator
   list with max prices; Shopping's "Crafted reagents: make / buy" switch (buy = no crafting in the whole window's costs). A big BATCH DONE /
@@ -421,7 +421,11 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-25, afternoon): **BavvbScan 2.42** (5bd780c, pushed; copied to the WoW folder; Josh: "it
+**Where we left off** (2026-12-26): **BavvbScan 2.43** (pushed; copied to the WoW folder; not yet confirmed in game): a
+recipe with no exit picked is now judged on its most profitable exit (was Disenchant first); his own picks are kept.
+Asked: sharing scans between all characters. Same account already shares (one scan kept, same faction only); between the
+two accounts it isn't. Offered through the PC (Market's Crafting Refresh + hourly sync); Josh: "nevermind".
+Before that (2026-12-25, afternoon): **BavvbScan 2.42** (5bd780c, pushed; copied to the WoW folder; Josh: "it
 works"): click Sells for in the BSF recipe panel, type an AH listing price before the cut, see it after the cut with the
 profit (UI section). Rollback: tag checkpoint-pre-2.42 + data/private/addon-backups/BavvbScan-pre-2.42.
 Earlier the same day: talk only. Flask planning over the Christmas lull:
@@ -725,6 +729,9 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
   next to a price as a thin-market marker (27 of 490 app items on the AH had 1-3 units).
 
 Open items to raise when relevant:
+- **2.43 check** (2026-12-26): ask whether BSF's default exits look right. Two recipes on account 1120039#2 are still set to
+  DE by an earlier click (Prowler's Leather Shoes, Wisdom's Leather Helm); he was told. Make list can ask for fewer units
+  where a recipe now has a max price.
 - **Half-typed reagent what-if** (2026-12-25, read in the code, not seen in game or told to Josh): a reagent's Each box
   still open when another recipe is clicked, or when the window redraws, may save its text by itself, onto the new
   recipe's reagent. The listing-price box (2.42) guards against this; give the reagent box the same guard with the next

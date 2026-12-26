@@ -733,7 +733,7 @@ function C.returnOf(ret)
 end
 
 -- The exit a recipe is judged on, in the favorites rows and the shopping list alike: `want` (the one Josh picked)
--- when it applies to that recipe, else Disenchant when the product can be disenchanted, else the best exit.
+-- when it applies to that recipe, else the best exit: the most profitable priced one (Josh, 2026-12-26; was Disenchant first).
 -- Returns that exit (or nil) and the names of every exit that applies, in Vendor, Disenchant, AH order.
 function C.exitOf(row, want)
   local exit, names = nil, {}
@@ -741,13 +741,12 @@ function C.exitOf(row, want)
     names[#names + 1] = x.name
     if x.name == want then exit = x end
   end
-  if not exit then for _, x in ipairs(row.exits) do if x.name == "Disenchant" then exit = x end end end
   if not exit then for _, x in ipairs(row.exits) do if x.isBest then exit = x end end end
   return exit, names
 end
 
 -- For each recipe on the list: the exit it is judged on (`exits[id]`, the one Josh picked, when it applies to that
--- recipe; else Disenchant when the product can be disenchanted, else the best exit), the exits it can switch to, its
+-- recipe; else the best exit, C.exitOf), the exits it can switch to, its
 -- value and profit per craft (the model's, as the panel's rows), cost = value - profit, the return it must keep (`ret`,
 -- C.returnOf: pct per recipe) and flagged = profit unknown or under pct% of cost (keep = cost x pct / 100).
 -- Caps: the highest price per unit for each item on the list such that, paying the cap for every AH-bought item, each

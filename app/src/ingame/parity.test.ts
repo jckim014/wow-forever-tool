@@ -295,8 +295,8 @@ describe('FavCore.checkList: % return on cost and max prices', () => {
     const caps: Record<string, number> = {}
     for (const e of entries) {
       const row = result.recipes.find((r) => r.recipe.id === e.id)!
-      const value = row.deBand ? row.deValue : row.bestValue
-      const profit = row.deBand ? row.profitDE : row.profitBest
+      const value = row.bestValue
+      const profit = row.profitBest
       const qty = new Map<number, number>()
       for (const g of row.recipe.reagents) {
         const inter = result.intermediates.get(g.item)
@@ -355,7 +355,7 @@ describe('FavCore.checkList: % return on cost and max prices', () => {
       local check = BavvbScanFavCore.checkList(BavvbScanFavorites, res.book.price, res.inter, entries, 10)
       return { s = BavvbScanFavCore.session(check, entries), r = check.recipes }`)
     const row = (id: number) => result.recipes.find((r) => r.recipe.id === id)!
-    const p10 = row(10).profitDE!, p12 = row(12).profitDE!, p13 = row(13).profitBest!
+    const p10 = row(10).profitBest!, p12 = row(12).profitBest!, p13 = row(13).profitBest!
     same(got.s.expected, 2 * p10 + p12 + 5 * p13, 'expected')
     // a capped recipe keeps value x 10/110 per craft at its caps; one without caps keeps its own profit
     const at = (id: number, p: number) => (got.r[id].factor > 0 && !got.r[id].flagged ? (got.r[id].value * 0.1) / 1.1 : p)
@@ -379,7 +379,7 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
   const favLua = exportLua(buildExport(game, result, edits, [band]), 0)
   const row = (id: number) => result.recipes.find((r) => r.recipe.id === id)!
 
-  it('AH for the Bag; AH for the Robe (binds on pickup) falls back to Disenchant; none picked = Disenchant, else best', () => {
+  it('AH for the Bag; AH for the Robe (binds on pickup) falls back to Disenchant; none picked = the best exit (2.43)', () => {
     const got = runLua([CORE, favLua, scanLua, apiLua], `
       local res = BavvbScanFavCore.compute(BavvbScanFavorites, BavvbScanDB.scan, BavvbScanApi, "Alliance")
       local entries = { { id = 10, count = 1 }, { id = 12, count = 1 }, { id = 13, count = 1 } }
@@ -391,7 +391,9 @@ describe('FavCore.checkList: the exit picked per recipe', () => {
     same(got.picked['10'].profit, row(10).profitAH, 'Bag AH profit')
     expect(got.picked['12']).toMatchObject({ exit: 'Disenchant', exits: ['Vendor', 'Disenchant'] })
     same(got.picked['12'].profit, row(12).profitDE, 'Robe DE profit')
-    expect(got.plain['10'].exit).toBe('Disenchant')
+    expect(got.plain['10'].exit).toBe('AH') // can be disenchanted, but the AH pays more
+    same(got.plain['10'].profit, row(10).profitBest, 'Bag best profit')
+    expect(got.plain['12'].exit).toBe(row(12).bestExitName)
     expect(got.plain['13'].exit).toBe(row(13).bestExitName)
   })
 })
@@ -685,6 +687,7 @@ describe('Crafting.lua: the queue, Craft next and the batch notice, from BSF (2.
       BAVVB_EVENT("TRADE_SKILL_SHOW")
       local M = BavvbScanModel
       local o = {}
+      BavvbScanShop().exits[10] = "Disenchant" -- under its margin there: no max price, so Make list asks for the full amounts
       o.msgs = { M.queueAdd(10, 4, "Bag"), M.queueAdd(12, 2, "Robe"), M.queueAdd(10, 1, "Bag") }
       BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 10)
       BAVVB_EVENT("UNIT_SPELLCAST_SUCCEEDED", "target", "cast-2", 10) -- someone else: ignored
