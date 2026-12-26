@@ -818,3 +818,6 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   updated, the Make list one now pins Disenchant (on the AH exit the recipe gets a max price, so the list asks only for units
   under it). All 257 tests pass. Talk: sharing scans between accounts through the PC offered, dropped ("nevermind"); a live
   transfer would be far too slow for a full scan (about 2 MB).
+- 2026-12-26, later: BavvbScan 2.44 (copied to the WoW folder, not yet confirmed in game). Josh asked for a rarity filter: a
+  menu beside Exit on Crafts; `M.quality` reads the product's rarity from the game and asks once for items not loaded yet.
+  Recipes without a product (enchants) show only under All rarities. New test in parity.test.ts; all 258 tests pass.

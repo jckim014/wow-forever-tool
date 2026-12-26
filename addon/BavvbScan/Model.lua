@@ -963,7 +963,8 @@ end
 -- ---------- the new window's Crafts list (2.30, UI overhaul step 2) ----------
 -- One profession's recipes with the exit used, cost and profit at the cheaper of stock or buying (stockChoice), what one
 -- craft sells for (the exit's value, after the AH cut), return on cost, sold/day, star / known / queued. opts: search
--- (lower case), profitable, unknown (unknown recipes too), starOnly, exit (only that exit), keep (always listed),
+-- (lower case), profitable, unknown (unknown recipes too), starOnly, exit (only that exit), quality (only products of that
+-- rarity; the third result counts products whose rarity is still loading), keep (always listed),
 -- sort = { key, desc }. Starred rows first; blanks
 -- last. Transmutes are left out (as in the old window).
 local CRAFT_SORTS = {
@@ -1003,6 +1004,25 @@ function M.craftItem(fav, rid, opts)
   return x
 end
 
+-- The rarity of an item from the game (0 poor .. 5 legendary), for the Rarity filter (2.44, Josh 2026-12-26). Items the
+-- client hasn't seen yet give nil: they are asked for once, and M.qualityLoaded says when an answer is one of them.
+local qualityAsked = {}
+function M.quality(id)
+  if not id then return nil end
+  local q
+  if C_Item and C_Item.GetItemQualityByID then local ok, v = pcall(C_Item.GetItemQualityByID, id); if ok then q = v end end
+  if q == nil and qualityAsked[id] == nil and C_Item and C_Item.RequestLoadItemDataByID then
+    qualityAsked[id] = "waiting"
+    pcall(C_Item.RequestLoadItemDataByID, id)
+  end
+  return q, q == nil and qualityAsked[id] == "waiting"
+end
+function M.qualityLoaded(id)
+  if qualityAsked[id] ~= "waiting" then return false end
+  qualityAsked[id] = "done"
+  return true
+end
+
 local function craftRows(fav, prof, opts)
   opts = opts or {}
   local res = prices(fav)
@@ -1012,7 +1032,7 @@ local function craftRows(fav, prof, opts)
   local known = prof and knownFor(prof)
   local useKnown = known and known.matched > 0 and not opts.unknown
   local search = opts.search or ""
-  local out = {}
+  local out, loading = {}, 0
   for rid, r in pairs(fav.recipes) do
     if r.profession == prof and not r.name:find("^Transmute") then
       local isKnown = known and known.ids[rid] or false
@@ -1020,11 +1040,17 @@ local function craftRows(fav, prof, opts)
       -- opts.keep (the selected recipe) is listed whatever the filters (2.32: opened from the Queue's Details)
       if rid == opts.keep or ((search == "" or string.find(r.name:lower(), search, 1, true)) and (star or not useKnown or isKnown)
         and (not opts.starOnly or star)) then
-        local x = M.craftItem(fav, rid, { res = res, star = star, known = isKnown, cheap = true })
+        local rarityOk = not opts.quality or rid == opts.keep
+        if not rarityOk then
+          local q, waiting = M.quality(r.product)
+          rarityOk = q == opts.quality
+          if waiting then loading = loading + 1 end
+        end
+        local x = rarityOk and M.craftItem(fav, rid, { res = res, star = star, known = isKnown, cheap = true })
         -- opts.keep: the recipe selected in the new window stays listed whatever its profit (Josh, 2026-12-13: switching
         -- its exit dropped it from a Profitable list, and the panel with it)
-        local exitOk = not opts.exit or rid == opts.keep or (x.used and x.used.name == opts.exit) -- the Exit filter (2.30)
-        if exitOk and (star or rid == opts.keep or not opts.profitable or (x.profit and x.profit > 0)) then
+        local exitOk = not opts.exit or rid == opts.keep or (x and x.used and x.used.name == opts.exit) -- the Exit filter (2.30)
+        if x and exitOk and (star or rid == opts.keep or not opts.profitable or (x.profit and x.profit > 0)) then
           x.ours, x.tsm = Core.sold(BavvbScanApi, res.faction, r.product)
           x.spike = Core.spike(x.row, Core.week(BavvbScanApi, res.faction, r.product)) -- the AH price a likely spike
           out[#out + 1] = x
@@ -1044,7 +1070,7 @@ local function craftRows(fav, prof, opts)
     if sort.desc then return x > y end
     return x < y
   end)
-  return out, res
+  return out, res, loading
 end
 
 -- ---------- the new window's Queue (2.30, UI overhaul step 4) ----------

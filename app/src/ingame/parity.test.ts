@@ -1920,6 +1920,50 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.bar).toEqual([200, 150]) // this cast half done (400 x 0.5); the batch 400 x (1 + 0.5) / 4
     expect(out.barGone).toBe(false)
   })
+  it('2.44: the Rarity filter: only that rarity; unseen items are asked for once and appear when loaded; the selected recipe stays', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      local product = {}
+      for rid, r in pairs(BavvbScanFavorites.recipes) do product[rid] = r.product end
+      local quality, asked = { [product[10]] = 2 }, {} -- the Bag is uncommon; the Robe not seen yet; others common
+      for rid, id in pairs(product) do if rid ~= 10 and rid ~= 12 then quality[id] = 1 end end
+      C_Item.GetItemQualityByID = function(id) return quality[id] end
+      C_Item.RequestLoadItemDataByID = function(id) asked[#asked + 1] = id end
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanBSFToggle()
+      local v = BavvbScanBSF.window().views.crafts
+      local function rows() local o = {} for _, x in ipairs(v.table.items) do o[#o + 1] = x.rid end table.sort(o) return o end
+      local function pick(label)
+        v.fRarity.onClick(v.fRarity)
+        for _, b in ipairs(BavvbScanBSFMenu.buttons) do if b.shown and BAVVB_PLAIN(b.label.text) == label then b.scripts.OnClick(b) return end end
+      end
+      local o = { all = rows(), askedBefore = #asked }
+      pick("Uncommon")
+      o.uncommon, o.label, o.count = rows(), v.fRarity.label.text, v.count.text
+      BavvbScanBSFRefresh()
+      o.asked, o.robe = asked, product[12]
+      quality[product[12]] = 2
+      BAVVB_EVENT("ITEM_DATA_LOAD_RESULT", product[12], true)
+      o.loaded, o.countLoaded = rows(), v.count.text
+      pick("Epic"); o.epic = rows()
+      BavvbScanBSF.state.sel = 10; BavvbScanBSFRefresh(); o.kept = rows()
+      BavvbScanBSF.state.sel = nil
+      pick("All rarities"); o.back, o.saved = rows(), BavvbScanDB.craftFilter.quality == nil
+      return o`)
+    expect(out.all).toEqual(expect.arrayContaining([10, 12]))
+    expect(out.askedBefore).toBe(0) // nothing is asked for until the filter is used
+    expect(out.uncommon).toEqual([10])
+    expect(out.label).toBe('Uncommon')
+    expect(out.count).toBe('1 recipe · 1 loading')
+    expect(out.asked).toEqual([out.robe]) // once, however often the list is redrawn
+    expect(out.loaded).toEqual([10, 12])
+    expect(out.countLoaded).toBe('2 recipes')
+    expect(Object.keys(out.epic)).toHaveLength(0)
+    expect(out.kept).toEqual([10])
+    expect(out.back).toEqual(out.all)
+    expect(out.saved).toBe(true)
+  })
   it('2.42: a typed listing price: Sells for after the cut, Profit follows; with a reagent what-if; Reset, Escape, BoP, another recipe', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
       BAVVB_PROF = "Tailoring"

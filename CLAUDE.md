@@ -421,7 +421,9 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-26): **BavvbScan 2.43** (pushed; copied to the WoW folder; not yet confirmed in game): a
+**Where we left off** (2026-12-26): **BavvbScan 2.44** (pushed; copied to the WoW folder; not yet confirmed in game):
+Rarity filter on BSF's Crafts tab, beside the Exit filter (one rarity at a time, read from the game).
+Earlier the same day: **BavvbScan 2.43** (pushed; copied to the WoW folder; not yet confirmed in game): a
 recipe with no exit picked is now judged on its most profitable exit (was Disenchant first); his own picks are kept.
 Asked: sharing scans between all characters. Same account already shares (one scan kept, same faction only); between the
 two accounts it isn't. Offered through the PC (Market's Crafting Refresh + hourly sync); Josh: "nevermind".

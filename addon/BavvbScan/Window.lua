@@ -1643,6 +1643,33 @@ local function makeCrafts(parent)
   end
   v.fExit.tip = { "Exit", "Only the recipes sold this way." }
   v.fExit:SetPoint("LEFT", v.fStar, "RIGHT", 6, 0)
+  -- the Rarity filter (2.44, Josh, 2026-12-26): the product's rarity, in the game's colours
+  local RARITIES = { { nil, "All rarities" }, { 1, "Common" }, { 2, "Uncommon" }, { 3, "Rare" }, { 4, "Epic" }, { 5, "Legendary" } }
+  local function rarityColor(q)
+    local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    return c and { c.r, c.g, c.b } or C.text
+  end
+  v.fRarity = button(v, "All rarities", nil, nil)
+  v.fRarity:SetHeight(24)
+  v.fRarity.onClick = function(b)
+    local items = {}
+    for _, e in ipairs(RARITIES) do
+      local on = e[1] == filter.quality
+      items[#items + 1] = { (on or not e[1]) and e[2] or paint(e[2], rarityColor(e[1])),
+        function() filter.quality = e[1]; v.table.offset = 0; refresh() end, on }
+    end
+    showMenu(b, items)
+  end
+  v.fRarity.Update = function(self)
+    local label = RARITIES[1][2]
+    for _, e in ipairs(RARITIES) do if e[1] == filter.quality then label = e[2] end end
+    self:SetLabel(label)
+    setEdges(self, filter.quality and C.golddim or C.line2)
+    local c = filter.quality and rarityColor(filter.quality) or C.muted
+    self.label:SetTextColor(c[1], c[2], c[3])
+  end
+  v.fRarity.tip = { "Rarity", "Only recipes whose product has this rarity." }
+  v.fRarity:SetPoint("LEFT", v.fExit, "RIGHT", 6, 0)
   v.count = text(v, 12, "regular", C.muted, "RIGHT")
   v.count:SetPoint("RIGHT", v, "TOPRIGHT", -14, -22)
   local sort = M.settings()
@@ -1702,10 +1729,10 @@ local function makeCrafts(parent)
   v.table:SetPoint("TOPLEFT", 6, -46)
   v.table:SetPoint("BOTTOMRIGHT", -6, 6)
   function v.Update(self, fav)
-    for _, c in ipairs({ self.fProfit, self.fKnown, self.fStar, self.fExit }) do c:Update() end
+    for _, c in ipairs({ self.fProfit, self.fKnown, self.fStar, self.fExit, self.fRarity }) do c:Update() end
     local prof = shownProfession(fav)
     local s, f = M.settings()
-    local items = M.craftRows(fav, prof, { search = state.search, profitable = f.profitable, unknown = f.unknown, starOnly = state.starOnly, exit = f.exit, sort = s, keep = state.sel })
+    local items, _, loading = M.craftRows(fav, prof, { search = state.search, profitable = f.profitable, unknown = f.unknown, starOnly = state.starOnly, exit = f.exit, quality = f.quality, sort = s, keep = state.sel })
     -- the detail panel beside the list while the selected recipe is in it
     local sel
     for _, x in ipairs(items) do if x.rid == state.sel then sel = x end end
@@ -1733,10 +1760,14 @@ local function makeCrafts(parent)
         .. ((q.cost > 0) and paint("  " .. pct(q.profit / q.cost), q.profit >= 0 and C.pos or C.neg) or ""))
       self.strip.open:Show()
     end
-    self.table:SetItems(items, state.search ~= "" and "No recipe matches the search." or (f.profitable and "Nothing profitable right now." or "No recipes."))
+    self.table:SetItems(items, state.search ~= "" and "No recipe matches the search." or f.quality and "No recipe of this rarity with these filters." or (f.profitable and "Nothing profitable right now." or "No recipes."))
     if sel and state.follow then self.table:ShowSelected() end
     state.follow = nil
-    self.count:SetText(#items .. (#items == 1 and " recipe" or " recipes"))
+    self.count:SetText(#items .. (#items == 1 and " recipe" or " recipes") .. (loading > 0 and (" · " .. loading .. " loading") or ""))
+    -- a narrow window: the search box gives way, so the filters and the count don't overlap
+    local used = 14 + 10 + 4 * 6 + 10 + (self.count:GetStringWidth() or 0) + 14
+    for _, c in ipairs({ self.fProfit, self.fKnown, self.fStar, self.fExit, self.fRarity }) do used = used + (c:GetWidth() or 0) end
+    self.search:SetWidth(math.max(90, math.min(220, (self:GetWidth() or 0) - used)))
     return prof
   end
   return v
@@ -3229,7 +3260,7 @@ end
 hookHost()
 
 local ev = CreateFrame("Frame")
-local pending, bagsPending, settleGen = false, false, 0
+local pending, bagsPending, settleGen, itemsPending = false, false, 0, false
 ev:SetScript("OnEvent", function(_, event, arg)
   if event == "ADDON_LOADED" then
     if arg == "Blizzard_Professions" then hookHost() end
@@ -3243,6 +3274,12 @@ ev:SetScript("OnEvent", function(_, event, arg)
     blizzBack()
     -- the profession closed (its hotkey, Escape, walking away): BSF closes with it when the profession opened it
     if win and win:IsShown() and state.byProfession then win:Hide() else refresh() end
+  elseif event == "ITEM_DATA_LOAD_RESULT" then
+    -- a rarity the filter was waiting for (arg = item ID); many arrive together, so one redraw for the batch
+    if M.qualityLoaded(arg) and not itemsPending then
+      itemsPending = true
+      C_Timer.After(0.3, function() itemsPending = false; refresh() end)
+    end
   elseif event == "BAG_UPDATE_DELAYED" then
     if win and win:IsShown() and not bagsPending then
       bagsPending = true
@@ -3257,7 +3294,7 @@ ev:SetScript("OnEvent", function(_, event, arg)
     C_Timer.After(1.2, function() if gen == settleGen then refresh() end end)
   end
 end)
-for _, e in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED", "ITEM_DATA_LOAD_RESULT" }) do pcall(ev.RegisterEvent, ev, e) end
 
 -- for the tests
 BavvbScanBSF = { money = money, profit = profit, window = function() return win end, state = state }
