@@ -1917,6 +1917,64 @@ describe('Window.lua: the new BSF window (UI overhaul step 2)', () => {
     expect(out.bar).toEqual([200, 150]) // this cast half done (400 x 0.5); the batch 400 x (1 + 0.5) / 4
     expect(out.barGone).toBe(false)
   })
+  it('2.42: a typed listing price: Sells for after the cut, Profit follows; with a reagent what-if; Reset, Escape, BoP, another recipe', () => {
+    const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
+      BAVVB_PROF = "Tailoring"
+      BAVVB_LEARNED = { [10] = true, [11] = true, [12] = true }
+      BAVVB_EVENT("ADDON_LOADED", "Blizzard_Professions")
+      BavvbScanBSFToggle()
+      local d = BavvbScanBSF.window().views.crafts.detail
+      -- the game drops the focus when told to; the stand-in frames don't
+      d.saleEdit.ClearFocus = function(self) self.scripts.OnEditFocusLost(self) end
+      local M, m, p = BavvbScanModel, BavvbScanBSF.money, BavvbScanBSF.profit
+      local function item(rid) return M.craftItem(BavvbScanFavorites, rid) end
+      local function open(rid) d:Set(item(rid)) end
+      local function type(t, esc)
+        d.saleBtn.scripts.OnClick(d.saleBtn)
+        d.saleEdit:SetText(t)
+        d.saleEdit.scripts[esc and "OnEscapePressed" or "OnEnterPressed"](d.saleEdit)
+        d:Set(d.item)
+      end
+      local function cards() return { BAVVB_PLAIN(d.stats[1].v.text), BAVVB_PLAIN(d.stats[2].v.text), BAVVB_PLAIN(d.stats[3].v.text) } end
+      local o = {}
+      open(10)
+      local x = d.item
+      o.real = cards()
+      type("10g")
+      o.typed, o.label, o.meta = cards(), BAVVB_PLAIN(d.stats[2].k.text), BAVVB_PLAIN(d.meta.text)
+      o.wantTyped = { BAVVB_PLAIN(m(x.cost)), BAVVB_PLAIN(m(95000)), BAVVB_PLAIN(p(95000 - x.cost)) }
+      type("20g", true); o.escape = cards()
+      type("abc"); o.junk = cards()
+      -- together with a reagent what-if: 2 Bolts at 1g, the rest as it was
+      d.wi.items[2] = 10000; d:Set(d.item)
+      o.both = cards()
+      d.wi.items = {}
+      d.wiReset.onClick(d.wiReset); d:Set(d.item)
+      o.reset, o.resetShown = cards(), d.wiReset:IsShown()
+      type("10g"); type(""); o.empty = cards()
+      d.saleBtn.scripts.OnClick(d.saleBtn); d.saleEdit:ClearFocus(); o.untouched = d.wi.sale == nil
+      -- half-typed when another recipe opens: not carried over; the Robe binds on pickup, so no box there
+      d.saleBtn.scripts.OnClick(d.saleBtn); d.saleEdit:SetText("77g")
+      open(12)
+      o.other, o.bop, o.editShown = d.wi.sale == nil, d.saleBtn:IsShown(), d.saleEdit:IsShown()
+      -- two made on average: the price is for one
+      open(13); type("1g")
+      o.two = BAVVB_PLAIN(d.stats[2].v.text)
+      return o`)
+    expect(out.typed).toEqual(out.wantTyped)
+    expect(out.typed[1]).toBe('9g 50s')
+    expect(out.label).toBe('After 5% cut')
+    expect(out.meta).toMatch(/listed at 10g 00s each/)
+    expect(out.escape).toEqual(out.typed)
+    expect(out.junk).toEqual(out.typed)
+    expect(out.both).toEqual(['2g 01s', '9g 50s', '+7g 49s'])
+    expect(out.reset).toEqual(out.real)
+    expect(out.resetShown).toBe(false)
+    expect(out.empty).toEqual(out.real)
+    expect(out.untouched).toBe(true)
+    expect([out.other, out.bop, out.editShown]).toEqual([true, false, false])
+    expect(out.two).toBe('1g 90s')
+  })
   it('price chart (Stock tab): FavCore.history from hist (30 days) or hourly (7), a range, gaps kept; the chart draws the selected material', () => {
     const out = runLua([WOW_STUBS, CORE, favLua, scanLua, apiLua, MAIL, MODEL, CRAFTING, WINDOW], `
       local o = {}

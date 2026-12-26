@@ -1191,9 +1191,39 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
   -- Your cost / Profit cards show the result in amber. Panel only (the list, Queue, Good for and max prices stay
   -- real); cleared on Reset or when another recipe is shown.
   d.wi = { items = {} }
-  d.wiReset = button(d, "Reset what-if", "ghost", function() d.wi.items = {}; refresh() end)
+  d.wiReset = button(d, "Reset what-if", "ghost", function() d.wi.items = {}; d.wi.sale = nil; refresh() end)
   d.wiReset:SetHeight(20)
   d.wiReset:Hide()
+  -- the same for the sale (Josh, 2026-12-25): click the Sells for card and type an AH listing price for one unit, before
+  -- the cut; the card shows it after the cut and Profit follows. Always judged as an AH sale, whatever the exit used.
+  local sale = d.stats[2]
+  d.saleBtn = CreateFrame("Button", nil, sale)
+  d.saleBtn:SetAllPoints()
+  d.saleBtn:SetScript("OnEnter", function(self) setEdges(sale, C.golddim); showTip(self, d.saleTip) end)
+  d.saleBtn:SetScript("OnLeave", function() setEdges(sale, d.wi.sale and C.amber or C.line); hideTip() end)
+  d.saleEdit = box(sale, 90, function() return d.saleStart or "" end, function(t)
+    -- left as it was, or another recipe is shown by now: no change
+    if d.saleRid ~= d.wi.rid or t == d.saleStart then return end
+    if (t or ""):gsub("%s+", "") == "" then d.wi.sale = nil
+    else
+      local c = parseMoney(t)
+      if c then d.wi.sale = c end -- unreadable text: no change
+    end
+    C_Timer.After(0, refresh)
+  end, true)
+  d.saleEdit:SetPoint("BOTTOMLEFT", 6, 5)
+  d.saleEdit:HookScript("OnEditFocusLost", function(self) self:Hide(); sale.v:Show(); d.saleBtn:Show() end)
+  d.saleEdit:Hide()
+  d.saleBtn:SetScript("OnClick", function(self)
+    hideTip()
+    d.saleRid = d.wi.rid
+    d.saleStart = plainMoney(d.wi.sale or d.item.row.ahPrice)
+    sale.v:Hide(); self:Hide()
+    d.saleEdit:Show()
+    d.saleEdit:SetText(d.saleStart)
+    d.saleEdit:SetFocus()
+    d.saleEdit:HighlightText()
+  end)
   d.lines = {}
   d.week = text(d, 12, "regular", C.muted)
   d.week:SetPoint("RIGHT", d, "RIGHT", -14, 0)
@@ -1297,7 +1327,10 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
 
   function d.Set(self, x)
     self.item = x
-    if self.wi.rid ~= x.rid then self.wi = { rid = x.rid, items = {} } end
+    if self.wi.rid ~= x.rid then
+      self.wi = { rid = x.rid, items = {} }
+      if self.saleEdit:IsShown() then self.saleEdit:ClearFocus() end
+    end
     local fav = BavvbScanFavorites
     local row = x.row
     self.icon:SetItem(x.product)
@@ -1318,7 +1351,8 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
     end
     if x.product then self.stock:Show() else self.stock:Hide() end
     local parts = { "Makes " .. M.qtyText(made) }
-    if row.ahPrice then parts[#parts + 1] = "AH " .. money(row.ahPrice) .. " each" end
+    if self.wi.sale then parts[#parts + 1] = paint("listed at ", C.amber) .. money(self.wi.sale) .. " each"
+    elseif row.ahPrice then parts[#parts + 1] = "AH " .. money(row.ahPrice) .. " each" end
     parts[#parts + 1] = (x.ours and (perDay(x.ours) .. " sold/day")) or "no sales seen"
     self.meta:SetText(table.concat(parts, paint("  ·  ", C.faint)))
     -- figures: the next craft at its cheapest (2.32, Josh 2026-12-14)
@@ -1472,25 +1506,57 @@ local function makeDetail(parent, onClose) -- onClose: the × (default: deselect
       self.totL:SetText(paint("What-if", C.amber) .. paint("   (real " .. money(x.cost) .. paint(")", C.faint), C.faint))
       self.totR:SetText(wiTotal and money(wiTotal) or paint("unpriced", C.neg))
       self.totR:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
-      self.wiReset:ClearAllPoints(); self.wiReset:SetPoint("TOPLEFT", 14, y - 9)
-      self.wiReset:Show()
-      -- the cards follow the what-if total (amber; revenue is unchanged)
-      local wp = (x.revenue and wiTotal) and (x.revenue - wiTotal) or nil
-      local wr = (wp and wiTotal > 0) and wp / wiTotal or nil
-      self.stats[1].k:SetText("Your cost (what-if)")
-      self.stats[1].v:SetText(wiTotal and money(wiTotal) or money(nil))
-      self.stats[1].v:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
-      self.stats[3].k:SetText("Profit (what-if)")
-      self.stats[3].v:SetText(profit(wp))
-      setEdges(self.stats[3], C.amber)
-      self.note:SetText((wr and (paint(pct(wr), wr >= 0 and C.pos or C.neg) .. " return on cost" .. paint("  ·  what-if (real " .. pct(x.ret) .. ")", C.amber)) or paint("what-if", C.amber)))
     else
       self.totL:SetText("Next craft")
       self.totR:SetText(money(x.cost))
       self.totR:SetTextColor(C.text[1], C.text[2], C.text[3])
-      self.stats[1].v:SetTextColor(C.text[1], C.text[2], C.text[3])
-      self.wiReset:Hide()
     end
+    -- the cards follow the what-if cost and / or listing price (amber = a typed figure is in it)
+    local ws = self.wi.sale
+    local cut = fav.settings.ahCut
+    local wCost = x.cost
+    if wiOn then wCost = wiTotal end
+    local wRev = x.revenue
+    if ws then wRev = ws * made * (1 - cut) end
+    local wp = (wRev and wCost) and (wRev - wCost) or nil
+    local c1, c2 = wiOn and C.amber or C.text, ws and C.amber or C.text
+    self.stats[1].v:SetTextColor(c1[1], c1[2], c1[3])
+    self.stats[2].v:SetTextColor(c2[1], c2[2], c2[3])
+    setEdges(self.stats[2], ws and C.amber or C.line)
+    if wiOn then
+      self.stats[1].k:SetText("Your cost (what-if)")
+      self.stats[1].v:SetText(money(wCost))
+    end
+    if ws then
+      self.stats[2].k:SetText("After " .. M.pctText(cut * 100) .. " cut")
+      self.stats[2].v:SetText(money(wRev))
+    end
+    if wiOn or ws then
+      local wr = (wp and wCost > 0) and wp / wCost or nil
+      self.stats[3].k:SetText("Profit (what-if)")
+      self.stats[3].v:SetText(profit(wp))
+      setEdges(self.stats[3], C.amber)
+      self.note:SetText((wr and (paint(pct(wr), wr >= 0 and C.pos or C.neg) .. " return on cost" .. paint("  ·  ", C.amber)) or "")
+        .. paint("what-if" .. (x.ret and (" (real " .. pct(x.ret) .. ")") or ""), C.amber))
+      self.wiReset:ClearAllPoints(); self.wiReset:SetPoint("TOPLEFT", 14, y - 9)
+      self.wiReset:Show()
+    else self.wiReset:Hide() end
+    -- the Sells for card: its hover, and a click to try a listing price (not for a product that can't be listed)
+    if row.ahApplies then
+      local listed = ws or row.ahPrice
+      local t = { { ws and "If you list it at this price" or "Try a listing price" } }
+      if listed then
+        t[#t + 1] = { "Listed" .. (made ~= 1 and (" (" .. M.qtyText(made) .. " x " .. plainMoney(listed) .. ")") or ""), money(listed * made) }
+        t[#t + 1] = { M.pctText(cut * 100) .. " AH cut", "-" .. money(listed * made * cut), dim = true }
+        t[#t + 1] = { "After the cut", money(listed * made * (1 - cut)) }
+        t[#t + 1] = { "Your cost" .. (wiOn and " (what-if)" or ""), money(wCost), dim = true }
+        t[#t + 1] = { "Profit", profit(wCost and (listed * made * (1 - cut) - wCost)), total = true }
+      end
+      if ws then t[#t + 1] = { "Real AH price", money(row.ahPrice), dim = true } end
+      t[#t + 1] = "Click to type a listing price for one, before the cut (e.g. 120g, 1g50s, or 1.5 for 1g 50s). Empty = the real price again."
+      self.saleTip = t
+      if not self.saleEdit:IsShown() then self.saleBtn:Show() end
+    else self.saleBtn:Hide() end
     y = y - 32
     -- the 7-day cost
     local hist = row.cheapest and M.prices(fav).history(x.rid)
