@@ -833,3 +833,10 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   clicks (Prowler's Leather Shoes, Wisdom's Leather Helm; both BoP, so DE anyway). Offered: default to AH, profit unknown, when
   a BoE item has no AH price. He asked whether it recalculates once listed (yes, from the next scan or hourly prices) and
   left it alone for now (CLAUDE.md, Open items).
+- 2026-12-27, afternoon: "crafted check" command (Josh asked for the shoulder comparison again, with pants and prices, as a
+  command). tools/crafted_check.mjs + .claude/skills/crafted-check; reports in data/private/crafted-check/. Reagents match his
+  own craft records; slots come from the saved Wowhead page ("slotbak": 7 legs, 3 shoulders). recipe-game.json holds only
+  recipes that differ from Wowhead, so a missing recipe there is not an unchecked one. First run (Alliance, 1:16 PM PT):
+  Wildstalker's Spaulders 400g (500g a day ago, his average 405g, cost 265g), Grimstitch Spaulders 380g (450g), Wildstalker's
+  Legguards 510g (his average 461g, cost 442g), Grimstitch Pants 556g (his average 469g); essence 81.81g (97.62g a day ago,
+  79.85g over 7 days). At his averages the spaulders make about 120g, the two pants about break even.

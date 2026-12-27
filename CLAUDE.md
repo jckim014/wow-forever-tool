@@ -29,6 +29,7 @@ tools/fetch_binding.py          products' bind type from Forever item tooltips -
 tools/export_workbook_edits.py  one-time: workbook edits -> data/private/edits-v2.5.json (import in the app)
 tools/export_parity.py          calculated workbook -> data/private/parity-v2.5.json (test reference)
 tools/auctionator_to_imports.py reference implementation of the Auctionator reader, to port to TypeScript
+tools/crafted_check.mjs         "crafted check": prices, sales, cost of the essence pants and shoulders (.claude/skills/crafted-check)
 tools/build_forever_shuffle_sheet.py  the spreadsheet builder (v2.5), kept until the app reaches parity
 addon/BavvbScan/                Josh's own WoW addon: /bscan full AH scan -> SavedVariables\BavvbScan.lua (the price source);
                                 mailbox ledger (Sales.lua); /bsf crafting window BSF (Window.lua; Craft next + notice in Crafting.lua; calculations in Model.lua; MailStock.lua, FavCore.lua);
@@ -421,7 +422,10 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-27): talk only, no code changes. Josh still saw DE as the default exit on some recipes in BSF:
+**Where we left off** (2026-12-27, afternoon): **"crafted check"** built (project skill + tools/crafted_check.mjs; Open items):
+price, sales and cost of the Leatherworking essence pants and shoulders. First run: shoulders and the essence both down on
+the day; figures in docs/session-log.md.
+Earlier the same day: talk only, no code changes. Josh still saw DE as the default exit on some recipes in BSF:
 mostly BoE gear with no AH price right now (Open items, "No AH price -> DE"). He chose to leave it alone for now.
 Before that (2026-12-26, end of day): a sale-rate comparison of the Leatherworking epic shoulders that need
 Malleable Essence (talk only; figures in docs/session-log.md): Grimstitch and Wildstalker's Spaulders lead on both measures.
@@ -776,6 +780,9 @@ Open items to raise when relevant:
 - **Price-gap chart** (2026-12-07): after 2-3 raid weeks (from 12-09), offer a rerun of
   `data/private/raid-cycles/gaps.mjs` with fresh data. Possible next steps, not offered as a push: move it into Forever
   Market as a tab; a better quantity measure than the cheapest 15% of listings (Supreme Power showed ~8 crafts).
+- **Crafted check** (Josh, 2026-12-27): "crafted check" or `/crafted-check` = the project skill in `.claude/skills/crafted-check/`:
+  price, sales (TSM / our estimate / his) and cost of the Leatherworking pants and shoulders that need Malleable Essence,
+  Alliance. Script `tools/crafted_check.mjs`; reports in `data/private/crafted-check/` (each run compares with the last).
 - **Warning-signs check** (Josh, 2026-12-05): when he says "warning check" (or "check for warning signs" and the like),
   run `data/private/warning-signs/check.mjs` (README.txt there: method, reading guide, his points-of-failure answers),
   after copying new ledger records (Market's Crafting Refresh or collector/ledger.mjs updateLedger). Lead with what
