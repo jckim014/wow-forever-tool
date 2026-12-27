@@ -827,3 +827,9 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   Spaulders 0.29 / 0.87; Grovekeeper Pauldrons 0.25 / 1.16; Eternity Pauldrons 0.04 / 0.72; Grovekeeper Spaulders - / 0.43;
   the other four no sales seen. Stormshroud Shoulders (rare): 1.22 / 4.34 / 5.00, so he alone (35) sold more than the estimate
   for the whole house (~30). Slot 3 (shoulder) can be read from the saved Wowhead page ("slot":3); game-data.json has no slot.
+- 2026-12-27: talk only, no code changes. Josh: BSF still shows DE as the default exit on some recipes. Ran the installed
+  FavCore.lua on both accounts' live files: 469 recipes of all professions default to DE on 1120039#2 (466 on the other).
+  Leatherworking there: 84 bind on pickup (DE beats vendor), 50 BoE with no AH price, 26 where DE beats the AH price, 2 his own
+  clicks (Prowler's Leather Shoes, Wisdom's Leather Helm; both BoP, so DE anyway). Offered: default to AH, profit unknown, when
+  a BoE item has no AH price. He asked whether it recalculates once listed (yes, from the next scan or hourly prices) and
+  left it alone for now (CLAUDE.md, Open items).

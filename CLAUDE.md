@@ -421,7 +421,9 @@ and iterations. Same way of working: show what will change (screenshots for UI),
 commit; push only when he says. **The dated session log is in `docs/session-log.md`** (append a dated entry there at
 sign off; read it when an old decision or finding matters).
 
-**Where we left off** (2026-12-26, end of day): a sale-rate comparison of the Leatherworking epic shoulders that need
+**Where we left off** (2026-12-27): talk only, no code changes. Josh still saw DE as the default exit on some recipes in BSF:
+mostly BoE gear with no AH price right now (Open items, "No AH price -> DE"). He chose to leave it alone for now.
+Before that (2026-12-26, end of day): a sale-rate comparison of the Leatherworking epic shoulders that need
 Malleable Essence (talk only; figures in docs/session-log.md): Grimstitch and Wildstalker's Spaulders lead on both measures.
 Earlier the same day: **BavvbScan 2.44** (pushed; copied to the WoW folder; not yet confirmed in game):
 Rarity filter on BSF's Crafts tab, beside the Exit filter (one rarity at a time, read from the game).
@@ -734,9 +736,12 @@ game, check the term format in `app/src/shopping/list.ts` against `Auctionator/S
 
 Open items to raise when relevant:
 - **2.44 check** (2026-12-26): ask whether the Rarity filter works and whether the buttons and count fit in a narrow window.
-- **2.43 check** (2026-12-26): ask whether BSF's default exits look right. Two recipes on account 1120039#2 are still set to
-  DE by an earlier click (Prowler's Leather Shoes, Wisdom's Leather Helm); he was told. Make list can ask for fewer units
-  where a recipe now has a max price.
+- **No AH price -> DE** (2026-12-27; Josh: "leave it alone for now, but remember this"): 2.43 works as built (installed copy
+  matches), but the default exit is the most profitable *priced* one, so BoE gear nobody is listing shows DE (e.g. Grovekeeper
+  Legguards: DE 42.75g, cost ~442g). It recalculates by itself once a scan or the hourly prices (after /reload) have an AH
+  price; exits he clicked stay. Offered fix, not built: in `Core.exitOf`, an item that can go on the AH but has no AH price
+  defaults to AH with the profit unknown (side effects: hidden by the Profitable filter unless starred; no profit or max
+  prices in the Queue). Build only when he asks.
 - **Half-typed reagent what-if** (2026-12-25, read in the code, not seen in game or told to Josh): a reagent's Each box
   still open when another recipe is clicked, or when the window redraws, may save its text by itself, onto the new
   recipe's reagent. The listing-price box (2.42) guards against this; give the reagent box the same guard with the next
