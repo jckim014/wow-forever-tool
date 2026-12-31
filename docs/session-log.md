@@ -840,3 +840,10 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   Wildstalker's Spaulders 400g (500g a day ago, his average 405g, cost 265g), Grimstitch Spaulders 380g (450g), Wildstalker's
   Legguards 510g (his average 461g, cost 442g), Grimstitch Pants 556g (his average 469g); essence 81.81g (97.62g a day ago,
   79.85g over 7 days). At his averages the spaulders make about 120g, the two pants about break even.
+- 2026-12-30: BavvbScan 2.45, Restock + Sync (copied to the WoW folder; Josh: "i think its working correctly"). From a
+  brainstorm on a TSM-like restock: he sets the targets and presses a button; no minimum top-up, no automatic runs. His worry
+  was the slow, uneven sync between the accounts, so Restock asks the other account for fresh counts first and a Sync button
+  does it by hand. Found and fixed: a count changed during the 5-minute recount was overwritten by the older one. Tests now run
+  two simulated clients. One live-price test fails, before this work too (Ironfeather Leggings buy-all 455792 in the addon,
+  455632 in the app; perhaps the addon leaving out cheap outliers, not checked). He asked whether Sync sees the AH: only as of
+  each account's last AH visit (TSM's code); offered a fix, "those cases are fine".

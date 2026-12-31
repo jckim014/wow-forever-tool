@@ -496,7 +496,7 @@ local function queueWalk(fav, res)
     t = math.floor(t + 1e-6)
     if caps[id] ~= nil and t > caps[id] then caps[id] = t end
   end
-  return out, caps
+  return out, caps, sup -- sup: what the queued crafts leave (restock carries on from there)
 end
 
 -- A reagent's price bands for a hover (FavCore.bands): your units, then the listings, against its max price.
@@ -596,8 +596,19 @@ local function inventorySaved(fav, res, need)
   return { saved = saved, byRecipe = byRecipe }
 end
 
+-- 2.45: the units this account's queue will make of each product (CraftSync.lua tells the other account)
+function BavvbScanQueuedGoods()
+  local fav, out = BavvbScanFavorites, {}
+  for _, e in ipairs(BavvbScanShop().recipes) do
+    local r = fav and fav.recipes and fav.recipes[e.id]
+    if r and r.product and (e.count or 0) > 0 then out[r.product] = (out[r.product] or 0) + e.count * (r.made or 1) end
+  end
+  return out
+end
+
 local function shopping(fav, res)
   local shop = BavvbScanShop()
+  if BavvbScanQueueGoods then pcall(BavvbScanQueueGoods, BavvbScanQueuedGoods()) end -- 2.45: what this queue will make
   local list = Core.shopping(fav, res.inter, shop.recipes, held)
   local need = Core.toBuy(list, held)
   for i = #need.vendor, 1, -1 do
@@ -743,15 +754,14 @@ local function stockLines(fav, need)
   for _, part in ipairs({ need and need.buy or {}, need and need.vendor or {} }) do
     for _, l in ipairs(part) do reserve[l.item] = (reserve[l.item] or 0) + (l.need or 0) end
   end
-  local coming = {}
-  for _, e in ipairs(BavvbScanShop().recipes) do
-    local r = fav.recipes[e.id]
-    if r and r.product then coming[r.product] = (coming[r.product] or 0) + e.count * (r.made or 1) end
-  end
+  local mine = BavvbScanQueuedGoods()
+  local function theirs(id) return BavvbScanPartnerQueued and BavvbScanPartnerQueued(id) or 0 end -- 2.45
   local targets = stockTargets()
   local needs = Core.coverNeeds(targets, function(id) local _, r = makerOf(fav, id) return r end)
-  return Core.stockLines(targets, stockCount, itemName,
-    function(id) return reserve[id] end, function(id) return coming[id] end, needs)
+  local lines = Core.stockLines(targets, stockCount, itemName,
+    function(id) return reserve[id] end, function(id) return (mine[id] or 0) + theirs(id) end, needs)
+  for _, l in ipairs(lines.c) do l.theirs = theirs(l.id) end
+  return lines
 end
 
 -- What the queue still needs from a vendor (Shopping's "From a vendor" lines with Buy > 0), for VendorBuy.lua.
@@ -829,30 +839,127 @@ local function stepCover(id, d)
   setTarget(id, e.n, "c", math.max(0, (e.cover or 0) + d), nil)
 end
 
--- Queues the crafts that cover each crafted good's shortfall (what is already queued counts). Returns the message.
-local function queueStock()
-  local fav = BavvbScanFavorites
-  if not (fav and fav.recipes) then return nil end
-  local res = prices(fav)
-  local _, _, need = shopping(fav, res)
-  local lines = stockLines(fav, need)
-  local added, missing = 0, {}
-  for _, l in ipairs(lines.c) do
-    if l.short > 0 then
-      local rid, r = makerOf(fav, l.id)
-      if rid then
-        queueAdd(rid, math.ceil(l.short / (r.made or 1)), r.name)
-        added = added + 1
-      else missing[#missing + 1] = l.name end
+-- ---------- Restock (2.45, Josh 2026-12-30: "preset a target and then press a button to reup") ----------
+
+-- The items a restock works with, for the other account's quick recount (CraftSync.lua): the crafted goods with a target,
+-- their reagents, and the ingredients of the craftable ones. Targets are the same on both accounts.
+function BavvbScanRestockItems()
+  local fav, out = BavvbScanFavorites, {}
+  if not (fav and fav.recipes) then return out end
+  for id, e in pairs(stockTargets()) do
+    if e.k == "c" and (e.n or 0) > 0 then
+      out[id] = true
+      local _, r = makerOf(fav, id)
+      for _, g in ipairs(r and r.reagents or {}) do
+        out[g[1]] = true
+        local maker = fav.inter and fav.inter[g[1]]
+        local m = maker and fav.recipes[maker.recipe]
+        for _, sub in ipairs(m and m.reagents or {}) do out[sub[1]] = true end
+      end
     end
   end
-  local note
-  if added == 0 and #missing == 0 then note = "Stock: every crafted good is at its target."
-  else
-    note = "Stock: queued " .. added .. (added == 1 and " recipe" or " recipes") .. " to cover the shortfall."
-      .. (#missing > 0 and color(RED, " No recipe in the recipe file for " .. table.concat(missing, ", ") .. ".") or "")
+  return out
+end
+-- CraftSync.lua: works the queue out afresh, so its claims, buys and goods are current when the other account asks
+function BavvbScanQueueRefresh()
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav") then return end
+  stockCache = {}
+  shopping(fav, prices(fav))
+end
+
+local function ordinal(n)
+  local t = n % 100
+  if t >= 11 and t <= 13 then return n .. "th" end
+  return n .. (({ "st", "nd", "rd" })[n % 10] or "th")
+end
+
+-- Tops every crafted good up to its target: target - held (both accounts) - already queued on either. Only recipes this
+-- character knows. The most profitable next craft goes first; all of them walk on one set of supplies, after what the
+-- queue already uses, and each stops at the last craft that keeps its Keep % (FavCore.walk). A good with no AH price is
+-- left out unless Josh picked another exit for it. full = true (shift-click): the whole shortfall, whatever it makes.
+-- Never lowers a queued count. Returns the headline and the lines for chat.
+local function restock(full)
+  local fav = BavvbScanFavorites
+  if not (fav and fav.format == "bavvbfav") then return color(RED, "No recipe file (Favorites.lua): nothing to restock."), {} end
+  stockCache = {}
+  local shop = BavvbScanShop()
+  local res = prices(fav)
+  local _, _, need = shopping(fav, res)
+  local lines = stockLines(fav, need).c
+  if #lines == 0 then return "Restock: no crafted goods with a target yet (right-click a recipe in Crafts to add one).", {} end
+  local todo, unknown, short = {}, {}, 0
+  for _, l in ipairs(lines) do
+    if l.short > 0 then
+      short = short + 1
+      local rid, r = makerOf(fav, l.id)
+      local k = r and knownFor(r.profession)
+      if not (k and k.ids and k.ids[rid]) then unknown[#unknown + 1] = l.name
+      else
+        local row, want = res.row(rid), shop.exits[rid]
+        local used = Core.exitOf(row, want)
+        local picked = want ~= nil and used ~= nil and used.name == want
+        local noAH = false
+        for _, x in ipairs(row.exits) do
+          if x.name == "AH" and x.value == nil and (not picked or want == "AH") then noAH = true end
+        end
+        local value = not noAH and used and used.value or nil
+        local first = recipeWalk(fav, res, rid).walk.next
+        todo[#todo + 1] = { rid = rid, name = r.name, n = math.ceil(l.short / (r.made or 1) - 1e-9), value = value, noAH = noAH,
+          profit = value and first and value - first or nil }
+      end
+    end
   end
-  return note
+  if short == 0 then return color(GREEN, "Restock: nothing to do, every crafted good is at its target (queued ones count)."), {} end
+  table.sort(todo, function(a, b)
+    if (a.profit ~= nil) ~= (b.profit ~= nil) then return a.profit ~= nil end
+    if a.profit ~= b.profit then return a.profit > b.profit end
+    return a.name < b.name
+  end)
+  local _, _, sup = queueWalk(fav, res)
+  local crafts, recipes, queued, held = 0, 0, {}, {}
+  for _, x in ipairs(todo) do
+    local n = math.min(x.n, MAX_COUNT - (countOf(x.rid) or 0))
+    local take, why = n, nil
+    if not full then
+      if x.value == nil then take, why = 0, x.noAH and "no AH price" or "no price to sell at"
+      elseif n > 0 then
+        local parts, pct = partsOf(fav, res, x.rid), pctOf(x.rid)
+        local at = {}
+        for id, s in pairs(sup) do at[id] = { s.i, s.off } end
+        local w = Core.walk(parts, sup, { value = x.value, pct = pct, count = n, max = n })
+        take = w.n or 0
+        if take < n then
+          -- the supplies back to before this recipe, then only the crafts it gets
+          for id, s in pairs(sup) do s.i, s.off = at[id] and at[id][1] or 1, at[id] and at[id][2] or 0 end
+          if take > 0 then Core.walk(parts, sup, { value = x.value, pct = pct, count = take, max = take }) end
+          local which = take == 0 and "even the next one" or ("the " .. ordinal(take + 1))
+          local ender = w.ender and itemName(w.ender) or "a reagent"
+          why = w.reason == "listings" and ("not enough " .. ender .. " listed for " .. (take == 0 and "the next one" or which))
+            or w.reason == "unpriced" and ("no price for " .. ender)
+            or (which .. " is under your Keep " .. pctText(pct))
+        end
+      end
+    end
+    if take > 0 then
+      queueAdd(x.rid, take, x.name)
+      crafts, recipes = crafts + take, recipes + 1
+      queued[#queued + 1] = x.name .. " x" .. take
+    end
+    if why then held[#held + 1] = x.name .. ": " .. take .. " of " .. x.n .. ", " .. why .. "." end
+  end
+  local out = {}
+  if #queued > 0 then out[1] = "Queued " .. table.concat(queued, ", ") .. "." end
+  for _, h in ipairs(held) do out[#out + 1] = color(AMBER, h) end
+  if #unknown > 0 then
+    out[#out + 1] = color(AMBER, "Not known by this character, left out: " .. table.concat(unknown, ", ") .. ". (If it knows them, open that profession once.)")
+  end
+  local head
+  if crafts == 0 then head = color(AMBER, "Restock: nothing queued.")
+  else head = color(GREEN, "Restock: queued " .. crafts .. (crafts == 1 and " craft" or " crafts") .. " (" .. recipes .. (recipes == 1 and " recipe" or " recipes") .. ").") end
+  local left = #held + #unknown
+  if left > 0 then head = head .. color(AMBER, " " .. left .. " held back or cut (reasons in chat).") end
+  return head, out
 end
 
 -- Creates (or replaces) the list in Auctionator, through Auctionator's own API, with what is left to buy. Returns the
@@ -1160,7 +1267,7 @@ M.makerOf = makerOf
 M.stockLines = stockLines
 M.nextCraft = nextCraft
 M.stepCover = stepCover
-M.queueStock = queueStock
+M.restock = restock
 M.makeList = makeList
 M.rawList = rawList
 M.craftRows = craftRows

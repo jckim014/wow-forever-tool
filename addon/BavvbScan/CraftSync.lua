@@ -29,6 +29,13 @@
 -- queue uses its own account's units first; the other account counts only what is left of them (stock - claim) as
 -- available. Symmetric, so no race over who claimed first. A partner's claims are dropped at its bye or when it is
 -- found offline, and at login (it sends them again with its hello).
+-- Queued goods (2.45, Josh 2026-12-30: Restock must not queue what the other account already queued): GF~t~id:n,... /
+-- G~t~... = the units this account's queue will make of each product; same full-set rule, dropped with the claims.
+-- Sync on request (2.45, Josh: "force sync", the counts felt slow and inconsistent): RF~token~since = send everything
+-- again (records, targets, claims, goods, a fresh full stock); RQ~token = only what Restock needs (the crafted goods
+-- with a target, their reagents, the queue), counted now. The answer ends with D~token~n (n = items sent, checked
+-- against what arrived) or X~token (TSM didn't answer). For a full sync the asking side sends its own list too and
+-- ends it with K~token, answered by A~token: "Synced" means both directions arrived.
 -- /bsf sync prints the state.
 
 local PREFIX = "BavvbSync"
@@ -237,6 +244,7 @@ local function db()
   s.pending = s.pending or {} -- partner -> faction -> { [id] = lots } (won mails in its mailboxes, last known)
   s.claims = s.claims or {} -- partner -> { [id] = units its queue needs } (2.38; only while it is online)
   s.buys2 = s.buys2 or {} -- partner -> { [id] = { n = units it plans to buy, since } } (2.38; only while it is online)
+  s.goods = s.goods or {} -- partner -> { [product] = units its queue will make } (2.45; only while it is online)
   return s
 end
 
@@ -349,6 +357,13 @@ function BavvbScanBoughtSince(id, since, faction)
   for _, x in ipairs(boughtIndex[id] or {}) do
     if x.t > since and (x.f == nil or faction == nil or x.f == faction) then n = n + x.n end
   end
+  return n
+end
+
+-- 2.45: units of a product the other account's queue will make (0 while it is offline)
+function BavvbScanPartnerQueued(id)
+  local n = 0
+  for _, g in pairs(db().goods) do n = n + (g[id] or 0) end
   return n
 end
 
@@ -564,10 +579,12 @@ local function sendChanges(d)
 end
 
 -- the items that changed since the last look, counted afresh; changes against what the partners were told go out
+local during = nil -- item -> units counted while a full recount runs (2.45, see recount)
 local function countAndSend(ids)
   local d = {}
   for id in pairs(ids) do
     local n = countOf(id)
+    if n ~= nil and during then during[id] = n end
     if n ~= nil and (told[id] or 0) ~= n then d[id] = n; told[id] = n > 0 and n or nil end
   end
   sendChanges(d)
@@ -590,35 +607,60 @@ local function checkChanges()
   recheckSoon()
 end
 
--- the whole list, counted a few items at a time; done(counts) when finished
-local recounting = false
-local fullFor, fullWanted = nil, nil -- the partner a running full list is for; one asked for during another count (2.40)
-local function recount(done)
-  if recounting then return end
-  recounting = true
-  local ids = {}
-  for id in pairs(items()) do ids[#ids + 1] = id end
+-- counts a list of items a few at a time; done(counts, failed): counts[id] = units (0 = none), failed = TSM didn't
+-- answer for one. In a slow window (the client in the background draws few frames) each step takes more items, so the
+-- count doesn't drag on (2.45).
+local function batchSize()
+  local fps = GetFramerate and GetFramerate() or 60
+  if not fps or fps >= 40 then return BATCH end
+  return math.min(25, math.ceil(BATCH * 60 / math.max(fps, 1)))
+end
+local function countList(ids, done)
   local counts, i, failed = {}, 1, false
   local function step()
-    local last = math.min(#ids, i + BATCH - 1)
+    local last = math.min(#ids, i + batchSize() - 1)
     for k = i, last do
       local n = countOf(ids[k])
-      if n == nil then failed = true elseif n > 0 then counts[ids[k]] = n end
+      if n == nil then failed = true else counts[ids[k]] = n end
     end
     i = last + 1
-    if i <= #ids and C_Timer and C_Timer.After then C_Timer.After(BATCH_GAP, step); return end
-    if i <= #ids then return step() end
-    recounting = false
-    if not failed then done(counts) end -- TSM didn't answer: no full list this time (the next one, or the 5-minute refresh, sends it)
-    fullFor = nil
-    local w = fullWanted
-    fullWanted = nil
-    if w then w() end
+    if i <= #ids then
+      if C_Timer and C_Timer.After then C_Timer.After(BATCH_GAP, step) else step() end
+      return
+    end
+    done(counts, failed)
   end
   step()
 end
 
+-- the whole list; done(counts) when finished (items held only), fail() when TSM didn't answer
+local recounting = false
+local fullFor, fullWanted = nil, nil -- the partner a running full list is for; one asked for during another count (2.40)
+local function recount(done, fail)
+  if recounting then return end
+  recounting = true
+  during = {}
+  local ids = {}
+  for id in pairs(items()) do ids[#ids + 1] = id end
+  countList(ids, function(all, failed)
+    -- an item that changed while the count ran was counted again and sent: that newer number stands (2.45: the count's
+    -- older one used to go out over it and stay until the next count, 5 minutes later)
+    for id, n in pairs(during) do all[id] = n end
+    during = nil
+    local counts = {}
+    for id, n in pairs(all) do if n > 0 then counts[id] = n end end
+    recounting = false
+    if not failed then done(counts) -- TSM didn't answer: no full list this time (the next one, or the 5-minute refresh, sends it)
+    elseif fail then fail() end
+    fullFor = nil
+    local w = fullWanted
+    fullWanted = nil
+    if w then w() end
+  end)
+end
+
 -- after hello: the full list to that partner (counted afresh; it becomes what the partners were told)
+local fullSent, fullFailed -- 2.45, below: a full list went out / couldn't be counted
 local sendFull
 sendFull = function(partner, target)
   if recounting then
@@ -634,10 +676,13 @@ sendFull = function(partner, target)
     local chunks = Core.stockChunks(counts)
     if #chunks == 0 then chunks = { "" } end
     for i, c in ipairs(chunks) do enqueue(partner, target, (i == 1 and "SF~" or "S~") .. time() .. "~" .. c) end
+    local n = 0
+    for _ in pairs(counts) do n = n + 1 end
+    fullSent(partner, target, n)
     if told then sendChanges(Core.diff(told, counts)) end -- other partners hear what changed
     told = counts
     checkChanges()
-  end)
+  end, function() fullFailed(partner, target) end)
 end
 
 -- every 5 minutes while a partner is online: what the bags can't show
@@ -734,6 +779,28 @@ function BavvbScanQueueBuys(buy)
   if C_Timer and C_Timer.After then C_Timer.After(STOCK_WAIT, go) else go() end
 end
 
+-- 2.45 queued goods: what this account's queue will make (Model.lua), the whole set
+local function sendGoods(partner, target)
+  local ok, goods = pcall(function() return BavvbScanQueuedGoods and BavvbScanQueuedGoods() end)
+  local chunks = Core.stockChunks(ok and goods or {})
+  if #chunks == 0 then chunks = { "" } end
+  for i, c in ipairs(chunks) do
+    local msg = (i == 1 and "GF~" or "G~") .. time() .. "~" .. c
+    if partner then enqueue(partner, target, msg) else toOnline(msg) end
+  end
+end
+local goodsKey, goodsPending = "", false
+-- Model.lua, each time the queue is worked out: sent when it changed
+function BavvbScanQueueGoods(goods)
+  local key = claimsKey(goods)
+  if key == goodsKey then return end
+  goodsKey = key
+  if goodsPending or next(online) == nil then return end
+  goodsPending = true
+  local function go() goodsPending = false; sendGoods() end
+  if C_Timer and C_Timer.After then C_Timer.After(STOCK_WAIT, go) else go() end
+end
+
 local claimsPending = false
 function BavvbScanQueueClaims(need)
   BavvbScanDB = BavvbScanDB or {}
@@ -767,7 +834,139 @@ local function catchUp(partner, since)
   sendPending(partner, online[partner])
   sendClaims(partner, online[partner])
   sendBuys(partner, online[partner])
+  sendGoods(partner, online[partner])
   sendFull(partner, online[partner])
+end
+
+-- ---------- sync on request (2.45) ----------
+
+local QUIET = 10       -- seconds without a word from the other account before giving up
+local QUIET_COUNT = 60 -- the same once a full sync has been answered (it is counting ~2,400 items meanwhile)
+local run = nil        -- { token, kind = "full"/"quick", left = { [partner] = { D, K } }, heard, answered, got, done = { fn } }
+local lastSync = nil   -- the last full sync: { t, ok, why }
+local askedBy = {}     -- partner -> the token of the full list it asked for
+local tokens = 0
+
+local function clockNow() return GetTime and GetTime() or time() end
+local function finish(ok, why)
+  local r = run
+  if not r then return end
+  run = nil
+  if r.ticker and r.ticker.Cancel then r.ticker:Cancel() end
+  if r.kind == "full" then lastSync = { t = time(), ok = ok, why = why } end
+  for _, fn in ipairs(r.done) do fn(ok, why) end
+end
+local function finishIfDone()
+  if not run then return end
+  for _, l in pairs(run.left) do if next(l) ~= nil then return end end
+  finish(true)
+end
+local function lostPartner(p) if run and run.left[p] then finish(false, "offline") end end
+
+local function start(kind, done)
+  if run then -- one at a time: this one's answer serves both (a full sync covers a quick one)
+    if kind == "quick" then run.done[#run.done + 1] = done end
+    return
+  end
+  local list = partners()
+  if #list == 0 then done(false, "nosync"); return end
+  if kind == "quick" then
+    for _, p in ipairs(list) do if not online[p] then done(false, "offline"); return end end
+  end
+  tokens = tokens + 1
+  local token = string.format("%d", (time() % 1000000) * 100 + tokens % 100)
+  local r = { token = token, kind = kind, left = {}, heard = clockNow(), got = {}, done = { done } }
+  run = r
+  for _, p in ipairs(list) do r.left[p] = { D = true, K = kind == "full" or nil } end
+  if C_Timer and C_Timer.NewTicker then
+    r.ticker = C_Timer.NewTicker(1, function()
+      if run == r and clockNow() - r.heard > (r.answered and QUIET_COUNT or QUIET) then finish(false, "silent") end
+    end)
+  end
+  for _, p in ipairs(list) do
+    if kind == "full" then enqueue(p, online[p] or p, "RF~" .. token .. "~" .. math.floor(sinceFor(p)), true)
+    else enqueue(p, online[p], "RQ~" .. token) end
+  end
+end
+-- done(ok, why): why = offline / silent / tsm / lost / nosync (BavvbScanSyncWhy)
+function BavvbScanSyncNow(done) start("full", done) end
+function BavvbScanQuickSync(done) start("quick", done) end
+function BavvbScanSyncWhy(why)
+  return ({ offline = "The other account isn't online on John or Simone", silent = "The other account didn't answer (a /reload there may help)",
+    tsm = "TSM didn't answer, so the stock couldn't be counted", lost = "Part of the other account's list got lost on the way",
+    nosync = "This character isn't part of the sync" })[why] or "The sync failed"
+end
+-- { running = kind or nil, last = the last full sync, stockAt = when the other account's counts last arrived }
+function BavvbScanSyncState()
+  local at
+  for _, st in pairs(db().stock) do
+    local t = math.max(st.t or 0, st.ok or 0)
+    if t > 0 and (at == nil or t > at) then at = t end
+  end
+  return { running = run and run.kind or nil, last = lastSync, stockAt = at }
+end
+
+fullSent = function(p, target, n)
+  if askedBy[p] then enqueue(p, target, "D~" .. askedBy[p] .. "~" .. n); askedBy[p] = nil end
+  if run and run.kind == "full" and run.left[p] and run.left[p].K then enqueue(p, target, "K~" .. run.token) end
+end
+fullFailed = function(p, target)
+  if askedBy[p] then enqueue(p, target, "X~" .. askedBy[p]); askedBy[p] = nil end
+  if run and run.kind == "full" and run.left[p] then finish(false, "tsm") end
+end
+
+-- RQ: the items Restock works with, counted now (zeros too: a stale number on the other side must go), and the queue
+local function quickReply(p, token)
+  if BavvbScanQueueRefresh then pcall(BavvbScanQueueRefresh) end
+  local ids = {}
+  local ok, set = pcall(function() return BavvbScanRestockItems and BavvbScanRestockItems() end)
+  for id in pairs(ok and set or {}) do ids[#ids + 1] = id end
+  countList(ids, function(counts, failed)
+    local target = online[p]
+    if not target then return end
+    if failed then enqueue(p, target, "X~" .. token); return end
+    for id, n in pairs(counts) do
+      if told then told[id] = n > 0 and n or nil end
+      if during then during[id] = n end
+    end
+    for _, c in ipairs(Core.stockChunks(counts)) do toOnline("S~" .. time() .. "~" .. c) end
+    sendClaims(p, target)
+    sendBuys(p, target)
+    sendGoods(p, target)
+    enqueue(p, target, "D~" .. token .. "~" .. #ids)
+  end)
+end
+
+-- the answers to this client's request, and the other client's own requests; true when the message was one of these
+local function onSyncMessage(p, sender, kind, rest)
+  local token, n = string.match(rest or "", "^(%d+)~?(%d*)$")
+  local mine = run and token == run.token and run.left[p]
+  if kind == "RF" then
+    online[p] = sender
+    askedBy[p] = token
+    hello(p, sender, "W")
+    catchUp(p, tonumber(n) or 0)
+  elseif kind == "RQ" then
+    online[p] = sender
+    if token then quickReply(p, token) end
+  elseif kind == "K" then
+    if token then enqueue(p, online[p] or sender, "A~" .. token) end
+  elseif kind == "A" then
+    if mine then mine.K = nil; finishIfDone() end
+  elseif kind == "X" then
+    if mine then finish(false, "tsm") end
+  elseif kind == "D" then
+    if mine then
+      local st = db().stock[p]
+      local have = 0
+      for _ in pairs(run.got) do have = have + 1 end -- what arrived for this request, not what was already known
+      if have < (tonumber(n) or 0) or (run.kind == "full" and not run.fullSeen) then finish(false, "lost"); return true end
+      if st then st.ok = time() end
+      mine.D = nil
+      finishIfDone()
+    end
+  else return false end
+  return true
 end
 
 -- Crafting.lua / BSF: a stock target set in game (n = 0 removes it; kept as 0 so the removal reaches the other account);
@@ -801,13 +1000,19 @@ local function onMessage(msg, sender)
   if not p then return end
   local kind, rest = string.match(msg, "^(%a+)~?(.*)$")
   local s = db()
+  if run and run.left[p] then
+    run.heard = clockNow()
+    if kind == "W" then run.answered = true end
+  end
+  if onSyncMessage(p, sender, kind, rest) then return end
   if kind == "H" or kind == "W" then
     online[p] = sender
     if kind == "H" then hello(p, sender, "W") end
     catchUp(p, tonumber(rest) or 0)
   elseif kind == "B" then
     online[p] = nil
-    if s.claims[p] or s.buys2[p] then s.claims[p] = nil; s.buys2[p] = nil; changed() end
+    if s.claims[p] or s.buys2[p] or s.goods[p] then s.claims[p] = nil; s.buys2[p] = nil; s.goods[p] = nil; changed() end
+    lostPartner(p)
   elseif kind == "UF" or kind == "U" then
     local _, body = string.match(rest, "^(%d*)~?(.*)$")
     if kind == "UF" or not s.buys2[p] then s.buys2[p] = {} end
@@ -815,6 +1020,11 @@ local function onMessage(msg, sender)
       id, n = tonumber(id), tonumber(n)
       s.buys2[p][id] = n > 0 and { n = n, since = tonumber(since) } or nil
     end
+    changed()
+  elseif kind == "GF" or kind == "G" then
+    local _, body = string.match(rest, "^(%d*)~?(.*)$")
+    if kind == "GF" or not s.goods[p] then s.goods[p] = {} end
+    for id, n in pairs(Core.parseStock(body)) do s.goods[p][id] = n > 0 and n or nil end
     changed()
   elseif kind == "QF" or kind == "Q" then
     local _, body = string.match(rest, "^(%d*)~?(.*)$")
@@ -849,7 +1059,11 @@ local function onMessage(msg, sender)
     local t, body = string.match(rest, "^(%d*)~?(.*)$")
     local st = s.stock[p]
     if kind == "SF" or not st then st = { items = {} }; s.stock[p] = st end
-    for id, n in pairs(Core.parseStock(body)) do st.items[id] = n > 0 and n or nil end
+    if kind == "SF" and run then run.got, run.fullSeen = {}, true end
+    for id, n in pairs(Core.parseStock(body)) do
+      st.items[id] = n > 0 and n or nil
+      if run then run.got[id] = true end
+    end
     st.t = tonumber(t) or time()
     changed()
   end
@@ -864,12 +1078,14 @@ local function onSystem(text)
       if name and text == string.format(fmt, name) then
         online[p] = nil
         local sy = BavvbScanDB and BavvbScanDB.sync
-        if sy and ((sy.claims and sy.claims[p]) or (sy.buys2 and sy.buys2[p])) then
+        if sy and ((sy.claims and sy.claims[p]) or (sy.buys2 and sy.buys2[p]) or (sy.goods and sy.goods[p])) then
           if sy.claims then sy.claims[p] = nil end
           if sy.buys2 then sy.buys2[p] = nil end
+          if sy.goods then sy.goods[p] = nil end
           changed()
         end
         for i = #queue, 1, -1 do if queue[i].partner == p then table.remove(queue, i) end end
+        lostPartner(p)
       end
     end
   end
@@ -915,6 +1131,7 @@ frame:SetScript("OnEvent", function(_, event, a, b, c, d)
     Core.prune(db(), time())
     db().claims = {} -- 2.38: a partner's queue claims count only while it is online; it sends them with its hello
     db().buys2 = {}
+    db().goods = {}
     local function greet() for _, p in ipairs(partners()) do hello(p, p, "H") end end
     if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(REFRESH, refresh) end
     if C_Timer and C_Timer.After then C_Timer.After(5, greet) else greet() end

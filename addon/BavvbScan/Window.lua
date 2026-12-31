@@ -1782,6 +1782,38 @@ end
 -- Figures from Model.lua (queueTotals = shopping + checkList + session + what inventory saves).
 
 local function vendorPrice(fav, id) return ((fav.items or {})[id] or {}).vendor end
+-- Restock (2.45): the button on the Queue and Stock tabs. The other account counts the crafted goods and their reagents
+-- first (a second or two), then the crafts are queued (Model.lua). When it can't be asked, the counts' age is shown
+-- and a second press within 10 s uses them as they are. Shift-click: the full shortfall, no profit limit.
+local function whenText(t) return (date("%m-%d", t) ~= date("%m-%d", time()) and (date("%m-%d", t) .. " ") or "") .. M.clock(t) end
+local function restockClick()
+  if state.restocking then return end
+  local full = (IsShiftKeyDown and IsShiftKeyDown()) and true or nil
+  local function note(msg) state.qnote, state.snote = msg, msg; refresh() end
+  local function go()
+    local ok, head, lines = pcall(M.restock, full)
+    if not ok then head, lines = paint("Restock failed: " .. tostring(head), C.neg), {} end
+    M.say(head)
+    for _, l in ipairs(lines) do M.say("  " .. l) end
+    note(head)
+    if BavvbScanFavRefresh then BavvbScanFavRefresh() end
+  end
+  if state.restockArmed or not BavvbScanQuickSync then state.restockArmed = nil; go(); return end
+  state.restocking = true
+  note("Restock: checking the other account's stock and queue...")
+  BavvbScanQuickSync(function(ok, why)
+    state.restocking = nil
+    if ok then go(); return end
+    local at = BavvbScanSyncState().stockAt
+    local arm = {}
+    state.restockArmed = arm
+    C_Timer.After(10, function() if state.restockArmed == arm then state.restockArmed = nil end end)
+    note(paint(BavvbScanSyncWhy(why) .. (at and ("; its counts are from " .. whenText(at)) or "; no counts from it yet")
+      .. ". Press Restock again to go by them.", C.amber))
+  end)
+end
+local RESTOCK_TIP = { "Restock", "Tops every crafted good up to its target: target less what both accounts hold and have queued. Asks the other account for fresh counts first. Most profitable first, and only the crafts that keep your Keep %. Shift-click: the full shortfall, no profit limit." }
+
 -- the Queue's recipe row hover: "missing" = what the bags lack for the queued count (2.32); "money" = the old statement
 local QUEUE_ROW_TIP = "missing"
 
@@ -1826,8 +1858,12 @@ local function makeQueue(parent)
   v.clear:SetHeight(30)
   v.clear:SetPoint("RIGHT", -14, 0)
   v.note = text(v.foot, 12, "regular", C.muted)
+  v.restock = button(v.foot, "Restock", nil, restockClick)
+  v.restock:SetHeight(30)
+  v.restock:SetPoint("RIGHT", v.clear, "LEFT", -8, 0)
+  v.restock.tip = RESTOCK_TIP
   v.note:SetPoint("LEFT", v.make, "RIGHT", 12, 0)
-  v.note:SetPoint("RIGHT", v.clear, "LEFT", -12, 0)
+  v.note:SetPoint("RIGHT", v.restock, "LEFT", -12, 0)
 
   -- a recipe's card beside the queue (2.32, Josh 2026-12-14: Details opens it here, without leaving the Queue)
   v.card = makeDetail(v, function() state.qcard = nil; refresh() end)
@@ -2628,7 +2664,7 @@ local function makeChart(parent)
 end
 
 -- ---------- the Stock tab (step 5) ----------
--- The Stock tab (2.19's targets): crafted goods (target, held, to craft, cover − n +; Queue shortfall)
+-- The Stock tab (2.19's targets): crafted goods (target, held, to craft, cover − n +; Restock)
 -- and materials (target, grey when it comes from the covers; held; to buy; 7-day avg = the most Make list pays; held value; to
 -- fill; a total). Targets: click to change (Crafting.lua's dialog: blank = from the covers, 0 removes it); Add
 -- material: shift-click an item or type its name. Counts across both accounts (the common pool); the lines come from
@@ -2637,7 +2673,7 @@ local function makeStock(parent)
   local v = CreateFrame("Frame", nil, parent)
   v:SetAllPoints()
   -- the footer, as the Queue's (Josh, 2026-12-13): Back to Crafts, Make Auctionator list (it includes what Stock is
-  -- short of), the message; Queue shortfall and Add material on the right
+  -- short of), the message; Restock and Add material on the right
   v.foot = CreateFrame("Frame", nil, v)
   v.foot:SetPoint("BOTTOMLEFT"); v.foot:SetPoint("BOTTOMRIGHT")
   v.foot:SetHeight(54)
@@ -2670,10 +2706,10 @@ local function makeStock(parent)
   v.addBtn:SetHeight(30)
   v.addBtn:SetPoint("RIGHT", -14, 0)
   v.addBtn.tip = { "Add material", "Shift-click the item (bags, a recipe, the auction house) or type its name; then its target." }
-  v.queueBtn = button(v.foot, "Queue shortfall", nil, function() state.snote = M.queueStock(); refresh() end)
+  v.queueBtn = button(v.foot, "Restock", nil, restockClick)
   v.queueBtn:SetHeight(30)
   v.queueBtn:SetPoint("RIGHT", v.addBtn, "LEFT", -8, 0)
-  v.queueBtn.tip = { "Queue shortfall", "Queues the crafts that cover each crafted good's shortfall (what's already queued counts)." }
+  v.queueBtn.tip = RESTOCK_TIP
   v.note = text(v.foot, 12, "regular", C.muted)
   v.note:SetPoint("LEFT", v.raw, "RIGHT", 12, 0)
   v.note:SetPoint("RIGHT", v.queueBtn, "LEFT", -12, 0)
@@ -2807,9 +2843,10 @@ local function makeStock(parent)
       r.count:SetText(tostring(l.cover or 0))
       r.minus.onClick = function() if (l.cover or 0) > 0 then M.stepCover(id, -1); refresh() end end
       r.plus.onClick = function() M.stepCover(id, 1); refresh() end
-      local queued = l.free - l.held
+      local queued = l.free - l.held - (l.theirs or 0)
       local t = { { name, qc }, { "Target", tostring(l.target) }, { "Held (both accounts)", tostring(l.held) } }
       if queued > 0 then t[#t + 1] = { "Queued", tostring(queued) } end
+      if (l.theirs or 0) > 0 then t[#t + 1] = { "Queued on the other account", tostring(l.theirs) } end
       t[#t + 1] = { "To craft", tostring(l.short), total = true }
       t[#t + 1] = { "Cover", (l.cover or 0) .. " crafts' worth of materials", dim = true }
       r.tip = t
@@ -3058,6 +3095,25 @@ local function makeWindow()
     state.swapping = nil
   end)
   f.blizz:SetPoint("RIGHT", f.gear, "LEFT", -6, 0)
+  -- Sync (2.45, Josh 2026-12-30: "force sync"): both accounts count everything afresh and send it
+  f.sync = button(bar, "Sync", "ghost", function()
+    if not BavvbScanSyncNow or BavvbScanSyncState().running == "full" then return end
+    BavvbScanSyncNow(function(ok, why)
+      M.say(ok and paint("Synced: both accounts have each other's fresh counts.", C.pos) or paint(BavvbScanSyncWhy(why) .. ": not synced.", C.neg))
+      refresh()
+    end)
+    refresh()
+  end)
+  f.sync:SetPoint("RIGHT", f.blizz, "LEFT", -6, 0)
+  f.sync.tip = function()
+    local st = BavvbScanSyncState and BavvbScanSyncState() or {}
+    local t = { "Sync", "Both accounts count their stock afresh and send everything to each other, queues included. The other account must be logged in on John or Simone." }
+    if st.last and not st.last.ok then t[#t + 1] = paint(BavvbScanSyncWhy(st.last.why) .. " (" .. M.clock(st.last.t) .. ").", C.neg) end
+    if st.stockAt then t[#t + 1] = "Last word on the other account's stock: " .. whenText(st.stockAt) .. "." end
+    return t
+  end
+  f.fresh:SetPoint("RIGHT", f.sync, "LEFT", -8, 0)
+  if f.fresh.SetWordWrap then f.fresh:SetWordWrap(false) end
   f.blizz.tip = function() return { "Blizzard window", hostOpen() and "Switch to Blizzard's profession window (remembered). Its BSF button switches back." or "Open a profession first." } end
 
   -- tabs
@@ -3188,6 +3244,9 @@ refresh = function()
   local mism = BavvbScanRecipeMismatches and BavvbScanRecipeMismatches() or 0
   if mism > 0 then parts[#parts + 1] = paint("! " .. mism .. " recipes differ: /bsf mismatches", C.amber) end
   win.fresh:SetText(table.concat(parts, "   "))
+  local sy = BavvbScanSyncState and BavvbScanSyncState() or {}
+  win.sync:SetLabel(sy.running == "full" and "Syncing..." or not sy.last and "Sync"
+    or sy.last.ok and ("Synced " .. M.clock(sy.last.t)) or paint("Sync failed", C.neg))
   local open = hostOpen()
   win.blizz:SetLabel(open and (hostPoints and "Blizzard window" or "Hide Blizzard window") or "Blizzard window")
   win.blizz.label:SetTextColor((open and C.text or C.faint)[1], (open and C.text or C.faint)[2], (open and C.text or C.faint)[3])

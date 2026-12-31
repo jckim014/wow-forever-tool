@@ -554,8 +554,8 @@ Moved out of CLAUDE.md on 2026-12-03 to keep it under the size limit. Summary an
 ### Less screen space (2026-12-06, Josh: AH + profession window + /bsf crowded his screen)
 
 - **Stock "(n)"** after product names on Crafts and Queue rows (not Shopping reagents): one total from
-  `TSM_API.GetPlayerTotals` (bags, bank, alts, own and alts' auctions; TSM drops a sold auction on the "A buyer has
-  been found" message, before the gold is collected), else `C_Item.GetItemCount(id, true)`. Cached per item; the cache
+  `TSM_API.GetPlayerTotals` (bags, bank, alts, own and alts' auctions; a sold auction comes off only when that account's AH is
+  next open: corrected 2026-12-30, the comments in Model.lua and CraftSync.lua still say at the "buyer" message), else `C_Item.GetItemCount(id, true)`. Cached per item; the cache
   clears on Refresh and on each redraw, which BAG_UPDATE_DELAYED, the sold chat line and AUCTION_HOUSE_AUCTION_CREATED
   trigger. Replaces looking at the Blizzard window for stock.
 - **Breakdown tooltip** shows only the chosen exit, as "Profit (AH, sells X each)" right under Cost (or "no exit").
@@ -742,6 +742,30 @@ five. Decided with Josh: costs first-in first-out per item and faction across al
 with no purchase record (farmed, traded, guild bank, held before recording) valued at market on the day used; every
 craft on every character recorded. Checked in game by Josh (2026-12-05: 5 Greater Mageblood crafts and posts, a
 vendor buy, Simone's kits on the other account). The FIFO view is Forever Market's Crafting tab (docs/forever-market.md).
+
+**Restock and Sync** (2.45, 2026-12-30, Josh: "preset/control a target and then press a button to reup"; no minimum
+top-up, no automatic runs, no suggested targets). Replaces Queue shortfall; the button is on the Stock and Queue tabs.
+- `M.restock(full)` (Model.lua): per crafted good, target - held (both accounts) - queued on either account; only recipes
+  this character knows; adds crafts, never lowers a count. Most profitable next craft first; all walk on one set of
+  supplies after what the queue uses, each stopping at the last craft that keeps its Keep %. No AH price = left out,
+  unless he picked another exit. Shift-click = the full shortfall. Reasons for everything left out go to chat.
+- Each press first runs `BavvbScanQuickSync`: the other client counts the targets' goods and reagents afresh and sends
+  them with its claims, buys and queued goods (`GF`/`G`, new; also makes the Stock tab's "To craft" count its queue). No
+  answer in 10 s / offline / TSM silent: the counts' age is shown and a second press within 10 s goes by them.
+- **Sync** button (title bar; "force sync"): `BavvbScanSyncNow`: both sides count and send everything. "Synced <time>" only
+  when both lists arrived (D = the other's list with its item count, K/A = ours); else "Sync failed" + the reason.
+- **Bug fixed**: an item that changed while the 5-minute recount ran was overwritten with the recount's older number until
+  the next one (`during` in CraftSync.lua). In a slow (background) window the recount takes more items per step.
+- Evidence before it (saved files, 12-30 16:24): 4 items differed between the synced and TSM's own counts (Wildstalker's
+  Spaulders 3 vs 2, Spiritcaller 2 vs 1, Thorium Bar 10 vs 9, Arcane Crystal 0 vs 9); causes not proven.
+- Not covered: characters other than John / Simone take no part; goods in the mail between the accounts count on
+  neither until the mailbox is opened; a sale away from the AH still counts as
+  listed until that account opens the AH (TSM updates its listed counts only there, so Sync can't see it either; TSM's code
+  read 2026-12-30). Same for expired auctions, which then show again once the mailbox is opened. Josh: those cases are fine.
+- Josh, 2026-12-30: "i think its working correctly".
+- Tests: parity.test.ts "Restock (2.45)" and "two clients (2.45)" (two Lua states, one clock, messages carried between them).
+- Copied 2026-12-30 with 2.45 (toc, CraftSync.lua, Model.lua, Window.lua). Rollback: tag checkpoint-pre-2.45 +
+  data/private/addon-backups/BavvbScan-pre-2.45. Both clients need a /reload (an old one doesn't answer).
 
 **Own listings** (2.33, 2026-12-14, Josh: stock targets should follow sales while his goods are listed, not total sales,
 which run-outs pull down). Book.lua writes kind "listed" records: at the AH it asks QueryOwnedAuctions (when the AH
