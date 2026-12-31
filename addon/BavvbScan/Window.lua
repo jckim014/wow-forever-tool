@@ -1784,7 +1784,8 @@ end
 local function vendorPrice(fav, id) return ((fav.items or {})[id] or {}).vendor end
 -- Restock (2.45): the button on the Queue and Stock tabs. The other account counts the crafted goods and their reagents
 -- first (a second or two), then the crafts are queued (Model.lua). When it can't be asked, the counts' age is shown
--- and a second press within 10 s uses them as they are. Shift-click: the full shortfall, no profit limit.
+-- and a second press within 10 s uses them as they are. Shift-click: the full shortfall, no profit limit, and then the
+-- Auctionator list as shift-click Make list makes it (2.46, Josh 2026-12-31), without its question about the margin.
 local function whenText(t) return (date("%m-%d", t) ~= date("%m-%d", time()) and (date("%m-%d", t) .. " ") or "") .. M.clock(t) end
 local function restockClick()
   if state.restocking then return end
@@ -1795,6 +1796,12 @@ local function restockClick()
     if not ok then head, lines = paint("Restock failed: " .. tostring(head), C.neg), {} end
     M.say(head)
     for _, l in ipairs(lines) do M.say("  " .. l) end
+    if ok and full then
+      local fine, msg, _, made = pcall(M.makeList, true, true)
+      if not fine then msg = paint("The Auctionator list failed: " .. tostring(msg), C.neg) end
+      M.say(msg)
+      head = head .. " " .. (fine and made and paint("List updated: " .. made .. (made == 1 and " item." or " items."), C.pos) or msg)
+    end
     note(head)
     if BavvbScanFavRefresh then BavvbScanFavRefresh() end
   end
@@ -1809,10 +1816,10 @@ local function restockClick()
     state.restockArmed = arm
     C_Timer.After(10, function() if state.restockArmed == arm then state.restockArmed = nil end end)
     note(paint(BavvbScanSyncWhy(why) .. (at and ("; its counts are from " .. whenText(at)) or "; no counts from it yet")
-      .. ". Press Restock again to go by them.", C.amber))
+      .. (full and ". Shift-click" or ". Press") .. " Restock again to go by them.", C.amber))
   end)
 end
-local RESTOCK_TIP = { "Restock", "Tops every crafted good up to its target: target less what both accounts hold and have queued. Asks the other account for fresh counts first. Most profitable first, and only the crafts that keep your Keep %. Shift-click: the full shortfall, no profit limit." }
+local RESTOCK_TIP = { "Restock", "Tops every crafted good up to its target: target less what both accounts hold and have queued. Asks the other account for fresh counts first. Most profitable first, and only the crafts that keep your Keep %. Shift-click: the full shortfall, no profit limit, and the Auctionator list is remade for the whole queue at full amounts." }
 
 -- the Queue's recipe row hover: "missing" = what the bags lack for the queued count (2.32); "money" = the old statement
 local QUEUE_ROW_TIP = "missing"

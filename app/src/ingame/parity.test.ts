@@ -2426,10 +2426,22 @@ describe('Window.lua: the new Stock tab (UI overhaul step 5)', () => {
       o.coverUp = BavvbScanDB.stockTargets[robe].cover
       v.cRows[1].minus.onClick(v.cRows[1].minus)
       o.coverBack = BavvbScanDB.stockTargets[robe].cover
+      -- plain Restock leaves the Auctionator list alone; shift-click remakes it (2.46)
+      local lists = {}
+      Auctionator = { API = { v1 = { CreateShoppingList = function(_, name, terms) lists[#lists + 1] = { name, #terms } end,
+        ConvertToSearchString = function(_, t) return t.searchString end } } }
+      v.queueBtn.onClick(v.queueBtn)
+      o.plainLists = #lists
+      BavvbScanShop().recipes = {}
       IsShiftKeyDown = function() return true end -- the full shortfall; no CraftSync here, so no question first
       v.queueBtn.onClick(v.queueBtn)
       o.queued = #BavvbScanShop().recipes
       o.note = BAVVB_PLAIN(v.note.text)
+      o.lists, o.listed = #lists, lists[1] and lists[1][2]
+      Auctionator = nil
+      BavvbScanShop().recipes = {}
+      v.queueBtn.onClick(v.queueBtn)
+      o.noAuctionator = BAVVB_PLAIN(v.note.text)
       o.total = v.total:IsShown()
       return o`)
     expect(out.crafted).toBe(1)
@@ -2438,7 +2450,11 @@ describe('Window.lua: the new Stock tab (UI overhaul step 5)', () => {
     expect(out.coverUp).toBe(2)
     expect(out.coverBack).toBe(1)
     expect(out.queued).toBe(1)
-    expect(out.note).toMatch(/^Restock: queued 2 crafts \(1 recipe\)/)
+    expect(out.plainLists).toBe(0)
+    expect(out.lists).toBe(1)
+    expect(out.listed).toBeGreaterThan(0)
+    expect(out.note).toMatch(new RegExp(`^Restock: queued 2 crafts \\(1 recipe\\)\\. List updated: ${out.listed} items?\\.$`))
+    expect(out.noAuctionator).toMatch(/^Restock: queued 2 crafts.*Auctionator isn't loaded/)
     expect(out.total).toBe(true)
   })
 })
@@ -3326,7 +3342,7 @@ describe('CraftSync.lua: two clients (2.45): Sync, Restock\'s quick sync, failur
     expect(res(a)).toEqual([false, 'offline'])
     // offline: the first press says how old the counts are, the second goes by them
     a.run('BavvbScanShop().recipes = {}; local v = BavvbScanBSF.window().views.stock; v.queueBtn.onClick(v.queueBtn)')
-    expect(a.get('return { BAVVB_PLAIN(BavvbScanBSF.state.snote), #BavvbScanShop().recipes }')).toEqual([expect.stringMatching(/isn't online.*its counts are from .*Press Restock again/), 0])
+    expect(a.get('return { BAVVB_PLAIN(BavvbScanBSF.state.snote), #BavvbScanShop().recipes }')).toEqual([expect.stringMatching(/isn't online.*its counts are from .*Shift-click Restock again/), 0])
     a.run('local v = BavvbScanBSF.window().views.stock; v.queueBtn.onClick(v.queueBtn)')
     // the other queue no longer counts: 10 - 3 held = 7 potions = 4 crafts
     expect(a.get('return BavvbScanShop().recipes')).toEqual([{ id: 13, count: 4 }])

@@ -967,10 +967,11 @@ end
 -- full (2.32, Josh 2026-12-14: the cut used old price data, Cured Rugged Hide listed 50 of 65 while 95 were under the
 -- max price): true = every queue line at its full Buy amount (shift-click Make list); an item ID = that reagent at its
 -- full amount (the Queue's "List all n" button), kept until the next plain Make list.
+-- Third result: how many items the list got, nil when none was made.
 local fullItems = {}
 local function makeList(force, full)
   if full == nil or full == false then fullItems = {} elseif full ~= true then fullItems[full] = true end
-  local note
+  local note, made
   local fav = BavvbScanFavorites
   local shop = BavvbScanShop()
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
@@ -1035,6 +1036,7 @@ local function makeList(force, full)
     else
       local ok, err = pcall(api.CreateShoppingList, "BavvbScan", shop.name, terms)
       if ok then
+        made = #terms
         note = color(GREEN, 'Made "' .. shop.name .. '" in Auctionator: ' .. #terms .. (#terms == 1 and " item" or " items") .. ", " .. capped .. " with a max price"
           .. (stocked > 0 and (", " .. stocked .. " for Stock") or "") .. ".") .. tail
       else
@@ -1042,7 +1044,7 @@ local function makeList(force, full)
       end
     end
   end
-  return note
+  return note, nil, made
 end
 
 -- A plain list (2.34, Josh 2026-12-15: "a raw Auctionator shopping list of my reagents so I can manually purchase the

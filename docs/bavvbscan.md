@@ -766,6 +766,10 @@ top-up, no automatic runs, no suggested targets). Replaces Queue shortfall; the 
 - Tests: parity.test.ts "Restock (2.45)" and "two clients (2.45)" (two Lua states, one clock, messages carried between them).
 - Copied 2026-12-30 with 2.45 (toc, CraftSync.lua, Model.lua, Window.lua). Rollback: tag checkpoint-pre-2.45 +
   data/private/addon-backups/BavvbScan-pre-2.45. Both clients need a /reload (an old one doesn't answer).
+- **2.46** (2026-12-31, Josh): shift-click Restock then remakes the Auctionator list, as shift-click Make list does (whole
+  queue, full amounts, Stock's materials if that switch is on), without the under-margin question. Reagents only used by
+  crafts under their Keep % get no max price. Plain Restock leaves the list alone. Copied 2026-12-31 (toc, Model.lua,
+  Window.lua). Rollback: tag checkpoint-pre-2.46 + data/private/addon-backups/BavvbScan-pre-2.46.
 
 **Own listings** (2.33, 2026-12-14, Josh: stock targets should follow sales while his goods are listed, not total sales,
 which run-outs pull down). Book.lua writes kind "listed" records: at the AH it asks QueryOwnedAuctions (when the AH
