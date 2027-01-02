@@ -1,12 +1,35 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { perDay, salesDoc, tsmPart } from './salesFile.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { perDay, salesDoc, tsmPart, tsmProblem } from './salesFile.mjs';
 import { ensureDepartureTables } from './departuresUpdate.mjs';
 
 test('perDay scales units over the hours present to 24 h', () => {
   assert.deepEqual(perDay([{ item: 1, u: 12 }, { item: 2, u: 0 }, { item: 3, u: 1 }], 48), { 1: 6, 3: 0.5 });
   assert.deepEqual(perDay([{ item: 1, u: 12 }], 0), {});
+});
+
+test('tsmProblem: missing file, no sales block, changed fields, empty block, and fine', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsm-'));
+  const file = path.join(dir, 'AppData.lua');
+  const block = (fields, data) => fs.writeFileSync(file, `LoadAppData("AUCTIONDB_REGION_SALE","Forever-US",[[return {downloadTime=1,fields={${fields}},data={${data}}}]])`);
+  const F = '"itemString","regionSale","regionSoldPerDay","regionSalePercent"';
+  try {
+    assert.match(tsmProblem(file), /missing/);
+    fs.writeFileSync(file, 'nothing');
+    assert.match(tsmProblem(file), /No TSM sales/);
+    block('"itemString"', '{2589}');
+    assert.match(tsmProblem(file), /can't be read: unexpected TSM fields/);
+    block(F, '');
+    assert.match(tsmProblem(file), /No TSM sales/);
+    block(F, '{2589,N,F86LQ,TQ}');
+    assert.equal(tsmProblem(file), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
 });
 
 test('salesDoc: last 7 days, skipped pairs and older rows left out, per house', () => {

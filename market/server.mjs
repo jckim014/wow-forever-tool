@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { searchItems, shouldStop, itemList } from './lib.mjs';
-import { parseRegionSale } from './tsm.mjs';
+import { parseRegionSale, TSM_FILE as tsmFile } from './tsm.mjs';
 import { runMethodCheck } from './methodCheck.mjs';
 import { spearman } from './validate.mjs';
 import { trade, steadiness } from './faction.mjs';
@@ -23,7 +23,6 @@ import { updateLedger } from '../collector/ledger.mjs';
 import { writePaidFiles } from '../collector/paidCosts.mjs';
 
 // TSM region sale data (TSM desktop app's file), re-read when TSM rewrites it. null when the file is missing.
-const tsmFile = process.env.FOREVER_TSM_FILE || 'F:\\World of Warcraft\\_forever_\\Interface\\AddOns\\TradeSkillMaster_AppHelper\\AppData.lua';
 let tsm = null, tsmMtime = 0;
 function getTsm() {
   try {

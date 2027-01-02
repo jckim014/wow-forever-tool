@@ -847,3 +847,8 @@ of one slot). Same for all 18 sets (LW, BS, Tailoring). Pants of Conviction list
   two simulated clients. One live-price test fails, before this work too (Ironfeather Leggings buy-all 455792 in the addon,
   455632 in the app; perhaps the addon leaving out cheap outliers, not checked). He asked whether Sync sees the AH: only as of
   each account's last AH visit (TSM's code); offered a fix, "those cases are fine".
+- 2027-01-01: "crafted check" renamed "malleable check" (skill malleable-check; the script and reports folder keep their
+  names). TSM 4.15.16 (updated about noon) dropped the AppHelper addon: AppData.lua is now in the TradeSkillMaster folder and
+  its blocks are `LoadAppData(`, so TSM sales were missing from sales.json and BSF for the afternoon with "0 problems" in the
+  sync. Reader fixed (collector/tsmRegion.mjs, one TSM_FILE for the sync and Market); the sync now warns when TSM's sales
+  can't be read. TSM patch was already re-applied. Malleable check: TSM shoulders 3.28 -> 2.71 a day since 12-30, pants 0.80.

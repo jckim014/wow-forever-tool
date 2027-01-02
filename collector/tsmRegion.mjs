@@ -1,8 +1,10 @@
-// Reads TSM's region sale data from the TSM desktop app's file (Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua):
-// block LoadData("AUCTIONDB_REGION_SALE","Forever-US",[[return {downloadTime=..., fields={...}, data={{...},...}}]]).
+// Reads TSM's region sale data from the TSM desktop app's file (Interface\AddOns\TradeSkillMaster\AppData.lua;
+// in TradeSkillMaster_AppHelper before TSM 4.15.16, 2027-01-01): block LoadAppData( (LoadData( before then) "AUCTIONDB_REGION_SALE","Forever-US",[[return {downloadTime=..., fields={...}, data={{...},...}}]]).
 // Numbers are base 32 (0-9A-V). regionSale is copper; regionSoldPerDay and regionSalePercent are x1000 (confirmed by
 // Josh against TSM's in-game tooltip, 2026-11-13: Linen Cloth 15,997,626 -> 15,997.6 sold/day, 954 -> 0.954 sale rate).
 // These are pooled sales of TSM users across the whole Forever-US region, not Josh's realm.
+
+export const TSM_FILE = process.env.FOREVER_TSM_FILE || 'F:\\World of Warcraft\\_forever_\\Interface\\AddOns\\TradeSkillMaster\\AppData.lua';
 
 const b32 = (v) => (v === undefined || v === '' ? null : parseInt(v, 32));
 
@@ -19,7 +21,7 @@ export function itemIdOf(itemString) {
  * saleRate }) }, or null if the file has no such block. When an item appears more than once (variants), the first wins.
  */
 export function parseRegionSale(text, region = 'Forever-US') {
-  const start = text.indexOf(`LoadData("AUCTIONDB_REGION_SALE","${region}",[[`);
+  const start = text.indexOf(`("AUCTIONDB_REGION_SALE","${region}",[[`);
   if (start < 0) return null;
   const end = text.indexOf(']]', start);
   const body = text.slice(start, end);

@@ -1,6 +1,6 @@
 ---
-name: crafted-check
-description: Price, sales and cost check of the Leatherworking epic pants and shoulders that need Malleable Essence of Nature (Alliance). Use when Josh says "crafted check", or asks to check prices or sales of the crafted Leatherworking pants or shoulders made with Malleable Essence.
+name: malleable-check
+description: Price, sales and cost check of the Leatherworking epic pants and shoulders that need Malleable Essence of Nature (Alliance). Use when Josh says "malleable check" (formerly "crafted check"), or asks to check prices or sales of the crafted Leatherworking pants or shoulders made with Malleable Essence.
 ---
 
 Run from the repo root (read only apart from its own report, under a second):

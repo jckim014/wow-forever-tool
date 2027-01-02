@@ -1,4 +1,4 @@
-// Crafted check (Josh, 2026-12-27): price, sales and cost of the Leatherworking epic pants and shoulders that need
+// Malleable check (Josh, 2026-12-27; called "crafted check" until 2027-01-01): price, sales and cost of the Leatherworking epic pants and shoulders that need
 // Malleable Essence of Nature. Alliance house 111. Read only, apart from its own reports in data/private/crafted-check/.
 //  - Lowest = cheapest listing in the newest hourly snapshot; day ago = the snapshot nearest 24 h earlier (within 3 h);
 //    7-day = median of the hourly lowest prices over the last 7 days (hours with none listed left out).
@@ -77,7 +77,7 @@ const table = (head, body) => {
   return [head, ...body].map((r) => r.map((c, i) => (i ? String(c).padStart(w[i]) : String(c).padEnd(w[i]))).join('  '));
 };
 
-const out = [`CRAFTED CHECK  Leatherworking pants and shoulders with Malleable Essence of Nature, Alliance`,
+const out = [`MALLEABLE CHECK  Leatherworking pants and shoulders with Malleable Essence of Nature, Alliance`,
   `Prices ${when(now)} PT (${age(now)}); sale estimate ${when(Date.parse(sales.at) / 1000)}; TSM ${when(sales.tsm.downloadTime)}; your records to ${when(ledgerTo)} (${age(ledgerTo)})`];
 if (wall - now > 3 * 3600) warnings.push('Prices are over 3 hours old');
 if (dayAgoT == null) warnings.push('No snapshot near 24 h ago');

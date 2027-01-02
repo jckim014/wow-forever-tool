@@ -37,7 +37,7 @@ weekday patterns not built, need ~3 weeks of data). All revisable (Josh).
   labels and a table view exists), crosshair readout lists every house, a line breaks where a snapshot passed without
   the item listed, money axes use whole-copper ticks and compact labels ("40g"); heat maps use a gold ramp.
 - **TSM region sale data** (5a, 2026-11-13): `collector/tsmRegion.mjs` (re-exported by `market/tsm.mjs`) parses AUCTIONDB_REGION_SALE (Forever-US) from
-  `F:\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua` (env FOREVER_TSM_FILE), re-read when it
+  `F:\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster\AppData.lua` (env FOREVER_TSM_FILE), re-read when it
   changes; base 32; regionSale copper; regionSoldPerDay and regionSalePercent x1000 (Josh confirmed against TSM's
   tooltip: Linen Cloth 15,998/day, 95.4%; Runecloth 1,846, 61.5%; Arcanite Bar 2.96, 22.8%). Shown on the item page as
   the third sales tile, "All realms sold / day (TSM) ⓘ" (~sold/day; sale rate and average sale price; download date;

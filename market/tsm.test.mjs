@@ -21,3 +21,9 @@ test('region sale block: base 32, copper, x1000 scales', () => {
   assert.equal(r.items.size, 3); // 200, 2589, 12360 (the variant row and the pet are skipped)
   assert.equal(parseRegionSale('nothing here'), null);
 });
+
+test('reads the LoadAppData form TSM writes since 4.15.16', () => {
+  const r = parseRegionSale(sample.replaceAll('LoadData(', 'select(2, ...).LoadAppData('));
+  assert.deepEqual(r, parseRegionSale(sample));
+  assert.ok(r.items.size > 0);
+});

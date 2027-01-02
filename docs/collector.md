@@ -119,7 +119,7 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
 - **sales.json** (2026-11-15, for the shuffle app's Leveling view): `F:\ForeverAuctionData\sales.json`, format
   `forever-sales` v1 `{at, days: 7, houses: {111|114: {hours, items: {id: units/day}}}}` = Forever Market's estimate
   (certain + probable over the last 7 days, scaled by the snapshot-pair hours). Written by the sync after each
-  departures update (`collector/salesFile.mjs`; failure = toast) and by `node collector/write_sales.mjs`. The app reads
+  departures update (`collector/salesFile.mjs`; failure = toast; TSM's sales missing or unreadable = lasting toast, `conditions.tsm`, 2027-01-01) and by `node collector/write_sales.mjs`. The app reads
   it with the API prices (`readSales` in apiprices/folder.ts; only when its lastModified changes). First write: 6,550
   items Alliance, 6,450 Horde, 78 h of pairs, ~3 s. Since 2026-11-23 it also carries `tsm: { region, downloadTime, items: {id: sold/day} }`, TSM's
   region sold/day from AppData.lua (env FOREVER_TSM_FILE; left out when unreadable), for the shuffle app's rows. Cheap relisted items look high (Linen Bag ~425/day, Red Linen Bag
@@ -151,8 +151,8 @@ price"; `app/src/apiprices/`), alongside BavvbScan/imports, which stay for up-to
 ## TSM AppData.lua
 
 - TSM (explored 2026-11-06, parked for the long term; Josh: "this will work well in the long term"): the TSM
-  desktop app writes `F:\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua`
-  about hourly. Blocks `LoadData("<kind>","<realm>",[[return {downloadTime=..., fields={...}, data={{id,v,...}}}]])`,
+  desktop app writes `F:\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster\AppData.lua`
+  about hourly (in TradeSkillMaster_AppHelper, as `LoadData`, until TSM 4.15.16 on 2027-01-01). Blocks `LoadAppData("<kind>","<realm>",[[return {downloadTime=..., fields={...}, data={{id,v,...}}}]])`,
   numbers in base 32 (0-9A-V). Josh's realm is "Normal-Alliance" (its min buyouts match his scans); region
   "Forever-US". Since 2026-11-13 the TSM app also downloads "Normal-Horde", "PvP-Alliance" and "PvP-Horde" (Josh added
   them; nothing reads those blocks). Kinds: NON_COMMODITY_DATA (minBuyout, numAuctions, marketValueRecent), NON_COMMODITY_SCAN_STAT

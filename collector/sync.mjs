@@ -23,7 +23,7 @@ import {
 } from './syncLib.mjs';
 import { openDb, insertSummary } from './marketDb.mjs';
 import { updateDepartures } from './departuresUpdate.mjs';
-import { salesDoc, writeSalesFile } from './salesFile.mjs';
+import { salesDoc, tsmProblem, writeSalesFile } from './salesFile.mjs';
 import { writeAddonPrices } from './addonPrices.mjs';
 import { updateLedger } from './ledger.mjs';
 import { writePaidFiles } from './paidCosts.mjs';
@@ -422,6 +422,10 @@ if (!dryRun && !conditions.drive) {
     try { db?.close(); } catch { /* ignore */ }
   }
 }
+
+// ---- TSM's sales (salesFile.mjs): checked every run, so the warning lasts until the file can be read again ----
+const noTsm = tsmProblem();
+if (noTsm) { conditions.tsm = noTsm; log(`tsm: ${noTsm}`); }
 
 // ---- alerts ----
 if (!dryRun) {

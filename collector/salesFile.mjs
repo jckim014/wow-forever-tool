@@ -6,9 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEPARTURE_HOUSES, ensureDepartureTables } from './departuresUpdate.mjs';
-import { parseRegionSale } from './tsmRegion.mjs';
-
-export const TSM_FILE = process.env.FOREVER_TSM_FILE || 'F:\\World of Warcraft\\_forever_\\Interface\\AddOns\\TradeSkillMaster_AppHelper\\AppData.lua';
+import { parseRegionSale, TSM_FILE } from './tsmRegion.mjs';
 
 export const SALES_DAYS = 7;
 
@@ -37,6 +35,18 @@ export function readTsmSales(file = TSM_FILE) {
     return tsmPart(parseRegionSale(fs.readFileSync(file, 'latin1')));
   } catch {
     return null;
+  }
+}
+
+/** Why TSM's sales can't be read right now (for the sync's warning), or null when they can. */
+export function tsmProblem(file = TSM_FILE) {
+  const tail = 'Sales per day from TSM are blank in the apps and /bsf. A TSM update may have moved or changed the file.';
+  try {
+    const t = tsmPart(parseRegionSale(fs.readFileSync(file, 'latin1')));
+    if (t && Object.keys(t.items).length) return null;
+    return `No TSM sales found in ${file}. ${tail}`;
+  } catch (e) {
+    return e.code === 'ENOENT' ? `TSM's data file is missing: ${file}. ${tail}` : `TSM's sales can't be read: ${e.message}. ${tail}`;
   }
 }
 
